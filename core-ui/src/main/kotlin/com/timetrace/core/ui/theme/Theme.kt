@@ -138,6 +138,15 @@ private fun paperModifier(spec: VisualSpec, base: ColorScheme): Modifier =
 @Composable
 fun chromeBlurRadius(): Dp? = LocalVisualSpec.current.chromeBlur
 
+/**
+ * The chrome's blur ramp for this tier, or null when it blurs flat — or not at all.
+ * [lightestAt] names the edge the content emerges from, which is the end that stays
+ * legible: a bottom bar is lightest along its top edge, a top bar along its bottom one.
+ */
+@Composable
+fun chromeBlurRamp(lightestAt: ChromeEdge): ChromeRamp? =
+    if (LocalVisualSpec.current.chromeBlur == null) null else ChromeRamp(lightestAt = lightestAt)
+
 /** Tint painted over the blurred backdrop behind frosted chrome. */
 @Composable
 fun chromeTint(): Color {
@@ -166,12 +175,13 @@ fun chromeScrim(): Brush {
 }
 
 /**
- * Legibility scrim for the top chrome — the bottom bar's ramp the other way up.
+ * Legibility scrim for the top chrome: [chromeScrim] read bottom-to-top, stop for stop.
  *
- * Solid behind the title, where the type sits, then softening over the last third so the
- * cards sliding out from under the chrome dissolve instead of being cut off at an edge.
- * The chip row is drawn with real chip surfaces either way, so it does not need the tint
- * to hold it up.
+ * The two bars are meant to be the same object seen from opposite ends of the screen, so
+ * they must not drift apart — the tint is solid where the type sits (behind the title up
+ * here, behind the row of labels down there) and clear at the edge the content slides in
+ * at, which is where the blur is supposed to be visible. The chip row is drawn with real
+ * chip surfaces, so it does not need the tint to hold it up either.
  */
 @Composable
 fun chromeTopScrim(): Brush {
@@ -179,8 +189,9 @@ fun chromeTopScrim(): Brush {
     return Brush.verticalGradient(
         colorStops = arrayOf(
             0f to tint,
-            0.70f to tint,
-            1f to tint.copy(alpha = tint.alpha * 0.55f)
+            0.30f to tint,
+            0.58f to tint.copy(alpha = tint.alpha * 0.45f),
+            1f to Color.Transparent
         )
     )
 }

@@ -56,11 +56,13 @@ import com.timetrace.core.data.settings.AppSettings
 import com.timetrace.core.data.settings.ThemeMode
 import com.timetrace.core.data.settings.VisualStyle as SettingsVisualStyle
 import com.timetrace.core.data.util.TimeUtils
+import com.timetrace.core.ui.theme.ChromeEdge
 import com.timetrace.core.ui.theme.FrostedFill
 import com.timetrace.core.ui.theme.LocalBottomBarInset
 import com.timetrace.core.ui.theme.LocalVisualSpec
 import com.timetrace.core.ui.theme.TimeTraceTheme
 import com.timetrace.core.ui.theme.backdropSource
+import com.timetrace.core.ui.theme.chromeBlurRamp
 import com.timetrace.core.ui.theme.chromeHairlineOrNull
 import com.timetrace.core.ui.theme.chromeHighlight
 import com.timetrace.core.ui.theme.chromeScrim
@@ -205,7 +207,11 @@ private fun AppShell(container: AppContainer, syncRepository: SyncRepository) {
                         panelOriginInRoot = barOriginInRoot,
                         blurRadius = blurRadius,
                         scrim = chromeScrim(),
-                        highlight = chromeHighlight()
+                        highlight = chromeHighlight(),
+                        // Content climbs out from under this bar through its top edge, so
+                        // that is the end that stays legible and the blur deepens towards
+                        // the bottom of the screen.
+                        ramp = chromeBlurRamp(ChromeEdge.TOP)
                     )
                 }
                 NavigationBar(
