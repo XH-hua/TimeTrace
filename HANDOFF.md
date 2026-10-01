@@ -1410,5 +1410,33 @@ layer.record(...) {
 - 截图：`final-01-top.png`（顶栏：中间已糊到读不出字，下缘仍清晰）、`final-02-bar.png`（底栏同款渐变）。
 - 顶栏模糊仍然只做了**备忘录**页；待办 / 专注 / 统计下一轮推广。
 
+---
+
+## 30. 下次开工（v0.6.8 之后）
+
+### 30.1 现在的状态
+
+- `0.6.8`（versionCode 18），最后一个提交 `d365a3e`，工作区干净。
+- JVM 48 条、设备端 10 条全绿；lint 9 条告警（与 0.6.7 相同，无新增）；release **1.99 MB**，产物在 `app/build/outputs/apk/release/app-release.apk`。
+- 档位：简约（默认）/ Material 3 / 毛玻璃 / 液态玻璃（Beta，冻结）。**只有毛玻璃与液态玻璃会真的模糊**，目前有玻璃面的地方是：备忘录页顶栏、四个 tab 页的底栏、备忘录与待办的 FAB。
+- 背景模糊**这一轮才第一次真正生效**（29 节）。换句话说，所有玻璃观感的调参在此之前都是对着「一层染色」调的。
+
+### 30.2 下一步（建议顺序）
+
+1. **顶栏模糊推广到待办 / 专注 / 统计。** 备忘录页就是模板：顶栏是内容 Box 里的**后一个兄弟节点**、滚动内容用 `contentPadding(top = chromeHeight)` 让位、面板用 `FrostedFill(ramp = chromeBlurRamp(ChromeEdge.BOTTOM))`。各页头部结构不同（待办是「日期选择 + 进度」两行），高度仍然是量出来再喂给列表，不要写死。
+2. **重新校准玻璃观感。** 染色 0.78、半径、`chromeScrim` / `chromeTopScrim` 的停点，都是在假模糊的前提下定的。现在改一个数就能在模拟器上看到真实差别，值得从头看一遍（尤其：真模糊之后染色是不是可以更淡、更透）。
+3. **动画**（21.5，v0.6 的另一半）：页面转场、列表增删、风格切换过渡。
+4. 之后是 **自定义主题色**（21.4）、**按分级挑默认档**（21.3 剩下的一半）、**贴纸**（12 节设计稿）。
+5. **真机性能始终没测过。** 模糊现在是真在跑：一次全屏录制 + 每个玻璃面一次模糊。模拟器（软件 GL 或宿主 GL）的帧时间没有参考价值，要测得上真机。
+
+### 30.3 环境与流程备忘
+
+- **构建**：`.	oolsuild.ps1 -Tasks ':app:assembleDebug'`。脚本自己设 `JAVA_HOME`；直接跑 `gradlew` 会撞上环境里的 JVM 8 而失败。
+- **模拟器**：`.	oolsoot-emulator.ps1`（AVD `timetrace36`）。本轮它崩过一次、重启过几次；**现在这台是用 `-gpu host` 起的**，脚本里默认仍是 `swiftshader_indirect`。重启后 app 有时会丢，重装即可（数据也会一起丢）。
+- **造测试数据**（比用 UI 一条条敲快得多）：`adb shell am force-stop com.timetrace.app` → `adb push seed.sql /data/local/tmp/` → `adb shell "cat /data/local/tmp/seed.sql | run-as com.timetrace.app sqlite3 databases/timetrace.db"` → 重新启动。表结构见 `notes`（title/content/createdAt/updatedAt/isPinned/isArchived/isDeleted/color/isDirty 都是 NOT NULL）。
+- **驱动 UI 的坐标**（1080x2400）：设置齿轮 `(1007,213)` → 外观 `(86,369)` → 毛玻璃 chip `(587,1117)` → 确认「仍然使用」`(792,1540)`。
+- **判断「到底糊没糊」不要靠眼睛看截图**（这一轮就是被这个骗了三回）：在 `backdropSource` 末尾临时删掉 `drawContent()`、只留 `translate(0f, 400f) { drawLayer(layer) }`——画面若纹丝不动，说明取样层是空的（29.2 的探针）。另一个快速判据：给任意可见元素加 `Modifier.blur(20.dp)`，能糊就说明设备侧没问题。
+
+
 
 
