@@ -20,6 +20,15 @@ enum class VisualStyle { MINIMAL, MATERIAL3, GLASS, LIQUID_GLASS }
  * A plain boolean could not express the middle case, which is the one most people
  * want: roll straight into the break, but wait for a tap before the next focus round.
  */
+/** Which timestamp a memo card prints in the list. */
+enum class NoteListTime {
+    /** 修改时间 — what the list has always shown. */
+    UPDATED,
+
+    /** 创建时间 — stable, so cards do not jump around while you write. */
+    CREATED
+}
+
 /** Which timestamps the note editor prints under the title. */
 enum class NoteDateDisplay {
     /** 创建于 … · 修改于 … */
@@ -67,6 +76,7 @@ data class AppSettings(
      */
     val showNoteColorInEditor: Boolean = true,
     val noteDateDisplay: NoteDateDisplay = NoteDateDisplay.BOTH,
+    val noteListTime: NoteListTime = NoteListTime.UPDATED,
 
     /**
      * Heat-map preference, stored by enum name because HeatmapMetric / HeatmapRange

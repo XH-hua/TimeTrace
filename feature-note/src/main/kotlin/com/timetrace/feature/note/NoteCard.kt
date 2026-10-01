@@ -45,6 +45,8 @@ fun NoteCard(
     query: String = "",
     /** Shown as a badge so a memo's folder is visible under 全部 too. */
     folderName: String? = null,
+    /** Which timestamp to print; 设置 · 列表显示时间 decides. */
+    time: Long = note.updatedAt,
     onClick: () -> Unit,
     onLongClick: () -> Unit = {}
 ) {
@@ -116,7 +118,7 @@ fun NoteCard(
                     Spacer(Modifier.width(6.dp))
                 }
                 Text(
-                    text = TimeUtils.formatRelative(note.updatedAt),
+                    text = TimeUtils.formatRelative(time),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -132,6 +134,7 @@ fun NoteCompactRow(
     note: Note,
     modifier: Modifier = Modifier,
     query: String = "",
+    time: Long = note.updatedAt,
     onClick: () -> Unit,
     onLongClick: () -> Unit = {}
 ) {
@@ -165,7 +168,7 @@ fun NoteCompactRow(
         )
         Spacer(Modifier.width(8.dp))
         Text(
-            text = TimeUtils.formatRelative(note.updatedAt),
+            text = TimeUtils.formatRelative(time),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

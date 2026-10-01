@@ -165,6 +165,15 @@ fun chromeScrim(): Brush {
     )
 }
 
+/** The glass lip. Null when the tier asks for none — 毛玻璃 does. */
+@Composable
+fun chromeHairlineOrNull(): Color? {
+    val alpha = LocalVisualSpec.current.chromeHairlineAlpha
+    if (alpha <= 0f) return null
+    val base = LocalBaseColorScheme.current ?: MaterialTheme.colorScheme
+    return base.onSurface.copy(alpha = alpha)
+}
+
 /** Specular wash along the top of frosted chrome; null for tiers without one. */
 @Composable
 fun chromeHighlight(): Brush? {
