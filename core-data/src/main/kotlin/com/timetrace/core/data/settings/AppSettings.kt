@@ -1,0 +1,87 @@
+package com.timetrace.core.data.settings
+
+import com.timetrace.core.data.model.NoteSort
+
+/** How the app picks between light, dark and the system theme. */
+enum class ThemeMode { SYSTEM, LIGHT, DARK }
+
+/** Note list presentation, switchable from the memo screen. */
+enum class NoteLayout { WATERFALL, LIST, COMPACT }
+
+/** Visual style tier; heavier effects are reserved for capable devices. */
+enum class VisualStyle { MATERIAL3, GLASS }
+
+/**
+ * What happens when a pomodoro phase ends.
+ *
+ * A plain boolean could not express the middle case, which is the one most people
+ * want: roll straight into the break, but wait for a tap before the next focus round.
+ */
+/** Which timestamps the note editor prints under the title. */
+enum class NoteDateDisplay {
+    /** 创建于 … · 修改于 … */
+    BOTH,
+
+    /** 创建于 … only. */
+    CREATED,
+
+    /** 修改于 … only. */
+    MODIFIED
+}
+
+enum class FocusFlow {
+    /** Focus ends -> its break starts by itself. The next focus waits for a tap. */
+    AUTO_BREAK,
+
+    /** Every phase waits for a tap. */
+    MANUAL,
+
+    /** The whole cycle runs hands-free until stopped. */
+    AUTO_ALL
+}
+
+data class AppSettings(
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val dynamicColor: Boolean = true,
+    val visualStyle: VisualStyle = VisualStyle.MATERIAL3,
+
+    val focusMinutes: Int = 25,
+    val shortBreakMinutes: Int = 5,
+    val longBreakMinutes: Int = 15,
+    val longBreakInterval: Int = 4,
+    val dailyFocusGoalMinutes: Int = 120,
+    val focusFlow: FocusFlow = FocusFlow.AUTO_BREAK,
+
+    val noteSort: NoteSort = NoteSort.UPDATED_DESC,
+    val noteLayout: NoteLayout = NoteLayout.WATERFALL,
+
+    /**
+     * Show the colour mark inside the note editor, not just on the list card. On by
+     * default; the user asked for it, and it can be turned off for a plainer page.
+     */
+    val showNoteColorInEditor: Boolean = true,
+    val noteDateDisplay: NoteDateDisplay = NoteDateDisplay.BOTH,
+
+    /**
+     * Heat-map preference, stored by enum name because HeatmapMetric / HeatmapRange
+     * live in feature-stats and core-data must not depend on a feature module.
+     */
+    val heatmapMetric: String = "FOCUS_MINUTES",
+    val heatmapRange: String = "MONTH",
+
+    val trashRetentionDays: Int = 30,
+    val dailyReviewReminder: Boolean = false,
+
+    /**
+     * 坚果云 WebDAV. The application password is deliberately absent — it is encrypted
+     * with a Keystore key and read through SettingsRepository.syncPassword(); only the
+     * "is one set" flag travels in this snapshot.
+     */
+    val syncUrl: String = "https://dav.jianguoyun.com/dav/",
+    val syncAccount: String = "",
+    val syncFolder: String = "时迹",
+    val syncPasswordSet: Boolean = false,
+
+    val wifiOnlySync: Boolean = false,
+    val lastSyncAt: Long? = null
+)

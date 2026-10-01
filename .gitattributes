@@ -1,0 +1,7 @@
+# Keep sources LF on every machine; Windows batch files need CRLF to run.
+* text=auto eol=lf
+*.bat text eol=crlf
+*.jar binary
+*.jks binary
+*.png binary
+*.webp binary

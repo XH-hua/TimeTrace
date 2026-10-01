@@ -1,0 +1,327 @@
+package com.timetrace.app
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import com.timetrace.core.data.di.AppContainer
+import com.timetrace.core.data.settings.AppSettings
+import com.timetrace.core.data.settings.ThemeMode
+import com.timetrace.core.data.util.TimeUtils
+import com.timetrace.core.ui.theme.LocalBottomBarInset
+import com.timetrace.core.ui.theme.TimeTraceTheme
+import com.timetrace.core.ui.theme.scrimColor
+import com.timetrace.core.ui.theme.VisualStyle as ThemeVisualStyle
+import com.timetrace.feature.focus.FocusScreen
+import com.timetrace.feature.note.NoteEditorScreen
+import com.timetrace.feature.note.NoteListScreen
+import com.timetrace.feature.note.NoteTrashScreen
+import com.timetrace.feature.note.SearchScreen
+import com.timetrace.feature.stats.StatsScreen
+import com.timetrace.feature.sync.SyncRepository
+import com.timetrace.feature.todo.TodoDayScreen
+import com.timetrace.feature.todo.TodoEditorScreen
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val app = application as TimeTraceApp
+        val container = app.container
+        val syncRepository = app.sync
+        setContent {
+            val settings by container.settings.settings
+                .collectAsStateWithLifecycle(initialValue = AppSettings())
+
+            TimeTraceTheme(
+                darkTheme = when (settings.themeMode) {
+                    ThemeMode.SYSTEM -> isSystemInDarkTheme()
+                    ThemeMode.LIGHT -> false
+                    ThemeMode.DARK -> true
+                },
+                dynamicColor = settings.dynamicColor,
+                visualStyle = when (settings.visualStyle) {
+                    com.timetrace.core.data.settings.VisualStyle.GLASS -> ThemeVisualStyle.GLASS
+                    else -> ThemeVisualStyle.MATERIAL3
+                }
+            ) {
+                Surface(modifier = Modifier.fillMaxSize(), color = Color.Transparent) {
+                    NotificationPermissionRequest()
+                    AppShell(container = container, syncRepository = syncRepository)
+                }
+            }
+        }
+    }
+}
+
+/** Android 13+ needs an explicit grant before reminders can be posted. */
+@Composable
+private fun NotificationPermissionRequest() {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+    val context = LocalContext.current
+    val launcher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+        onResult = {}
+    )
+    LaunchedEffect(Unit) {
+        val granted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.POST_NOTIFICATIONS
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!granted) launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+}
+
+private data class TabSpec(val route: String, val label: String, val icon: ImageVector)
+
+@Composable
+private fun AppShell(container: AppContainer, syncRepository: SyncRepository) {
+    val navController = rememberNavController()
+    val backStackEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = backStackEntry?.destination?.route
+    val showBottomBar = Routes.tabs.any { currentRoute?.startsWith(it) == true }
+
+    // A todo can hand a task over to the pomodoro through this one-shot signal.
+    var pendingFocusTodoId by remember { mutableStateOf<String?>(null) }
+
+    val tabs = listOf(
+        TabSpec(Routes.NOTES, "备忘录", Icons.Filled.Edit),
+        TabSpec(Routes.TODOS, "待办", Icons.Filled.CheckCircle),
+        TabSpec(Routes.FOCUS, "专注", Icons.Filled.PlayArrow),
+        TabSpec(Routes.STATS, "统计", Icons.Filled.BarChart)
+    )
+
+    // The bar floats over the content instead of pushing it up, so list rows slide
+    // under its fade — that is the whole point of the translucent bar. Rows therefore
+    // have to reserve the space themselves, which is what LocalBottomBarInset is for.
+    // 80.dp mirrors NavigationBarDefaults.ContainerHeight; the system navigation inset
+    // is added because the bar draws that padding inside its own height.
+    val bottomBarInset = if (showBottomBar) {
+        80.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    } else {
+        0.dp
+    }
+    val scrim = scrimColor()
+    val barBrush = Brush.verticalGradient(
+        colorStops = arrayOf(
+            0f to Color.Transparent,
+            0.22f to scrim.copy(alpha = 0.80f),
+            0.55f to scrim,
+            1f to scrim
+        )
+    )
+
+    Scaffold(
+        // Only the top is reserved here. Each screen's own Scaffold/TopAppBar applies
+        // the status-bar inset; letting both do it doubles the top padding.
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        bottomBar = {
+            if (showBottomBar) {
+                NavigationBar(
+                    containerColor = Color.Transparent,
+                    tonalElevation = 0.dp,
+                    modifier = Modifier.background(barBrush)
+                ) {
+                    tabs.forEach { tab ->
+                        NavigationBarItem(
+                            selected = currentRoute?.startsWith(tab.route) == true,
+                            onClick = {
+                                if (currentRoute != tab.route) {
+                                    navController.navigate(tab.route) {
+                                        popUpTo(Routes.NOTES) { saveState = true }
+                                        launchSingleTop = true
+                                        restoreState = true
+                                    }
+                                }
+                            },
+                            icon = { Icon(tab.icon, contentDescription = tab.label) },
+                            label = { Text(tab.label) }
+                        )
+                    }
+                }
+            }
+        }
+    ) { padding ->
+        CompositionLocalProvider(LocalBottomBarInset provides bottomBarInset) {
+        Box(modifier = Modifier.fillMaxSize().padding(top = padding.calculateTopPadding())) {
+            NavHost(navController = navController, startDestination = Routes.NOTES) {
+                composable(Routes.NOTES) {
+                    NoteListScreen(
+                        noteRepository = container.notes,
+                        todoRepository = container.todos,
+                        settingsRepository = container.settings,
+                        folderRepository = container.folders,
+                        onOpenNote = { id -> navController.navigate(Routes.noteEditor(id)) },
+                        onCreateNote = { navController.navigate(Routes.noteEditor(null)) },
+                        onOpenSearch = { navController.navigate(Routes.NOTE_SEARCH) },
+                        onOpenSettings = { navController.navigate(Routes.SETTINGS) }
+                    )
+                }
+
+                composable(
+                    // Navigation needs the placeholder in braces: {arg}. Writing the bare
+                    // constant declares a literal value instead of an argument slot.
+                    route = "${Routes.NOTE_EDITOR}?${Routes.ARG_NOTE_ID}={${Routes.ARG_NOTE_ID}}",
+                    arguments = listOf(
+                        navArgument(Routes.ARG_NOTE_ID) {
+                            type = NavType.StringType
+                            nullable = true
+                            defaultValue = null
+                        }
+                    )
+                ) { entry ->
+                    val noteId = entry.arguments?.getString(Routes.ARG_NOTE_ID)
+                    NoteEditorScreen(
+                        noteRepository = container.notes,
+                        todoRepository = container.todos,
+                        tagRepository = container.tags,
+                        folderRepository = container.folders,
+                        settingsRepository = container.settings,
+                        noteId = noteId,
+                        onBack = { navController.popBackStack() },
+                        onTodoCreated = {
+                            navController.navigate(Routes.TODOS) {
+                                popUpTo(Routes.NOTES) { saveState = true }
+                                launchSingleTop = true
+                            }
+                        }
+                    )
+                }
+
+                composable(Routes.NOTE_SEARCH) {
+                    SearchScreen(
+                        noteRepository = container.notes,
+                        todoRepository = container.todos,
+                        tagRepository = container.tags,
+                        onOpenNote = { id -> navController.navigate(Routes.noteEditor(id)) },
+                        onOpenTodo = { id -> navController.navigate(Routes.todoEditor(id, TimeUtils.today())) },
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+
+                composable(Routes.NOTE_TRASH) {
+                    NoteTrashScreen(
+                        noteRepository = container.notes,
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+
+                composable(Routes.TODOS) {
+                    TodoDayScreen(
+                        todoRepository = container.todos,
+                        onAddTodo = { date -> navController.navigate(Routes.todoEditor(null, date)) },
+                        onEditTodo = { id -> navController.navigate(Routes.todoEditor(id, TimeUtils.today())) },
+                        onStartFocus = { todoId ->
+                            pendingFocusTodoId = todoId
+                            navController.navigate(Routes.FOCUS) {
+                                popUpTo(Routes.NOTES) { saveState = true }
+                                launchSingleTop = true
+                            }
+                        }
+                    )
+                }
+
+                composable(
+                    route = "${Routes.TODO_EDITOR}?${Routes.ARG_TODO_ID}={${Routes.ARG_TODO_ID}}&${Routes.ARG_DATE}={${Routes.ARG_DATE}}",
+                    arguments = listOf(
+                        navArgument(Routes.ARG_TODO_ID) {
+                            type = NavType.StringType
+                            nullable = true
+                            defaultValue = null
+                        },
+                        navArgument(Routes.ARG_DATE) {
+                            type = NavType.LongType
+                            defaultValue = TimeUtils.today()
+                        }
+                    )
+                ) { entry ->
+                    TodoEditorScreen(
+                        todoRepository = container.todos,
+                        todoId = entry.arguments?.getString(Routes.ARG_TODO_ID),
+                        initialDate = entry.arguments?.getLong(Routes.ARG_DATE) ?: TimeUtils.today(),
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+
+                composable(Routes.FOCUS) {
+                    FocusScreen(
+                        todoRepository = container.todos,
+                        focusRepository = container.focus,
+                        settingsRepository = container.settings,
+                        preselectedTodoId = pendingFocusTodoId,
+                        onConsumePreselection = { pendingFocusTodoId = null }
+                    )
+                }
+
+                composable(Routes.STATS) {
+                    StatsScreen(
+                        todoRepository = container.todos,
+                        focusRepository = container.focus,
+                        settingsRepository = container.settings
+                    )
+                }
+
+                // 设置分成一个索引页和四个叶子页，每个一条路由。
+                SettingsSection.entries.forEach { settingsSection ->
+                    composable(settingsSection.route) {
+                        SettingsScreen(
+                            section = settingsSection,
+                            settingsRepository = container.settings,
+                            backupExporter = container.backup,
+                            backupImporter = container.restore,
+                            syncRepository = syncRepository,
+                            appVersion = BuildConfig.VERSION_NAME,
+                            onBack = { navController.popBackStack() },
+                            onOpenSection = { navController.navigate(it.route) },
+                            onOpenTrash = { navController.navigate(Routes.NOTE_TRASH) }
+                        )
+                    }
+                }
+            }
+        }
+        }
+    }
+}

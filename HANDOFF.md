@@ -1,0 +1,683 @@
+# 时迹 TimeTrace — 交接说明
+
+> 给下一次接手（人或 AI）看的速查文档。重点记录**环境怎么搭、坑在哪、决定为什么这么定**。
+
+---
+
+## 1. 当前状态
+
+| 版本 | 内容 | 状态 |
+|---|---|---|
+| v0.1 | 备忘录 + 待办基础 | ✅ 完成并实机验证 |
+| v0.2 | 提醒 + 番茄钟 + 联动 | ✅ 完成并实机验证 |
+| v0.3 | 统计 + 热力图 | ✅ 完成并实机验证 |
+| v0.3.1 | 搜索 / 颜色标记 / 视觉风格修复 | ✅ 完成并实机验证（见第 11 节） |
+| v0.4 | 坚果云手动同步 | ⬜ **待做（账号已验证通过）** |
+| v0.5~v1.0 | 小组件 / 液态玻璃 / 平板适配 / 打磨 | ⬜ 未开始 |
+
+- 代码规模：约 6500 行 Kotlin，7 个模块
+- Debug APK 20.0 MB，**Release APK 1.76 MB**（R8 + 资源压缩，已签名）
+- 18 个 JVM 单元测试全绿；Android Lint 仅 7 条无关警告
+
+---
+
+## 2. 环境（换机器需要重建的东西）
+
+| 项 | 值 |
+|---|---|
+| JDK | `C:\Users\Xietao\.jdks\openjdk-25`（AGP 9 要求 17+；用 25 时 Kotlin 会回退到 JVM_24 目标，无实际影响） |
+| Android SDK | `C:\Users\Xietao\Documents\AndroidSDK` |
+| SDK 组件 | `platforms;android-36`、`build-tools;36.0.0`、`platform-tools`、`emulator`、`system-images;android-36;google_apis;x86_64` |
+| 工具链 | Gradle 9.4.1 / AGP 9.2.1 / Kotlin 2.2.10 / KSP `2.2.10-2.0.2` / Compose BOM 2026.02.01 |
+| 模拟器 | AVD 名 `timetrace36`（Pixel 6 / API 36），AEHD 硬件加速 |
+| 签名 | `keystore/timetrace-release.jks`（**必须备份**，见第 9 节） |
+
+### 重建脚本（都在 `tools/` 下）
+
+```powershell
+& tools\setup-android-sdk.ps1       # 命令行工具 + platform-tools
+& tools\install-sdk-packages.ps1    # platforms;android-36 + build-tools;36.0.0
+& tools\install-emulator.ps1        # emulator + Android 16 系统镜像
+& tools\create-avd.ps1              # 建 AVD（需 SKIP_JDK_VERSION_CHECK=1）
+& tools\boot-emulator.ps1           # 无窗口启动模拟器（后台）
+& tools\verify-app.ps1              # 等开机 → 装包 → 启动 → 截图 → 抓 logcat
+```
+
+---
+
+## 3. 常用命令
+
+```powershell
+# 构建（封装了 JAVA_HOME / ANDROID_HOME）
+& tools\build.ps1 -Tasks ':app:assembleDebug'
+& tools\build.ps1 -Tasks ':app:assembleRelease'
+& tools\build.ps1 -Tasks ':core-data:testDebugUnitTest',':app:lintDebug'
+
+# 装到模拟器
+& 'C:\Users\Xietao\Documents\AndroidSDK\platform-tools\adb.exe' install -r \
+  'TimeTrace\app\build\outputs\apk\release\app-release.apk'
+
+# 驱动 UI（dot-source 后使用）
+. tools\ui-drive.ps1
+Tap-Text '待办'          # 按无障碍树里的文字/描述点击
+Tap-TextExact '放弃'     # 精确匹配（对话框按钮常用）
+Type-Text 'hello'       # 只能输入 ASCII
+Shot 'my-shot'          # 截图到 tools/captures/
+Show-Logcat
+```
+
+---
+
+## 4. 架构速览
+
+```text
+app              主壳 + 导航 + Application + 设置页 + WorkManager 维护任务
+core-data        Room 实体/DAO/仓库、DataStore 设置、AppContainer（手写 DI）
+core-ui          主题（Material 3 / 深浅色 / 动态取色）、通用组件
+feature-note     备忘录：列表（瀑布流/列表/紧凑）、编辑器（防抖自动保存）、回收站、搜索
+feature-todo     待办：日视图、左右滑手势、优先级、提醒（AlarmManager + 通知动作）、重复规则
+feature-focus    专注：FocusTimer 状态机 + FocusService 前台服务 + 通知
+feature-stats    统计：今日概览、热力图（月/年）、近 7 天、本周汇总、连续打卡
+```
+
+数据流：Compose UI → ViewModel → Repository → Room / DataStore / AlarmManager / WorkManager。
+UI 只读 ViewModel 暴露的 StateFlow。
+
+关键类：
+- `core-data/di/AppContainer.kt`：所有仓库的唯一构造点；`AppGraph` 是给广播接收器/服务用的进程内单例入口
+- `feature-focus/FocusTimer.kt`：object 单例状态机，**用结束时间戳计时**，进程被杀也不会漂移
+- `feature-stats/StatsViewModel.kt`：概览 + 热力图（月/年网格、指标、5 级配色）
+- `core-data/repository/TodoRepository.kt`：所有写路径统一同步提醒闹钟
+
+---
+
+## 5. 关键设计决定（不要轻易改）
+
+1. **UUID 主键**：跨设备/同步时身份稳定；同步文件名直接用 id。
+2. **统一软删除**：所有表都有 `isDeleted` / `deletedAt`，为同步墓碑和回收站清理服务。
+3. **搜索用 `LIKE` 而不是 FTS**：FTS4/FTS5 默认分词器把整段中文当一个 token，搜「购物」匹配不到「购物清单」；能中文子串匹配的只有 FTS5 `trigram`，而 Room 不暴露 FTS5 自定义分词器。中文场景下 FTS 是错的，别改回去。
+4. **番茄钟用前台服务 + 结束时间戳**：`foregroundServiceType="specialUse"`，通知带暂停/放弃两个动作。
+5. **提醒由仓库统一调度**：`TodoReminderScheduler` 接口定义在 core-data，Android 实现在 feature-todo，由 `AppContainer` 注入。这样「新建/保存/完成/删除/恢复/改时间」六条写路径都不会漏掉闹钟。
+6. **不用 Hilt**：规模不大，`AppContainer` + 构造函数注入更简单。
+7. **毛玻璃 = 渐变底 + 半透明面板，不是真实背景模糊**：Compose 的 `Modifier.blur` 只能模糊自身内容，真实背景模糊要 `RenderEffect`/`SurfaceControl`（属 P3）。实现见 `core-ui/theme/Theme.kt` 的 `glassSurfaces()` + `glassBackdrop()`：把 `background` / `surface` / `surfaceVariant` 三个角色的 alpha 调低，Scaffold、Surface、AppBar 就整体自动透出底色，不必逐屏改。**注意 `panelColor()` 曾经零调用点，等于这个设置项是个空开关。**
+8. **热力图配色公式**：`level = ceil(value * 4 / maxValue)`，0 单独表示无数据，最大 4 级。
+
+---
+
+## 6. 踩过的坑（重复踩会浪费时间）
+
+### 6.1 这台机器的 `pwsh` 实际是 **Windows PowerShell 5.1**，不是 PowerShell 7
+
+- **无 BOM 的 `.ps1` 会按 ANSI 读取** → 脚本里出现中文就会解析失败。**所有脚本只用 ASCII**。
+- 原生命令（curl / sdkmanager / keytool）往 stderr 写东西时，在 `$ErrorActionPreference='Stop'` 下会被提升为**终止性错误**。要用 `'Continue'` + 自己检查 `$LASTEXITCODE`。
+- PowerShell 字符串里的反引号-n 会被 JS 模板字符串截断（写工具脚本时注意），用 `[char]10` 代替。
+- 别用 `String.raw` 写含 Kotlin `"${...}"` 的模板——`String.raw` 不阻止插值，会直接报 `ReferenceError`。改用单引号拼接、占位符替换，或直接避免 Kotlin 字符串插值（用 `"%d月".format(x)`）。
+
+### 6.2 AGP 9 的内置 Kotlin
+
+- **不要**再应用 `org.jetbrains.kotlin.android` 插件，AGP 9 自带 Kotlin 编译。
+- KSP 通过 `kotlin.sourceSets` 注册生成目录会被 AGP 拒绝 → 必须设 `android.disallowKotlinSourceSets=false`（AGP 报错信息里给了这个开关）。
+- `avdmanager` 的 JDK 检查会把 Java 25 误判为"低于 17" → 设 `SKIP_JDK_VERSION_CHECK=1`。
+
+### 6.3 设备/模拟器
+
+- `adb shell input text` **不支持非 ASCII**（Android 侧抛 NPE）→ 自动化输入只能用英文；中文渲染靠界面文案验证。
+- `uiautomator dump` 对**系统对话框**（权限弹窗）返回的 bounds 与真实像素不一致（实测偏移约 223px）；**应用内元素是准的**。权限弹窗建议直接 `adb shell pm grant` 规避。
+- 精确闹钟要 `adb shell appops set com.timetrace.app SCHEDULE_EXACT_ALARM allow`，否则走不精确闹钟。
+- 模拟器可 `adb root`，配合 `date -s` 改日期来造历史数据（注意改完要 force-stop 重启应用，让"今天"重算）。
+
+### 6.4 本机沙箱
+
+- 工作区 `C:\Project\DSHarness-Works` 曾经缺 `WRITE_OWNER`，导致 workspace-write 沙箱完全无法初始化（`SetNamedSecurityInfoW Win32 5`）。已用内置权限诊断脚本修复；本会话随后切到完全权限。
+
+---
+
+## 7. 下一步：v0.4 坚果云同步（账号已验证）
+
+### 账号状态
+- 服务器 `https://dav.jianguoyun.com/dav/`，账号 `xietao898022@outlook.com`，凭据文件在桌面 `坚果云WebDav.txt`（**不要写进代码库**）
+- **2026-10-01 已验证**：`PROPFIND /dav/` 返回 `207 Multi-Status`，Basic Auth 通过
+- 仍需用户确认：目标目录名（默认 `/时迹/`）、同步范围、冲突策略
+
+### 已就绪的东西
+所有实体都有 `remoteEtag`、`lastSyncedAt`、`isDirty` 字段，DAO 也有 `dirtyNotes()` / `dirtyTodos()` / `dirtySessions()` / `markSynced()`。`SettingsRepository` 已有 `wifiOnlySync`、`lastSyncAt`。
+
+### 建议实现方式
+1. 新建 `feature-sync` 模块（文档里就是这么规划的），提供 `SyncRepository` + `WebDavClient`。
+2. 云端结构：`/时迹/manifest.json`（只存 id/标题/更新时间/etag/是否删除）+ 每条一个 `notes/<uuid>.json`、`todos/<uuid>.json`、`focus/<uuid>.json`。
+3. 冲突处理：本地改云端没改→上传；云端改本地没改→下载；两边都改→生成「标题 (冲突副本 yyyy-MM-dd HH:mm)」，**绝不覆盖**。
+4. 限流红线：每 30 分钟 600 次请求、单次最多 750 文件 → 先拉 manifest、只传变更、首次同步分批、遇 429 只提示不自动重试。
+5. 网络：可以直接用 `java.net.HttpURLConnection` + Basic Auth，避免引入 OkHttp 新依赖；若要加，建议 `com.squareup.okhttp3:okhttp`。
+6. 凭据：别明文进 DataStore。至少在 `EncryptedSharedPreferences`（`androidx.security:security-crypto`）里存应用密码。
+7. 同步前做本地快照（文档 8.8 要求），失败可回滚。
+
+### 注意
+- 手动同步，**不做后台自动同步**（文档明确要求）。
+- 同步范围：备忘录、待办、专注记录。
+
+---
+
+## 8. 已知限制 / 可改进项
+
+| 项 | 说明 |
+|---|---|
+| 毛玻璃 | 只是半透明面板 + 分级降级，无真实背景模糊 |
+| 近 7 天柱状图 | 按周内最大值相对缩放；只有一天有数据时会占满高度（数值标签仍准确） |
+| 热力图偏好 | 指标/范围/锚点不持久化，重进应用回到默认（月视图 + 专注时长） |
+| 搜索 | 只支持整串 `LIKE`，未做多词 AND、拼音、日期/标签筛选（属 P2） |
+| 测试 | 只有 18 个 JVM 单测（日期边界 + 领域模型）；**没有 instrumentation / Compose UI 测试** |
+| 图标 | 依赖 `material-icons-extended`，debug 包因此到 20MB（release 已由 R8 压到 1.76MB） |
+| 待办增强 | 子任务、清单分组、拖拽排序、自然语言添加、周/月视图 未做 |
+| 通知增强 | 渠道细分、免打扰时段、通知分组 未做 |
+| 数据安全 | JSON/Markdown 导出导入、应用锁、单条加密 未做 |
+
+---
+
+## 9. 签名密钥（重要）
+
+- 位置：`keystore/timetrace-release.jks` + `keystore/keystore.properties`（**已加入 .gitignore，不会进版本库**）
+- 别名 `timetrace`，RSA 2048，有效期 30 年
+- **务必把整个 `keystore/` 目录备份到安全的地方**（密码只写在这个目录的 properties 文件里）。
+  丢了的话：已安装的用户无法覆盖升级，只能卸载重装。
+- 换机器构建 release 时，把 `keystore/` 一起拷过去即可。
+
+---
+
+## 10. 交付物
+
+| 文件 | 说明 |
+|---|---|
+| `app/build/outputs/apk/debug/app-debug.apk` | 调试版，20.2 MB，便于抓日志 |
+| `app/build/outputs/apk/release/app-release.apk` | **签名发布版，1.76 MB，建议装这个** |
+| `README.md` | 功能清单、构建方式、与文档的差异及原因 |
+| `HANDOFF.md` | 本文件 |
+| `tools/` | 环境安装、构建、模拟器、UI 驱动、截图等脚本 |
+| `tools/captures/` | 实机验证过程中的截图与 logcat |
+
+---
+
+## 11. v0.3.1 修复记录（2026-10-01）
+
+用户在真机实测后反馈 4 个问题，全部定位到根因并在模拟器上复验通过。
+
+### 11.1 搜索时先闪出全部内容（已修）
+
+- **根因**：`SearchViewModel.results` 用 `_query.debounce(250)`，而命中的是**上一次**查询的结果；初始查询是空串，`NoteRepository.search("")` / `TodoRepository.search("")` 会走 `observeNotes(...)` / `observeRange(0, MAX)` 返回**全部**记录。于是输入第一个字符后，全库内容会停留约 250ms 才被真正的命中结果替换。
+- **修法**（三处一起改）：
+  1. `SearchResults` 增加 `query` 字段，记录这批结果属于哪次查询；
+  2. 空查询在 ViewModel 层直接短路成空结果，**永不**把空串交给仓库；
+  3. 去掉 debounce（本地库查询足够快），用 `flatMapLatest` 取消上一次查询。
+- **UI 侧**：`SearchScreen` 只在 `results.query == query.trim()` 时渲染结果，否则留空。宁可空一帧，也不显示不属于当前关键词的内容。
+- 已实测：搜 `z` → 显示「没有找到「z」」，不出现其他条目；搜 `Release` → 命中 1 备忘 + 1 待办。
+
+### 11.2 搜索结果点不开（顺手发现并修）
+
+- `SearchScreen` 声明了 `onOpenNote` 但**从未被调用**，列表项也没有 `clickable`，所以搜索结果实际上不可点击。
+- 现已让备忘 / 待办结果都可点，并新增 `onOpenTodo` 回调（导航到 `todoEditor(id, today)`）。实测点搜索命中的备忘能进入编辑页。
+
+### 11.3 搜索历史永远为空（顺手发现并修）
+
+- `SearchViewModel.commitQuery()` 从未被调用 → 历史列表恒为空。
+- 现已接到两处：输入法的「搜索」动作（`ImeAction.Search`）、点击任一搜索结果时。实测清空输入框后能看到「搜索历史 · Release」。
+
+### 11.4 编辑页看不到便签颜色（已修）
+
+- 之前只有点开调色板才看得到颜色，正文区没有任何颜色提示。
+- 现在：正文顶部一条 4dp 通栏色带 + 顶栏调色板图标按当前颜色着色（无颜色时用默认前景色）。截图 `tools/captures/editor-colored.png`。
+- **仍待办**：调色板色块没有无障碍标签（`contentDescription`），读屏用户分不出颜色，后续补。
+
+### 11.5 视觉风格两个选项看不出区别（已修）
+
+- **根因**：`panelColor()` 定义了但**零调用点**，切到毛玻璃实际上什么都没变。
+- 现在 `VisualStyle.GLASS` 会：铺一层由 `primaryContainer` / `tertiaryContainer` 与背景混出的竖向渐变底，并把 `background` / `surface` / `surfaceVariant` 的 alpha 调低（0.30 / 0.55 / 0.50），于是 Scaffold、Surface、AppBar、卡片整体透出渐变；卡片再加 1dp 发丝描边（`panelBorderColor()`）。
+- 这是文档里的**降级实现**（半透明纯色替代模糊），不是真实背景模糊——真实模糊仍属 P3。
+- 对比截图：`tools/captures/v03-material3-notes.png` vs `tools/captures/glass-list-colored.png`。
+
+### 11.6 数据库迁移风险（重要，尚未处理）
+
+- `AppContainer` 用的是 `fallbackToDestructiveMigration(dropAllTables = true)`，`TimeTraceDatabase` 仍是 `version = 1`。
+- **任何实体加字段（比如以后加贴纸列）都会在升级时清空用户全部数据。** 等同步上线后，本地清空还可能被当成删除一并同步到云端。
+- 建议在做贴纸 / 同步之前先补上 `Migration(1, 2)`，并去掉 destructive fallback。
+
+---
+
+## 12. 贴纸功能：可行性设计（本轮不实现）
+
+用户希望加「贴纸」，作用类似颜色标记 —— 用手账风格的贴纸代替/叠加颜色。**本轮只留设计，不写代码。**
+
+### 12.1 定位与交互（建议 MVP）
+
+- 和颜色标记同级：一条便签挂**一个**贴纸，显示在列表卡片角落 + 编辑页顶部。
+- 选择器复用调色板的交互：一行横排贴纸 + 一个「无」取消项，点选即生效。
+- 颜色和贴纸**可以共存**（颜色是底色语义，贴纸是装饰语义）。
+
+### 12.2 数据模型
+
+| 方案 | 结构 | 适用 |
+|---|---|---|
+| 简单（推荐） | `NoteEntity.sticker: String?`，存贴纸目录 id | 一条便签一个贴纸 |
+| 可扩展 | 新表 `note_decorations(noteId, stickerId, x, y, scale, rotation, z)` | 多个贴纸、自由拖放缩放 |
+
+两条路径不冲突：先用简单方案，将来要自由摆放时把 sticker 迁到 `note_decorations` 的第一条记录即可。
+
+### 12.3 贴纸资源四种做法
+
+| 做法 | 体积 | 优点 | 缺点 |
+|---|---|---|---|
+| **内置矢量**（推荐） | 每个几 KB | 统一手账风格、可跟随主题着色、任意分辨率、R8 能压缩 | 细腻度不如位图 |
+| Emoji 文本 | 0 | 当天就能做完，大号 emoji + 旋转就有贴纸感 | 各厂商 ROM emoji 造型不同，风格不可控，无法统一设计 |
+| 位图 WebP | 每个 20~80 KB | 手账质感最好 | 30 个就 +1~2 MB，release 包从 1.76 MB 涨到 3~4 MB，且不可着色 |
+| 用户自定义图片 | 不可控 | 可玩性最高 | 要处理选图/裁剪/缩略图，**同步时要传二进制**（坚果云 750 文件/次 + 限流），复杂度陡增 |
+
+**建议**：内置矢量，30~60 个，包体增加 < 300 KB。
+
+### 12.4 与同步的关系
+
+- 若贴纸只是 id 字符串，JSON 同步零成本，跟 `color` 字段一样处理。
+- 用户自定义图片则要新建二进制上传/下载通道，不建议在 v0.4 之前引入。
+
+### 12.5 前置条件与工作量
+
+- **前置**：必须先补 Room 迁移（见 11.6）。加一列会让 destructive fallback 清空全部数据。
+- 工作量估计：数据层 + 选择器 + 卡片/编辑页渲染 ≈ 1 天；若要自由摆放（拖动/缩放/旋转/多贴纸）≈ 再 3~4 天。
+- 无障碍：每个贴纸需要 `contentDescription`（文案可参考色块的 `NoteColorLabels`）。
+
+### 12.6 结论
+
+功能可行、成本可控，**主要风险是数据库迁移而不是贴纸本身**。等迁移补齐（本轮已去掉 destructive fallback）后随时可以开工。
+
+---
+
+## 14. v0.3.3（2026-10-01）：专注修复 / 底栏 / 备份 / 搜索
+
+### 14.1 番茄钟其实一直坏着（重要）
+
+- **症状**：用户反馈「专注页只是单纯计时，没有提醒休息」。
+- **根因**：`FocusTimer.advance()` 在专注结束后把阶段切成 `SHORT_BREAK`，但没启动它（`hasSession = false`）；而此时页面上唯一的按钮写死了 `FocusKind.FOCUS`，按下去开的是**专注**而不是休息。于是**休息阶段永远进不去** —— 除非把「自动开始下一阶段」打开。
+- **修法**：
+  1. 设置项 `autoStartNext: Boolean` 换成 `FocusFlow { AUTO_BREAK, MANUAL, AUTO_ALL }`（布尔表达不了「专注结束自动休息、但下一轮专注手动开始」这个中间态，而它恰恰是主流做法）。
+  2. `advance()` 按 flow 决定是否自动启动：`AUTO_BREAK -> current.isFocusPhase`，即只在专注结束时自动进休息。
+  3. 专注页新增休息面板：阶段停在休息时显示「开始休息」，调用新增的 `FocusViewModel.startPendingPhase()`（沿用计时器里存的 todo 关联，不依赖页面局部状态）；另有「跳过休息，直接开始专注」。
+  4. 老键 `auto_start_next` 仍会读取：`true -> AUTO_ALL`、`false -> AUTO_BREAK`，升级不丢用户选择。
+- **实测**：1 分钟专注 → 到点后自动进入 `短休息 05:00` 并在跑；跳过休息后回到「专注 01:00」等待手动开始。两个方向都对。
+
+### 14.2 专注时长
+
+- 专注页的时长选择器原来**写死 25**，设置里的「专注时长」在这页完全不生效。
+- 现在从 `AppSettings.focusMinutes` 播种，并加了「自定义」输入框（1~180 分钟）；点「开始专注」时把实际使用的分钟数写回设置，两边保持一致。
+- 实测：专注页选 1 分钟后，设置页显示「专注时长 1 分钟」。
+
+### 14.3 底栏改为浮动渐变（内容从栏后滑过）
+
+- 之前内容被 `padding(bottom = 底栏高度)` 顶在栏上方，永远滚不到栏下面，所以「便签多时体现底栏效果」根本不可能发生。
+- 现在：
+  - 外层 Scaffold 的内容只消费**顶部** inset，列表延伸到栏下；
+  - 底栏 `containerColor = Color.Transparent` + `Brush.verticalGradient`（透明 → 0.22/0.80 → 0.55/1 → 1）做淡出遮罩；
+  - 遮罩用的是 `scrimColor()`（**基础**配色）。玻璃那套 role 的 alpha 被调低过，拿它做遮罩根本遮不住内容。
+  - 新增 `LocalBottomBarInset`（core-ui），4 个 Tab 页各自给滚动内容留出「底栏 80dp + 系统导航栏 inset」，并把 FAB 抬高。
+- 实测：滚动时卡片在底栏后淡出，Tab 文字仍清晰；FAB 不再被栏遮住。截图 `v033-bottombar-mid.png`。
+
+### 14.4 JSON 备份导出
+
+- 入口：设置 → 数据 → 导出备份。用 SAF (`CreateDocument`) 选位置，**不需要存储权限**。
+- `core-data/backup/BackupExporter.kt` 手写 JSON（不为一个固定结构引入 kotlinx.serialization），**包含回收站内容** —— 备份漏掉回收站就不叫备份。
+- 文档头：`format: "timetrace-backup"`、`version: 1`、`appVersion`、`exportedAt`、`counts`。
+- 转义有单测覆盖：引号、反斜杠、`\n`、`\t`、控制字符输出为 `\uXXXX`。
+- 实测：导出到 Downloads，12 654 字节，`JSON.parse` 通过，counts 与实际长度一致（25 备忘 / 14 待办 / 2 专注 / 0 标签，含 1 条回收站）。
+- **只做导出，没做导入**；`version` 字段就是给以后的导入器预留的。
+
+### 14.5 搜索：多词 AND + 标签筛选
+
+- `SearchTerms` 把查询按空白切成最多 4 个词，SQL 用 4 个可选 LIKE 子句 **AND** 连接。Room 不支持可变数量的 LIKE（除非 RawQuery），所以用固定槽位 + 空串占位。
+- `notes.search` / `todos.search` 新增 `:tag` 参数，用 `EXISTS (... note_tags JOIN tags ...)` 过滤。
+- 仓库层 `search(query, tag)` 对空查询直接返回空 —— 顺手把 11.1 那个「空串 = 全库」的坑从仓库层也堵上。
+- 搜索页加了标签 chip 行（`全部标签` + 各标签），并把它纳入「结果是否属于当前条件」的判断（`results.tag == tagFilter`），否则切标签会重演 11.1 的错位。
+- 实测：`work` 标签筛选 23 → 1；清标签回到 23；查询 `Seed 22`（多词 AND）→ 1。
+
+### 14.6 顺手修的 / 版本
+
+- 设置页「关于」的版本号原来硬编码 `0.2.0`，早已过期；改为读 `BuildConfig.VERSION_NAME`（app 模块开启 `buildConfig = true`）。
+- 单测 18 → 24（新增 `BackupExporterTest` 3 条、`SearchTermsTest` 3 条），全绿。
+- `versionCode 4 -> 5`，`versionName 0.3.2 -> 0.3.3`；Release APK 1.78 MB。
+
+---
+
+## 15. v0.3.4（2026-10-01）：三处反馈修复 + 备份导入
+
+### 15.1 专注页「自定义」被挤成竖条
+
+- **根因**：5 个 chip 塞在一个 `Row` 里，宽度不够时 `FilterChip` 的 label 会自己折行，于是「自定义」竖着排。
+- **修法**：换成 `FlowRow`（`ExperimentalLayoutApi`）：宽屏一行放得下就一行，窄屏自动折到第二行，不会挤压任何一项。
+
+### 15.2 切换视觉风格会跳回备忘录列表（重要）
+
+- **现象**：用户报告「切换视觉风格后会自动跳转到主页」。**不是刻意设计，是 bug。**
+- **根因**：`TimeTraceTheme` 里原来写的是
+  ```kotlin
+  if (visualStyle == GLASS) Box { MaterialTheme(...) { content() } }
+  else MaterialTheme(...) { content() }
+  ```
+  两个分支里 `content` 在**组合树中的位置不同**。切换风格时 Compose 把它们当成不同的节点，于是 `content` 子树里所有 `remember` 全部被丢弃 —— 包括 `AppShell` 里的 `rememberNavController()`。导航控制器被重建，路由回到起始页（备忘录），返回栈也空了（所以再按返回会直接退出应用）。
+- **修法**：让组合结构**不依赖**风格。永远 `Box { MaterialTheme(...) { content() } }`，只有 modifier 和 colorScheme 随风格变化：
+  ```kotlin
+  val glass = visualStyle == VisualStyle.GLASS
+  val backdrop = if (glass) Modifier.background(glassBackdrop(scheme)) else Modifier
+  Box(modifier = Modifier.fillMaxSize().then(backdrop)) {
+      MaterialTheme(colorScheme = if (glass) glassSurfaces(scheme) else scheme, content = content)
+  }
+  ```
+- **教训（值得记住）**：包装组件里任何 `if/else` 只要改变了 children 的**层级**，就会重置整棵子树的状态。要分支就分支 modifier 或参数，**不要分支结构**。
+- 实测：Material 3 ↔ 毛玻璃来回切都停在设置页；再按返回回到备忘录列表，不再退出应用。
+
+### 15.3 备份导入
+
+- 入口：设置 → 数据 → 导入备份 → 警告确认 → SAF 选文件。
+- `core-data/backup/Json.kt`：手写递归下降 JSON 解析器。**纯 Kotlin**，所以能用普通 JVM 单测覆盖；`org.json` 只在设备上存在，用了就没法测。
+- `core-data/backup/BackupImporter.kt`：**整体替换**，不是合并。合并需要逐行冲突规则，而「静默保留本地旧行」的恢复比不恢复更糟。整个替换在**一个事务**里，文件损坏会在删除任何数据**之前**抛错。
+- 恢复后的行标记 `isDirty = true`、`remoteEtag = null`：备份回来的内容属于本地状态，下次同步仍需上传。
+- 选择器用 `*/*`：用户转存过的备份可能被 provider 报成 `application/octet-stream`，灰掉比让导入去校验更糟。
+- 实测：导入 v0.3.3 导出的文件 → 提示「已恢复 25 条备忘、14 条待办、2 条专注记录、0 个标签」；本地原有的 `work` 标签被一并替换（证明确实是替换语义）。
+
+### 15.4 测试与版本
+
+- 单测 24 → 28：新增 `JsonReaderTest` 4 条（对象/数组/标量、转义与 `\uXXXX`、**导出→解析往返**、畸形输入拒绝）。
+- `versionCode 5 -> 6`，`versionName 0.3.3 -> 0.3.4`。
+
+---
+
+## 16. v0.4 坚果云同步（进行中，2026-10-01）
+
+### 16.1 已落地
+
+| 部分 | 位置 | 状态 |
+|---|---|---|
+| WebDAV 客户端 | `feature-sync/WebDavClient.kt` | ✅ 真机连通性已验证（能连上、401 识别正确） |
+| 云端文件格式 | `core-data/sync/CloudFiles.kt` | ✅ 编译通过 |
+| 实体 JSON 编解码 | `core-data/backup/EntityJson.kt` | ✅ 4 条单测（含往返） |
+| 三方合并引擎 | `feature-sync/SyncRepository.kt` | ✅ 决策逻辑 7 条单测 |
+| 凭据存储 | `core-data/security/SecretStore.kt` | ✅ Keystore AES-GCM，不明文落盘 |
+| 设置界面 | 设置 → 坚果云同步 | ✅ 实机截图 `v04-sync-settings.png` |
+
+### 16.2 两个偏离原计划的决定（都有理由）
+
+**1. 用 OkHttp，不用 HttpURLConnection。** WebDAV 依赖 PROPFIND 和 MKCOL，而 `HttpURLConnection` 只允许 `{GET, POST, HEAD, OPTIONS, PUT, DELETE, TRACE}`，其它方法直接抛 `ProtocolException`。代价：release 包 1.79 MB → 1.94 MB。
+
+**2. 一个实体种类一个文件，不是一条记录一个文件。** 即 `notes.json` / `todos.json` / `focus.json` / `tags.json` + `manifest.json`。
+
+理由：坚果云限制 **600 请求 / 30 分钟**。按「一条一文件」的设计，750 条备忘的首次同步至少要 750 次请求 —— **直接超限**。按种类聚合后，一次完整同步不到 10 次请求，和用户写了多少东西无关。设计文档里「单次最多 750 文件」那条，说的正是这个天花板。
+
+### 16.3 合并规则（`decide()`，7 条单测）
+
+| 本地 | 云端 | 动作 |
+|---|---|---|
+| 没动 | 没动 | 什么都不做 |
+| 改了 | 没动 | 上传 |
+| 没动 | 改了 | 下载 |
+| 改了 | 改了 | **冲突副本**，绝不覆盖 |
+| 新增 | 云端没有 | 上传 |
+| 曾经同步过 | 云端没有 | 本地删除（说明在别处被彻底清掉了） |
+
+「云端没有」必须区分两种含义：**删除是以墓碑（isDeleted）形式随文件走的**，所以云端文件里没有这条 = 从未上传过 → 上传；但**曾经同步过**却不见了 = 在别的设备上被清空了 → 本地也删。用 `lastSyncedAt` 区分，这是整个引擎里最容易写错的一处。
+
+标签是例外：`tags` 表没有 `isDirty` / `lastSyncedAt` 列，所以用 updatedAt 的 last-write-wins。可接受 —— 标签就是名字 + 颜色，而且删掉的标签会以墓碑留在云端文件里，不会消失。
+
+### 16.4 踩到的坑
+
+**1. 忘了 INTERNET 权限（只有真机才发现）**
+连接测试在模拟器上直接失败，logcat 是 `Permission denied (missing INTERNET permission?)`。这个应用此前从没有联网功能，manifest 里一个权限都没有。**纯编译和单测都发现不了这个，必须在设备上点一次。**
+
+**2. `CloudFiles.decodeManifest` 第一版写了句死代码**
+`root.arr("kinds")` 对 JSON 对象永远返回空列表，于是 `if (kinds.isNotEmpty()) throw` 永远不会触发。`kinds` 是对象，必须走 `fields` 映射读。
+
+**3. `parseXxx` 不是 `xxxFromObj`**
+`EntityJson.parseNote` 收的是 String，但云端文件解析出来已经是 `JsonValue.Obj`。`*FromObj` 变体就是给这条路径用的。
+
+### 16.5 还没做 / 没验证
+
+- **成功路径的往返仍未经实机验证**：需要真实账号 + 应用密码。目前只验证到「连得上服务器、401 能正确识别」。
+- 冲突副本只有单测覆盖，没有真机演练过。
+- `wifiOnlySync`（仅 Wi-Fi 同步）已接上检查，未实机验证。
+- 云端只创建 `/时迹/` 一层；所有文件平铺在它下面。
+- 回收站 30 天清理会硬删本地行，靠 `lastSyncedAt` 判断「云端是否有过」来防止复活，但没有跨设备的长期墓碑表。这是已知简化。
+
+### 16.6 真机验证（2026-10-01，真实坚果云账号）
+
+全部在模拟器上对着真实 `dav.jianguoyun.com` 跑通；测试数据已从云端清除，`/时迹/` 目录保留但为空。
+
+| 场景 | 实测结果 |
+|---|---|
+| 连接测试 | ✅「连接成功」 |
+| 首次同步 | ✅「上传 4」（2 备忘 + 1 待办 + 1 标签） |
+| 无改动再同步 | ✅「已是最新，无需同步」（连跑两次） |
+| 本地改 + 云端改 | ✅「冲突副本 1」，本地与云端两份都在，**没有任何覆盖** |
+| 云端删掉一行 | ✅「删除 1」，本地同步删除 |
+| 中文目录名 `/时迹/` | ✅ 路径正确编码，文件全部落在该目录 |
+| 云端文件被清空 | ✅「上传 N · 删除 0」，本地**没有被误删** |
+| 跳过下载的那一次同步 | ✅「已是最新」，本地数据完好 |
+
+冲突验证细节：本地把标题改成 `同步测试 A-local2`，同时在云端把同一条改成 `REMOTE EDIT TWO` 并推高 updatedAt。同步后本地同时存在这两条（后者标题为 `REMOTE EDIT TWO (冲突副本 2026-10-01 02:58)`），云端 `notes.json` 恰好 3 行，冲突副本的标签关联也保留。
+
+### 16.7 验证过程中抓到的 bug（都很值钱）
+
+**1. WebDavClient 从来没带 Authorization 头（最严重）**
+所有请求都是匿名发出去的，服务器一律回 401，而 401 被映射成「账号或应用密码不正确」—— **看上去完全像密码填错了**。我上一轮甚至据此写下「401 正确识别」的结论，其实那次验证什么都没证明。
+修复：五个方法都走同一个 `execute()`，在那里统一加 `Authorization`。补了 `WebDavClientTest`（MockWebServer，7 条），其中 `sendsBasicAuthOnEveryRequest` 专门盯这个回归。
+**教训：一个错误的错误提示比没有提示更危险，它会让你以为已经验证过了。**
+
+**2. 冲突副本没有标记为已同步 → 下次同步自己和自己冲突**
+冲突副本按设计是脏的（`isDirty = true, lastSyncedAt = null`），推上云端后却没标干净。于是下次同步看到「本地脏 + 云端也变了」又生成一层副本，标题叠成 `REMOTE EDIT A (冲突副本 …) (冲突副本 …)`。
+修复：**文件写成功后，把该种类的所有行统一标记为已同步**（文件就是本地状态的镜像，写完就没有待办项）。实测冲突同步后紧跟一次同步返回「已是最新」，不再套娃。
+
+**3. 跳过下载时把本地行当成「云端已删除」（潜伏的删库 bug）**
+`needsDownload` 为 false 时不会去取该种类的文件，于是 `remoteById` 是空的，而每一条本地行的 `lastSyncedAt != null`，判定结果全是 `REMOTE_GONE` → **整个库被删光**。之前的测试里 manifest 的时间戳恰好总是「更新」，所以从没走到这条分支。
+修复：跳过一次下载**不等于**一次删除。`download == false` 时只推送本地脏行，完全不参与合并判定。
+
+**4. 云端文件全没了 → 本地也被清空**
+删掉云端文件后同步，App 报告「删除 4」，把自己刚上传的数据删了。
+修复：`manifest == null` 说明账号被重置或文件被移除，**不是**大规模删除。新增 `cloudAuthoritative` 参数：云端文件读不到时，缺行一律视为「本地新增」→ 上传，而不是删除。单测覆盖了这两种情况。
+
+**5. `lastSyncedAt` 用墙钟时间 → 时间戳在未来的行永远重复下载**
+行带有未来 `updatedAt`（导入的备份、或设备时钟快）时，`remote.updatedAt > lastSyncedAt` 永远成立。修复：`lastSyncedAt = max(now, 行自身 updatedAt)`。
+
+**6. 标签上传计数漏算**
+首次同步（云端无文件）时标签的上传数不计数，因为计数被 `if (remote != null)` 挡住了。
+
+### 16.8 现在的状态
+
+- 目标达成：手动同步可用、冲突绝不覆盖、限流安全（一次完整同步约 9~10 次请求，远低于 600/30 分钟）。
+- 单测 46 → 48；`feature-sync` 自己有 14 条（7 条合并决策 + 7 条 WebDAV 客户端）。
+- 已知简化：没有跨设备长期墓碑表；`wifiOnlySync` 未实机验证；真实账号的成功路径只在模拟器上验证过，用户自己的手机尚未跑过。
+
+---
+
+## 17. v0.4.1（2026-10-01）：设置分页、便签日期、排序面板、毛玻璃重叠修复
+
+### 17.1 毛玻璃下待办图标重叠（用户报告）
+
+**根因不是行背景，是滑动操作的背景一直画在行下面。**
+
+`SwipeToDismissBox` 的 `backgroundContent` 用 `errorContainer`（浅粉）铺满，并在行尾放了一个 `Icons.Filled.Update`（时钟）图标。行不透明时它被完全遮住；毛玻璃模式下每行只铺了 alpha 0.30 的 `background`，于是粉色和时钟图标直接透上来，和行尾的播放图标叠在一起。这正好解释「其它视觉风格没问题」。
+
+**修复**：让背景随拖动淡入。**不要用 `dismissState.progress`** —— 它表示「朝当前锚点前进的比例」，静止时是 `1f`，第一版这么写装上去毫无变化。改用 `dismissState.dismissDirection != Settled` + `animateFloatAsState`。
+
+实测：待办行恢复正常；慢速拖动（1200 ms）仍能触发完成/删除。
+
+### 17.2 设置改为多级
+
+- `SettingsSection` 枚举 + 5 条路由：`settings` / `settings_appearance` / `settings_focus` / `settings_data` / `settings_sync`。
+- `SettingsScreen(section, …)` 拆成 ROOT 索引 + 4 个叶子页，每个叶子页是一个 `ColumnScope` 扩展 composable，共用底部的对话框与 SAF launcher。
+- 顶层一屏放下：外观 / 专注 / 数据与备份 / 坚果云同步 + 关于。
+- 回收站从备忘录的溢出菜单搬进 **数据与备份 → 打开回收站**。
+- 顺手修了一个自己造的坑：数据页原本既有 `SectionHeader("回收站")` 又有 `SettingsRow("回收站")`，自动化点击命中了不可点的标题。改成「打开回收站」。
+
+### 17.3 备忘录排序面板 + 设置图标
+
+- 溢出菜单整个删掉，顶栏变成：搜索 / 排序 / 设置（齿轮）。
+- 排序图标点开一个小面板，同时管**列表样式**与**排序**，当前项打勾。
+- 回收站和设置都搬走后溢出菜单正好空了，三件事一起做最省事。
+
+### 17.4 便签内的日期
+
+- 编辑页标题下方显示 `创建于 … · 修改于 …`。
+- **设置 → 外观 → 编辑页显示日期**：创建+修改 / 仅创建 / 仅修改（按用户要求做成可选项，`NoteDateDisplay`）。
+- `NoteEditorViewModel` 新增 `createdAt` / `updatedAt` 两个 StateFlow；自动保存后同步刷新。
+- 踩到的坑：ViewModel 里原本有个 `private var createdAt`，新加的 `val createdAt` 与它冲突（Conflicting declarations）。私有字段改名 `initialCreatedAt`。
+
+### 17.5 版本
+
+- `versionCode 7 -> 8`，`versionName 0.4.0 -> 0.4.1`；单测 48 全绿；APK 1.94 -> 1.96 MB。
+- 截图：`fix-glass-todo.png`、`v041-sort-panel.png`、`v041-settings-root.png`、`v041-settings-appearance.png`、`v041-note-dates.png`。
+
+### 17.6 下一批：文件夹（已与用户确认模型）
+
+用户已选定 **单层 + 单一归属**：一条便签属于一个文件夹，文件夹不能嵌套。
+
+- 数据：新表 `folders(id, name, sortOrder, createdAt, updatedAt, isDeleted, deletedAt)` + `notes.folderId`。**需要 Room `Migration(1, 2)`** —— 这是第一次真正用上 11.6 搭的迁移框架。
+- 同步：folders 成为第 5 个种类文件；`notes.json` 增加 `folderId` 字段（老文件缺这个字段 → null，向后兼容）。
+- UI：备忘录列表顶部一排文件夹 chip；长按菜单加「移动到文件夹」；文件夹的增删改在设置或列表里。
+- **风险**：迁移写错会丢数据。必须验证「带数据的 0.4.1 → 0.5.0」升级路径，不能只测全新安装。
+
+---
+
+## 18. 设备端测试（instrumentation / Compose UI）—— v0.4.1 起可用
+
+### 18.1 之前为什么没有
+项目一直只有 JVM 单测：`testInstrumentationRunner` 没配、没有 `androidTest` 源集、测试依赖一个都没声明。
+
+### 18.2 现在装好了什么
+
+`gradle/libs.versions.toml`：
+- `androidx.test:runner:1.7.0`
+- `androidx.compose.ui:ui-test-junit4`（版本来自 Compose BOM）
+- `androidx.compose.ui:ui-test-manifest`（`debugImplementation`）
+- `androidx.room:room-testing`（给迁移测试用，`MigrationTestHelper`）
+
+`app/build.gradle.kts`：
+- `testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"`
+- `testOptions { animationsDisabled = true }` —— 动画会让 Compose 断言和时钟赛跑
+- `androidTestImplementation` 一组 + `debugImplementation(ui-test-manifest)`
+
+### 18.3 测试用的骨架：`TestGraph`
+`app/src/androidTest/.../TestGraph.kt`：**内存 Room 数据库 + 真实仓库**，不是一堆 mock。
+
+理由写进了注释：真正跑到用户面前的 bug（搜索闪全库、番茄钟休息不可达、滑动背景透色）**全都活在 ViewModel / 仓库 / SQL 的连接处**。mock 会顺着生产代码的假设走，然后报绿。
+
+### 18.4 现有 3 条设备端测试（全部通过，6.4 秒）
+
+| 测试 | 覆盖 | 耗时 |
+|---|---|---|
+| `narrowingSearchShowsOnlyMatchesAndNeverTheWholeLibrary` | 搜索只留命中、不闪全库；空结果文案 | 3.6s |
+| `indexListsEverySectionAndReportsTheOneTapped` | 设置索引四项齐全 + 回调正确 | 1.1s |
+| `theAppearancePageOffersTheDateChoice` | 外观页的三个日期选项 | 0.9s |
+
+运行：`.\gradlew.bat :app:connectedDebugAndroidTest`
+
+### 18.5 两个必须知道的坑
+
+**1. 设备上装了 release 包时会 `INSTALL_FAILED_UPDATE_INCOMPATIBLE`**
+设备端测试装的是 **debug** 包，和 release 的签名不一致。跑之前先 `adb uninstall com.timetrace.app`。
+（本次实测：`adb uninstall` 报了 `DELETE_FAILED_INTERNAL_ERROR`，但随后测试仍然装上了并跑通 —— 说明包其实已经被移除，那条报错可以忽略。）
+
+**2. 时间成本比 JVM 单测高一个数量级**
+一次完整运行约 **3 分钟**（编译 + 安装 + 执行），测试本身只占 6 秒。JVM 单测是十几秒。
+所以策略是：**逻辑放 JVM 单测，接线和迁移放设备端测试**，不要什么都往设备上搬。
+
+### 18.6 下一步该补的设备端测试
+1. **Room 迁移 1 → 2**（文件夹要用）——`MigrationTestHelper` + 已导出的 schema。这是最该有的一条：迁移写错会丢用户数据，而这是唯一能真正测到它的手段。
+2. 番茄钟阶段流转（专注 → 自动休息 → 等待下一轮）。
+3. 同步冲突副本（需要一个假的 WebDAV 服务器，稍麻烦，可以晚点做）。
+
+---
+
+## 19. v0.5.0（2026-10-01）：文件夹
+
+用户选定的模型：**单层 + 单一归属**（一条便签属于一个文件夹，文件夹不嵌套）。标签继续负责横切，文件夹负责归属。
+
+### 19.1 数据层
+
+- 新表 `folders(id, name, sortOrder, createdAt, updatedAt, isDeleted, deletedAt, remoteEtag, lastSyncedAt, isDirty)` —— **从第一天就带全套同步簿记**（当年标签表没有，只好给它一个 LWW 特例）。
+- `notes.folderId TEXT`（可空 = 未分类）+ 索引。
+- `TimeTraceDatabase` version **1 → 2**；`MIGRATION_1_2` 是纯增补：`ALTER TABLE notes ADD COLUMN folderId` + 建 `folders` 表 + 三个索引。**没有重建表、没有删列**，旧数据原样保留，只是 folderId 为 NULL。
+- 删除文件夹时把其中便签的 `folderId` 置空（`NoteDao.unfileFolder`），否则那些便签会指向一个已删除的文件夹，只能在「全部」里看到。
+
+### 19.2 同步
+
+- `folders` 成为**第 5 个种类文件**（`folders.json`），走和其他种类完全一样的三方合并，而不是标签那种 LWW。
+- `notes.json` 增加 `folderId`；旧文件缺这个字段 → 解析为 null，向后兼容。
+- 文件夹名冲突同样生成「名称 (冲突副本 时间)」。
+- 云端删掉文件夹 → 本地同步删除时也把其中的便签解绑。
+
+### 19.3 备份
+备份文件增加 `folders` 数组与 `counts.folders`；旧备份缺少该数组时按空处理。
+
+### 19.4 UI
+
+- 备忘录列表顶部一排 chip：`全部 / 未分类 / 各文件夹 / ＋新建`。
+- 选中某个文件夹时，下方多出一行 `文件夹「X」 重命名 删除`。只在选中时出现 —— 放在 chip 上靠长按会和 chip 自己的点击抢手势。
+- 编辑页「更多」→ **移动到文件夹**（列出未分类 + 各文件夹，当前项打勾）。
+- 卡片显示文件夹徽章，这样在「全部」里也能看出归属。（「紧凑列表」样式下不显示，那一行本来就窄。）
+
+### 19.5 迁移测试 —— 第一次真正用上设备端测试
+
+`app/src/androidTest/.../MigrationTest.kt`：建一个 v1 数据库、插一条便签和一条待办、跑 `MIGRATION_1_2` 并让 Room **校验 schema**，然后断言旧数据还在、`folderId` 是 NULL、`folders` 表存在且为空。
+
+**这是唯一能发现迁移写错的测试** —— 全新安装根本不会执行迁移。
+
+### 19.6 踩到的坑：`room-testing` 与 Compose BOM 的序列化版本冲突（两层）
+
+`MigrationTestHelper` 一解析 schema 就抛 `AbstractMethodError: GeneratedSerializer.typeParametersSerializers()`。
+
+1. `room-testing:2.8.5` 是按 `kotlinx-serialization 1.8.1` 编译的，而 **Compose BOM 把整张依赖图钉在 1.7.3**。
+2. **只在 `androidTest` 配置里 force 没用** —— instrumentation 测试跑在**应用进程**里、共用同一个 classloader，debug 应用自身的 1.7.3 仍然会被加载。
+
+修法：把 `force` 扩到 **debug 与 androidTest 两类配置**（release 不受影响）。
+
+附带一个小坑：配置名是 `debugAndroidTestRuntimeClasspath`，不是 `androidTest*`；用 `startsWith("androidTest")` 匹配会**静默不生效**，白折腾一轮。
+
+### 19.7 版本
+
+- `versionCode 8 -> 9`，`versionName 0.4.1 -> 0.5.0`；APK 1.96 -> 1.98 MB。
+- JVM 单测 48 全绿；**设备端测试 4 全绿**（3 条 UI + 1 条迁移）。
+- 截图：`v050-folder-chips.png`、`v050-folder-badge.png`。
+
+### 19.8 下一步（用户已定优先级）
+1. **外观**：先做**简约风**（白底黑字、少装饰），之后再讨论**高斯模糊**或其它高级风格。
+2. 平板 / 折叠屏适配：**暂缓**（用户明确先不做）。
+
+
+---
+
+## 13. v0.3.2 收尾（2026-10-01）
+
+用户圈定的收尾范围：数据库迁移安全、色块无障碍标签、热力图偏好持久化，外加 11.4 提到的「颜色显示开关」。
+
+### 13.1 数据库不再可能被静默清空（重要）
+
+- `AppContainer` 去掉 `fallbackToDestructiveMigration(dropAllTables = true)`，改为 `addMigrations(*TimeTraceDatabase.MIGRATIONS)`。
+- `MIGRATIONS` 目前是空数组；任何新 schema 变化都必须自己补 `Migration(x, y)`，漏了会**大声报错**，而不是默默清库。
+- `TimeTraceDatabase` 开启 `exportSchema = true`，schema JSON 导出到 `core-data/schemas/com.timetrace.core.data.local.TimeTraceDatabase/1.json`，下次改表可以先 diff 它再写迁移。
+- 配置在 `core-data/build.gradle.kts`：`ksp { arg("room.schemaLocation", "$projectDir/schemas") }`。
+- **坑**：加这个 KSP 参数后第一次构建会报 `kotlinx.serialization... Expected start of the object '{', but had 'EOF'`（KSP 增量缓存脏了）。跑一次 `gradlew :core-data:clean` 再构建即可，**不用改代码**。
+
+### 13.2 编辑页颜色显示开关
+
+- 新增 `AppSettings.showNoteColorInEditor`（默认开），设置页位置：外观 → 编辑页显示颜色标记。
+- 关闭后编辑页既不画色带，调色板图标也不再着色 —— 颜色只保留在列表卡片上。实测开关前后各截了一张图。
+
+### 13.3 色块无障碍标签
+
+- 调色板那 7 个圆点原来对读屏完全不可辨（没有文字也没有语义）。
+- 现在每个圆点都有 `contentDescription`（无颜色 / 红色 / 橙色 / 黄色 / 绿色 / 蓝色 / 紫色）并标记 `selected`。实测 `uiautomator dump` 已能读到这些描述。
+
+### 13.4 热力图偏好持久化
+
+- `heatmapMetric` / `heatmapRange` 存进 DataStore（存**枚举名**，因为这两个枚举住在 feature-stats，core-data 不能反向依赖它）。
+- `StatsViewModel` 在 `init` 里恢复；另有 `choiceMade` 标志，防止晚到的「恢复」把用户刚点的选择又盖回去。
+- 实测：切到 年视图 + 完成事项 → `am force-stop` → 重开 → 仍是 年视图 + 完成事项。
+
+### 13.5 版本与结果
+
+- `versionCode 3 → 4`，`versionName 0.3.0 → 0.3.2`。
+- Release APK 仍为 1.76 MB，18 个 JVM 单测全绿，模拟器实机复验通过，无崩溃。
+- 本轮截图：`editor-colored.png`（色带开）、`editor-color-off.png`（开关关）、`heatmap-restored.png`（偏好恢复）。
+
