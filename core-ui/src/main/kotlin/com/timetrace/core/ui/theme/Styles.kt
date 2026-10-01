@@ -62,7 +62,14 @@ data class VisualSpec(
     /** How strongly the frosted chrome tints the backdrop it blurs. */
     val chromeTintAlpha: Float = 0.72f,
     /** Alpha of the glass lip along the top edge of frosted chrome. */
-    val chromeHairlineAlpha: Float = 0f
+    val chromeHairlineAlpha: Float = 0f,
+    /**
+     * Specular wash along the top of frosted chrome — light catching the glass. This is
+     * one of the few things that separates 液态玻璃 from 毛玻璃 at a glance.
+     */
+    val chromeHighlightAlpha: Float = 0f,
+    /** Tint over the blurred backdrop behind a floating button. */
+    val fabScrimAlpha: Float = 0.42f
 )
 
 fun specFor(style: VisualStyle): VisualSpec = when (style) {
@@ -294,9 +301,10 @@ private val GlassSpec = VisualSpec(
     // a light tint the blurred sample is there but invisible under the live pixels, and
     // the bar looks like an ordinary translucent panel. Letting the blur carry the texture
     // and the tint carry the opacity is what actually reads as frosted.
-    chromeBlur = 16.dp,
-    chromeTintAlpha = 0.88f,
-    chromeHairlineAlpha = 0.10f
+    chromeBlur = 26.dp,
+    chromeTintAlpha = 0.92f,
+    chromeHairlineAlpha = 0.10f,
+    fabScrimAlpha = 0.55f
 )
 
 // ---- 液态玻璃: 毛玻璃 with more depth ------------------------------------------
@@ -310,18 +318,23 @@ private val LiquidGlassSpec = VisualSpec(
     transform = ::liquidSurfaces,
     panelFill = { scheme, elevated ->
         if (elevated) {
-            scheme.surfaceVariant.copy(alpha = 0.28f)
+            scheme.surfaceVariant.copy(alpha = 0.22f)
         } else {
-            scheme.surface.copy(alpha = 0.40f)
+            scheme.surface.copy(alpha = 0.34f)
         }
     },
     // A brighter lip and rounder corners are what read as "liquid" next to plain glass:
     // light catching an edge, and a surface with some thickness to it.
-    panelBorderAlpha = 0.20f,
-    cornerScale = 1.15f,
-    chromeBlur = 28.dp,
-    chromeTintAlpha = 0.76f,
-    chromeHairlineAlpha = 0.24f
+    panelBorderAlpha = 0.24f,
+    cornerScale = 1.3f,
+    chromeBlur = 44.dp,
+    // Deliberately much clearer than 毛玻璃: the two tiers have to be told apart at a
+    // glance, so this one is "clear glass" (thin scrim, strong highlight, wide blur) and
+    // the other is "matte frost" (solid scrim, narrow blur).
+    chromeTintAlpha = 0.62f,
+    chromeHairlineAlpha = 0.34f,
+    chromeHighlightAlpha = 0.30f,
+    fabScrimAlpha = 0.42f
 )
 
 /**

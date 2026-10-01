@@ -56,16 +56,18 @@ import com.timetrace.core.data.settings.AppSettings
 import com.timetrace.core.data.settings.ThemeMode
 import com.timetrace.core.data.settings.VisualStyle as SettingsVisualStyle
 import com.timetrace.core.data.util.TimeUtils
-import com.timetrace.core.ui.theme.FrostedBackdrop
+import com.timetrace.core.ui.theme.FrostedFill
 import com.timetrace.core.ui.theme.LocalBottomBarInset
 import com.timetrace.core.ui.theme.LocalVisualSpec
 import com.timetrace.core.ui.theme.TimeTraceTheme
 import com.timetrace.core.ui.theme.backdropSource
 import com.timetrace.core.ui.theme.chromeHairline
-import com.timetrace.core.ui.theme.chromeTint
+import com.timetrace.core.ui.theme.chromeHighlight
+import com.timetrace.core.ui.theme.chromeScrim
 import com.timetrace.core.ui.theme.glassLip
 import com.timetrace.core.ui.theme.rememberBackdropState
 import com.timetrace.core.ui.theme.scrimColor
+import com.timetrace.core.ui.theme.tierPaper
 import com.timetrace.core.ui.theme.VisualStyle as ThemeVisualStyle
 import com.timetrace.feature.focus.FocusScreen
 import com.timetrace.feature.note.NoteEditorScreen
@@ -198,11 +200,12 @@ private fun AppShell(container: AppContainer, syncRepository: SyncRepository) {
                         .glassLip(if (frosted) chromeHairline() else null)
                 ) {
                 if (frosted && blurRadius != null) {
-                    FrostedBackdrop(
+                    FrostedFill(
                         state = backdrop,
                         panelOriginInRoot = barOriginInRoot,
                         blurRadius = blurRadius,
-                        tint = chromeTint()
+                        scrim = chromeScrim(),
+                        highlight = chromeHighlight()
                     )
                 }
                 NavigationBar(
@@ -237,11 +240,16 @@ private fun AppShell(container: AppContainer, syncRepository: SyncRepository) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(top = padding.calculateTopPadding())
+                // The tier's paper is repainted here, inside the node that gets recorded.
+                // That is what makes the recording opaque, and an opaque recording is the
+                // whole reason the frosted bar can replace the live pixels instead of
+                // blending with them.
+                .then(Modifier.tierPaper())
                 // Wrapped only when something above actually blurs. The recording is a
                 // full-size offscreen pass, and paying for it to nobody's benefit would
                 // show up as jank on exactly the screens that scroll the most.
                 .then(if (frosted) Modifier.backdropSource(backdrop) else Modifier)
+                .padding(top = padding.calculateTopPadding())
         ) {
             NavHost(navController = navController, startDestination = Routes.NOTES) {
                 composable(Routes.NOTES) {

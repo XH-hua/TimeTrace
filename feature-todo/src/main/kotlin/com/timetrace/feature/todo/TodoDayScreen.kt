@@ -34,7 +34,6 @@ import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.CheckCircle as CheckCircleOutline
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -66,8 +65,13 @@ import com.timetrace.core.data.model.Todo
 import com.timetrace.core.data.repository.TodoRepository
 import com.timetrace.core.data.util.TimeUtils
 import com.timetrace.core.ui.components.EmptyState
+import com.timetrace.core.ui.components.FrostedFab
 import com.timetrace.core.ui.components.TagChip
 import com.timetrace.core.ui.theme.LocalBottomBarInset
+import com.timetrace.core.ui.theme.backdropSource
+import com.timetrace.core.ui.theme.chromeBlurRadius
+import com.timetrace.core.ui.theme.rememberBackdropState
+import com.timetrace.core.ui.theme.tierPaper
 import com.timetrace.core.ui.theme.PriorityImportant
 import com.timetrace.core.ui.theme.PriorityNormal
 import com.timetrace.core.ui.theme.PriorityUrgent
@@ -95,6 +99,10 @@ fun TodoDayScreen(
     // The navigation bar floats over this list; reserve room so nothing hides behind it.
     val bottomInset = LocalBottomBarInset.current
 
+    // The FAB frosts the day it floats over, so it needs a recording that excludes itself.
+    val fabBackdrop = rememberBackdropState()
+    val fabBlur = chromeBlurRadius()
+
     LaunchedEffect(message) {
         message?.let {
             snackbarHostState.showSnackbar(it)
@@ -117,7 +125,8 @@ fun TodoDayScreen(
             )
         },
         floatingActionButton = {
-            FloatingActionButton(
+            FrostedFab(
+                state = fabBackdrop,
                 onClick = { onAddTodo(state.date) },
                 modifier = Modifier.padding(bottom = bottomInset)
             ) {
@@ -126,7 +135,12 @@ fun TodoDayScreen(
         },
         snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { padding ->
-        Column(modifier = Modifier.fillMaxSize().padding(padding)) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(if (fabBlur != null) Modifier.tierPaper().backdropSource(fabBackdrop) else Modifier)
+                .padding(padding)
+        ) {
             DaySelector(
                 date = state.date,
                 onShift = viewModel::shiftDay,
