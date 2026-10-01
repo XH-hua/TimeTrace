@@ -13,7 +13,11 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.timetrace.core.ui.theme.TimeTraceTheme
+import com.timetrace.core.ui.theme.VisualCapabilities
 import com.timetrace.core.ui.theme.VisualStyle
+import com.timetrace.core.ui.theme.effectiveFor
+import com.timetrace.core.ui.theme.isDegradedOn
+import com.timetrace.core.ui.theme.isHeavy
 import com.timetrace.core.ui.theme.specFor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -89,5 +93,44 @@ class ThemeStyleTest {
         // Every tier has a palette of its own, in both modes.
         assertTrue(minimal.light.surface != material.light.surface)
         assertTrue(glass.dark.surface == material.dark.surface)
+    }
+
+    /** Only the two glass tiers pay for a blur, and only they carry a glass lip. */
+    @Test
+    fun onlyTheGlassTiersBlur() {
+        val liquid = specFor(VisualStyle.LIQUID_GLASS)
+
+        assertTrue(specFor(VisualStyle.GLASS).chromeBlur != null)
+        assertTrue(liquid.chromeBlur != null)
+        assertTrue(specFor(VisualStyle.MINIMAL).chromeBlur == null)
+        assertTrue(specFor(VisualStyle.MATERIAL3).chromeBlur == null)
+
+        // 液态玻璃 is the heavier of the two, and the more transparent one: the blur is
+        // doing the work, so the tint holds back.
+        assertTrue(liquid.chromeBlur!! > specFor(VisualStyle.GLASS).chromeBlur!!)
+        assertTrue(liquid.chromeTintAlpha < specFor(VisualStyle.GLASS).chromeTintAlpha)
+        assertTrue(liquid.chromeTintAlpha > 0.5f)
+    }
+
+    /**
+     * A device without RenderEffect must not be handed a blur it cannot run, and 液态玻璃
+     * must step down to 毛玻璃 rather than pretend.
+     */
+    @Test
+    fun aDeviceWithoutBlurSupportLosesTheBlurAndTheLiquidTier() {
+        val crippled = VisualCapabilities(realBlur = false, liquidGlass = false)
+        val capable = VisualCapabilities(realBlur = true, liquidGlass = true)
+
+        assertEquals(VisualStyle.GLASS, VisualStyle.LIQUID_GLASS.effectiveFor(crippled))
+        assertEquals(VisualStyle.LIQUID_GLASS, VisualStyle.LIQUID_GLASS.effectiveFor(capable))
+        assertEquals(VisualStyle.GLASS, VisualStyle.GLASS.effectiveFor(crippled))
+        assertEquals(VisualStyle.MINIMAL, VisualStyle.MINIMAL.effectiveFor(crippled))
+
+        assertTrue(VisualStyle.LIQUID_GLASS.isDegradedOn(crippled))
+        assertTrue(VisualStyle.GLASS.isDegradedOn(crippled))
+        assertTrue(!VisualStyle.MINIMAL.isDegradedOn(crippled))
+        assertTrue(VisualStyle.GLASS.isHeavy)
+        assertTrue(VisualStyle.LIQUID_GLASS.isHeavy)
+        assertTrue(!VisualStyle.MATERIAL3.isHeavy)
     }
 }

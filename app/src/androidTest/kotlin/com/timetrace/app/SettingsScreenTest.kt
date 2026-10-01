@@ -80,17 +80,51 @@ class SettingsScreenTest {
         compose.onNodeWithText("Material 3").assertExists()
         compose.onNodeWithText("简约").assertExists()
         compose.onNodeWithText("毛玻璃").assertExists()
+        compose.onNodeWithText("液态玻璃").assertExists()
 
-        compose.onNodeWithText("简约").performClick()
+        // A flat tier applies on the spot — there is nothing to warn about.
+        compose.onNodeWithText("Material 3").performClick()
         compose.waitUntil(timeoutMillis = 5_000) {
-            runBlocking { graph.settings.settings.first() }.visualStyle == VisualStyle.MINIMAL
+            runBlocking { graph.settings.settings.first() }.visualStyle == VisualStyle.MATERIAL3
         }
 
-        // 简约 is monochrome, so the wallpaper switch has to be visibly inert there.
-        compose.onNodeWithText("简约风固定黑白配色，不受壁纸影响").assertExists()
-
         // Leave the device on the default instead of whatever this test picked.
-        runBlocking { graph.settings.setVisualStyle(VisualStyle.MATERIAL3) }
+        runBlocking { graph.settings.setVisualStyle(VisualStyle.MINIMAL) }
+        graph.close()
+    }
+
+    /**
+     * A tier that blurs every frame asks first. Backing out of that question must leave
+     * the previous tier alone — silently switching anyway would make the warning a lie.
+     */
+    @Test
+    fun aHeavyTierAsksBeforeItIsApplied() {
+        val graph = TestGraph()
+        runBlocking { graph.settings.setVisualStyle(VisualStyle.MINIMAL) }
+        show(graph, SettingsSection.APPEARANCE)
+
+        compose.onNodeWithText("毛玻璃").performClick()
+        compose.onNodeWithText("毛玻璃：更耗电").assertExists()
+        compose.onNodeWithText("仍然使用").assertExists()
+        assertEquals(
+            VisualStyle.MINIMAL,
+            runBlocking { graph.settings.settings.first() }.visualStyle
+        )
+
+        compose.onNodeWithText("取消").performClick()
+        compose.onNodeWithText("毛玻璃：更耗电").assertDoesNotExist()
+        assertEquals(
+            VisualStyle.MINIMAL,
+            runBlocking { graph.settings.settings.first() }.visualStyle
+        )
+
+        compose.onNodeWithText("毛玻璃").performClick()
+        compose.onNodeWithText("仍然使用").performClick()
+        compose.waitUntil(timeoutMillis = 5_000) {
+            runBlocking { graph.settings.settings.first() }.visualStyle == VisualStyle.GLASS
+        }
+
+        runBlocking { graph.settings.setVisualStyle(VisualStyle.MINIMAL) }
         graph.close()
     }
 }

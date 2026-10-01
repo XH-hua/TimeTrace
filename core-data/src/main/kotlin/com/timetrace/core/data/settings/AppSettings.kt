@@ -12,7 +12,7 @@ enum class NoteLayout { WATERFALL, LIST, COMPACT }
  * Visual style tier; heavier effects are reserved for capable devices. The name is
  * persisted in DataStore, so entries may be added but an existing name must not change.
  */
-enum class VisualStyle { MATERIAL3, MINIMAL, GLASS }
+enum class VisualStyle { MINIMAL, MATERIAL3, GLASS, LIQUID_GLASS }
 
 /**
  * What happens when a pomodoro phase ends.
@@ -46,7 +46,10 @@ enum class FocusFlow {
 data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val dynamicColor: Boolean = true,
-    val visualStyle: VisualStyle = VisualStyle.MATERIAL3,
+    // 简约 is the default on purpose: it is the tier that reads as "just a notebook",
+    // works on every device without a blur budget, and is the least surprising first
+    // impression. The other two tier up from here, and picking one says so out loud.
+    val visualStyle: VisualStyle = VisualStyle.MINIMAL,
 
     val focusMinutes: Int = 25,
     val shortBreakMinutes: Int = 5,

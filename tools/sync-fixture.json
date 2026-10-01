@@ -1,0 +1,76 @@
+{
+  "format": "timetrace-backup",
+  "version": 1,
+  "appVersion": "0.4.0",
+  "exportedAt": 1790850000000,
+  "counts": {
+    "tags": 1,
+    "notes": 2,
+    "todos": 1,
+    "focusSessions": 0
+  },
+  "tags": [
+    {
+      "id": "tag-sync-1",
+      "name": "同步测试",
+      "color": 0,
+      "createdAt": 1790840000000,
+      "updatedAt": 1790840000000,
+      "isDeleted": false,
+      "deletedAt": null
+    }
+  ],
+  "notes": [
+    {
+      "id": "note-sync-a",
+      "title": "同步测试 A",
+      "content": "hello from emulator\n第二行",
+      "createdAt": 1790840000000,
+      "updatedAt": 1790840000000,
+      "isPinned": false,
+      "isArchived": false,
+      "isDeleted": false,
+      "deletedAt": null,
+      "reminderAt": null,
+      "color": 1,
+      "tagIds": [
+        "tag-sync-1"
+      ]
+    },
+    {
+      "id": "note-sync-b",
+      "title": "同步测试 B",
+      "content": "second note",
+      "createdAt": 1790840000000,
+      "updatedAt": 1790840000000,
+      "isPinned": false,
+      "isArchived": false,
+      "isDeleted": false,
+      "deletedAt": null,
+      "reminderAt": null,
+      "color": 0,
+      "tagIds": []
+    }
+  ],
+  "todos": [
+    {
+      "id": "todo-sync-1",
+      "title": "同步待办",
+      "note": "",
+      "date": 1790812800000,
+      "isDone": false,
+      "doneAt": null,
+      "reminderAt": null,
+      "reminderEnabled": false,
+      "priority": 1,
+      "sortOrder": 0,
+      "repeatRule": 0,
+      "createdAt": 1790840000000,
+      "updatedAt": 1790840000000,
+      "isDeleted": false,
+      "deletedAt": null,
+      "tagIds": []
+    }
+  ],
+  "focusSessions": []
+}

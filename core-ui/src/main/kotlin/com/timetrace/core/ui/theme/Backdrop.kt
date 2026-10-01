@@ -1,0 +1,128 @@
+package com.timetrace.core.ui.theme
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+
+/**
+ * The pixels of the app content, kept aside so floating chrome can frost whatever is
+ * sliding underneath it.
+ *
+ * This is the difference between a translucent panel and an actually frosted one: a
+ * translucent colour over the background only looks lighter, it never samples what is
+ * behind it. Here the content is recorded once per frame and the bar draws that recording
+ * back, blurred and aligned with itself.
+ *
+ * The cost is real — one extra full-screen offscreen pass per frame, plus one blur per
+ * consumer — which is why the doc's 低功耗原则 is taken literally: only the chrome blurs,
+ * never the list cards, and the whole thing switches off on devices without `RenderEffect`.
+ */
+class BackdropState internal constructor(internal val layer: GraphicsLayer) {
+
+    /** Where the recorded content starts, so a consumer can align its sampling. */
+    internal var originInRoot by mutableStateOf(Offset.Zero)
+}
+
+@Composable
+fun rememberBackdropState(): BackdropState {
+    val layer = rememberGraphicsLayer()
+    return remember(layer) { BackdropState(layer) }
+}
+
+/**
+ * Records what this node draws into [state], then draws it as usual.
+ *
+ * Put it only on content that actually passes under the chrome: the recording is a
+ * full-size offscreen pass, so wrapping a screen with no frosted surface above it buys
+ * nothing.
+ */
+fun Modifier.backdropSource(state: BackdropState): Modifier = this
+    .onGloballyPositioned { state.originInRoot = it.positionInRoot() }
+    .drawWithContent {
+        val layer = state.layer
+        layer.record(
+            size = IntSize(size.width.toInt(), size.height.toInt()),
+            density = this@drawWithContent,
+            layoutDirection = this@drawWithContent.layoutDirection
+        ) {
+            this@drawWithContent.drawContent()
+        }
+        drawLayer(layer)
+    }
+
+/**
+ * The frosted panel behind chrome, as a sibling that fills its parent.
+ *
+ * The blur is applied to *this* node with `Modifier.blur`, which is the same render
+ * effect path the rest of the app uses, rather than to the recorded layer: an effect set
+ * on the recorded layer drew the content but never reached the platform.
+ *
+ * One trap worth keeping in mind when tuning a tier: the panel is translucent, so the
+ * sharp content scrolling behind it stays visible underneath. A blur radius on its own
+ * therefore changes nothing you can see — `chromeTintAlpha` has to carry the opacity,
+ * or the live pixels win over the blurred sample.
+ */
+@Composable
+fun BoxScope.FrostedBackdrop(
+    state: BackdropState,
+    panelOriginInRoot: Offset,
+    blurRadius: Dp,
+    tint: Color
+) {
+    val radiusPx = with(LocalDensity.current) { blurRadius.toPx() }
+    Box(
+        modifier = Modifier
+            .matchParentSize()
+            // Blur, then tint. Blurring the tint too is harmless — it is a flat colour —
+            // and it keeps the whole panel inside one layer so nothing bleeds outside it.
+            .blur(blurRadius, edgeTreatment = BlurredEdgeTreatment.Rectangle)
+            .drawWithContent {
+                val layer = state.layer
+                if (layer.size.width > 0) {
+                    val offset = state.originInRoot - panelOriginInRoot
+                    clipRect {
+                        translate(offset.x, offset.y) { drawLayer(layer) }
+                    }
+                    drawRect(tint)
+                }
+                drawContent()
+            }
+    )
+}
+
+/**
+ * Hairline along the top edge of a frosted panel: the glass lip. Drawn over the parent's
+ * content so it stays crisp while everything under it is blurred.
+ */
+fun Modifier.glassLip(color: Color?): Modifier = drawWithContent {
+    drawContent()
+    if (color != null) {
+        drawLine(
+            color = color,
+            start = Offset(0f, 0.5f),
+            end = Offset(size.width, 0.5f),
+            strokeWidth = 1.dp.toPx()
+        )
+    }
+}

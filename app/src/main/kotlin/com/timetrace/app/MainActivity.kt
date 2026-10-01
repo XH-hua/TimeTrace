@@ -35,9 +35,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -53,8 +56,15 @@ import com.timetrace.core.data.settings.AppSettings
 import com.timetrace.core.data.settings.ThemeMode
 import com.timetrace.core.data.settings.VisualStyle as SettingsVisualStyle
 import com.timetrace.core.data.util.TimeUtils
+import com.timetrace.core.ui.theme.FrostedBackdrop
 import com.timetrace.core.ui.theme.LocalBottomBarInset
+import com.timetrace.core.ui.theme.LocalVisualSpec
 import com.timetrace.core.ui.theme.TimeTraceTheme
+import com.timetrace.core.ui.theme.backdropSource
+import com.timetrace.core.ui.theme.chromeHairline
+import com.timetrace.core.ui.theme.chromeTint
+import com.timetrace.core.ui.theme.glassLip
+import com.timetrace.core.ui.theme.rememberBackdropState
 import com.timetrace.core.ui.theme.scrimColor
 import com.timetrace.core.ui.theme.VisualStyle as ThemeVisualStyle
 import com.timetrace.feature.focus.FocusScreen
@@ -84,14 +94,7 @@ class MainActivity : ComponentActivity() {
                     ThemeMode.DARK -> true
                 },
                 dynamicColor = settings.dynamicColor,
-                // Exhaustive on purpose — there is no else branch, so a new tier in
-                // the stored enum breaks the build here instead of silently rendering
-                // Material 3 and looking like the setting did nothing.
-                visualStyle = when (settings.visualStyle) {
-                    SettingsVisualStyle.MATERIAL3 -> ThemeVisualStyle.MATERIAL3
-                    SettingsVisualStyle.MINIMAL -> ThemeVisualStyle.MINIMAL
-                    SettingsVisualStyle.GLASS -> ThemeVisualStyle.GLASS
-                }
+                visualStyle = settings.visualStyle.toThemeStyle()
             ) {
                 Surface(modifier = Modifier.fillMaxSize(), color = Color.Transparent) {
                     NotificationPermissionRequest()
@@ -100,6 +103,21 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+}
+
+/**
+ * The tier as stored (core-data, what DataStore keeps) against the tier as rendered
+ * (core-ui, what the theme knows how to draw). Two enums exist because core-ui must not
+ * depend on core-data, and the settings page needs the same translation the theme gets.
+ *
+ * Exhaustive on purpose — there is no else branch, so adding a tier without deciding how
+ * it renders breaks the build instead of silently drawing Material 3.
+ */
+internal fun SettingsVisualStyle.toThemeStyle(): ThemeVisualStyle = when (this) {
+    SettingsVisualStyle.MINIMAL -> ThemeVisualStyle.MINIMAL
+    SettingsVisualStyle.MATERIAL3 -> ThemeVisualStyle.MATERIAL3
+    SettingsVisualStyle.GLASS -> ThemeVisualStyle.GLASS
+    SettingsVisualStyle.LIQUID_GLASS -> ThemeVisualStyle.LIQUID_GLASS
 }
 
 /** Android 13+ needs an explicit grant before reminders can be posted. */
@@ -159,16 +177,40 @@ private fun AppShell(container: AppContainer, syncRepository: SyncRepository) {
         )
     )
 
+    // Frosted chrome. The bar is the only surface that gets a real blur: it is the one
+    // piece that permanently sits over content, so one recorded backdrop and one blur
+    // pass cover it, while a blur per list card would cost a pass per card.
+    val spec = LocalVisualSpec.current
+    val backdrop = rememberBackdropState()
+    val blurRadius = spec.chromeBlur
+    val frosted = blurRadius != null && showBottomBar
+    var barOriginInRoot by remember { mutableStateOf(Offset.Zero) }
+
     Scaffold(
         // Only the top is reserved here. Each screen's own Scaffold/TopAppBar applies
         // the status-bar inset; letting both do it doubles the top padding.
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
             if (showBottomBar) {
+                Box(
+                    modifier = Modifier
+                        .onGloballyPositioned { barOriginInRoot = it.positionInRoot() }
+                        .glassLip(if (frosted) chromeHairline() else null)
+                ) {
+                if (frosted && blurRadius != null) {
+                    FrostedBackdrop(
+                        state = backdrop,
+                        panelOriginInRoot = barOriginInRoot,
+                        blurRadius = blurRadius,
+                        tint = chromeTint()
+                    )
+                }
                 NavigationBar(
                     containerColor = Color.Transparent,
                     tonalElevation = 0.dp,
-                    modifier = Modifier.background(barBrush)
+                    // Flat tiers keep the fade: content dissolving into the bar reads
+                    // better than a hard edge with no blur to soften it.
+                    modifier = if (frosted) Modifier else Modifier.background(barBrush)
                 ) {
                     tabs.forEach { tab ->
                         NavigationBarItem(
@@ -187,11 +229,20 @@ private fun AppShell(container: AppContainer, syncRepository: SyncRepository) {
                         )
                     }
                 }
+                }
             }
         }
     ) { padding ->
         CompositionLocalProvider(LocalBottomBarInset provides bottomBarInset) {
-        Box(modifier = Modifier.fillMaxSize().padding(top = padding.calculateTopPadding())) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(top = padding.calculateTopPadding())
+                // Wrapped only when something above actually blurs. The recording is a
+                // full-size offscreen pass, and paying for it to nobody's benefit would
+                // show up as jank on exactly the screens that scroll the most.
+                .then(if (frosted) Modifier.backdropSource(backdrop) else Modifier)
+        ) {
             NavHost(navController = navController, startDestination = Routes.NOTES) {
                 composable(Routes.NOTES) {
                     NoteListScreen(

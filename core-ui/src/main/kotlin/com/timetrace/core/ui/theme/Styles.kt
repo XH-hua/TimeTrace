@@ -8,13 +8,15 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
  * Visual tier. The name is what DataStore stores, so entries may be added but an
  * existing name must never be renamed — unknown names fall back to MATERIAL3.
  */
-enum class VisualStyle { MATERIAL3, MINIMAL, GLASS }
+enum class VisualStyle { MINIMAL, MATERIAL3, GLASS, LIQUID_GLASS }
 
 /**
  * Everything a visual tier changes, in one table.
@@ -29,7 +31,7 @@ enum class VisualStyle { MATERIAL3, MINIMAL, GLASS }
  * card depends on the tier: Material 3 leans on surfaceVariant, the minimal tier wants a
  * container that is barely off the background.
  */
-class VisualSpec(
+data class VisualSpec(
     val style: VisualStyle,
     val light: ColorScheme,
     val dark: ColorScheme,
@@ -47,13 +49,27 @@ class VisualSpec(
     /** Multiplier applied to card corner radii. 1f = the Material 3 default. */
     val cornerScale: Float = 1f,
     /** Null keeps the Material 3 type scale. */
-    val typography: Typography? = null
+    val typography: Typography? = null,
+    /**
+     * Blur radius applied to the backdrop behind floating chrome. Null means the tier
+     * does not blur at all and the chrome falls back to a plain fade.
+     *
+     * Kept per tier rather than per surface on purpose: one recorded backdrop can only
+     * carry one render effect, and the doc's 低功耗原则 asks for a small, fixed number
+     * of blurred surfaces instead of one per card.
+     */
+    val chromeBlur: Dp? = null,
+    /** How strongly the frosted chrome tints the backdrop it blurs. */
+    val chromeTintAlpha: Float = 0.72f,
+    /** Alpha of the glass lip along the top edge of frosted chrome. */
+    val chromeHairlineAlpha: Float = 0f
 )
 
 fun specFor(style: VisualStyle): VisualSpec = when (style) {
-    VisualStyle.MATERIAL3 -> Material3Spec
     VisualStyle.MINIMAL -> MinimalSpec
+    VisualStyle.MATERIAL3 -> Material3Spec
     VisualStyle.GLASS -> GlassSpec
+    VisualStyle.LIQUID_GLASS -> LiquidGlassSpec
 }
 
 // ---- Material 3: the branded default ------------------------------------------
@@ -270,7 +286,52 @@ private val GlassSpec = VisualSpec(
             scheme.surface.copy(alpha = 0.55f)
         }
     },
-    panelBorderAlpha = 0.12f
+    panelBorderAlpha = 0.12f,
+    // Frosting the bar is what makes this tier different from a tinted rectangle.
+    //
+    // The tint has to be this opaque for a reason that is easy to get wrong: the panel is
+    // translucent, so the *sharp* content scrolling behind it keeps showing through. With
+    // a light tint the blurred sample is there but invisible under the live pixels, and
+    // the bar looks like an ordinary translucent panel. Letting the blur carry the texture
+    // and the tint carry the opacity is what actually reads as frosted.
+    chromeBlur = 16.dp,
+    chromeTintAlpha = 0.88f,
+    chromeHairlineAlpha = 0.10f
+)
+
+// ---- 液态玻璃: 毛玻璃 with more depth ------------------------------------------
+
+private val LiquidGlassSpec = VisualSpec(
+    style = VisualStyle.LIQUID_GLASS,
+    light = Material3Light,
+    dark = Material3Dark,
+    honoursDynamicColor = true,
+    backdrop = ::glassBackdrop,
+    transform = ::liquidSurfaces,
+    panelFill = { scheme, elevated ->
+        if (elevated) {
+            scheme.surfaceVariant.copy(alpha = 0.28f)
+        } else {
+            scheme.surface.copy(alpha = 0.40f)
+        }
+    },
+    // A brighter lip and rounder corners are what read as "liquid" next to plain glass:
+    // light catching an edge, and a surface with some thickness to it.
+    panelBorderAlpha = 0.20f,
+    cornerScale = 1.15f,
+    chromeBlur = 28.dp,
+    chromeTintAlpha = 0.76f,
+    chromeHairlineAlpha = 0.24f
+)
+
+/**
+ * Even thinner than the glass tier, because the blur is doing the work now. Deepening
+ * the alphas here would just make the backdrop pointless.
+ */
+private fun liquidSurfaces(base: ColorScheme): ColorScheme = base.copy(
+    background = base.background.copy(alpha = 0.22f),
+    surface = base.surface.copy(alpha = 0.40f),
+    surfaceVariant = base.surfaceVariant.copy(alpha = 0.34f)
 )
 
 /**

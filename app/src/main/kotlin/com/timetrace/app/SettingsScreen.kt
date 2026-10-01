@@ -59,6 +59,10 @@ import com.timetrace.core.data.settings.VisualStyle
 import com.timetrace.core.data.util.TimeUtils
 import com.timetrace.core.ui.components.SectionHeader
 import com.timetrace.core.ui.components.SettingsRow
+import com.timetrace.core.ui.theme.LocalVisualCapabilities
+import com.timetrace.core.ui.theme.VisualCapabilities
+import com.timetrace.core.ui.theme.isDegradedOn
+import com.timetrace.core.ui.theme.isHeavy
 import com.timetrace.feature.sync.SyncRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -336,7 +340,7 @@ private fun ColumnScope.RootSection(
     )
     Text(
         text = "已实现：备忘录与文件夹、待办、提醒、专注番茄钟与联动、统计热力图、JSON 备份导入导出、坚果云手动同步。\n" +
-            "后续版本：桌面小组件、贴纸、高斯模糊与液态玻璃。",
+            "后续版本：桌面小组件、贴纸、动画与平板适配。",
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
@@ -350,6 +354,9 @@ private fun ColumnScope.AppearanceSection(
     settingsRepository: SettingsRepository,
     scope: CoroutineScope
 ) {
+    val capabilities = LocalVisualCapabilities.current
+    var pendingStyle by remember { mutableStateOf<VisualStyle?>(null) }
+
     SectionHeader(title = "主题")
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
@@ -387,7 +394,7 @@ private fun ColumnScope.AppearanceSection(
     HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
 
     SectionHeader(title = "视觉风格")
-    SettingsRow(title = "风格", subtitle = visualStyleSubtitle(settings.visualStyle))
+    SettingsRow(title = "风格", subtitle = visualStyleSubtitle(settings.visualStyle, capabilities))
     // FlowRow, not Row: three chips do not fit one line on a narrow phone, and a
     // FilterChip that runs out of width wraps its label one character per line — which
     // is how 「自定义」 once ended up rendered as a vertical strip on the focus page.
@@ -398,10 +405,44 @@ private fun ColumnScope.AppearanceSection(
         VisualStyle.entries.forEach { style ->
             FilterChip(
                 selected = settings.visualStyle == style,
-                onClick = { scope.launch { settingsRepository.setVisualStyle(style) } },
+                onClick = {
+                    // A tier that pays for a blur every frame asks first. Switching to one
+                    // silently and letting the user discover the battery cost later is the
+                    // kind of thing that gets an app uninstalled.
+                    if (style.toThemeStyle().isHeavy && style != settings.visualStyle) {
+                        pendingStyle = style
+                    } else {
+                        scope.launch { settingsRepository.setVisualStyle(style) }
+                    }
+                },
                 label = { Text(visualStyleLabel(style)) }
             )
         }
+    }
+    if (settings.visualStyle.toThemeStyle().isDegradedOn(capabilities)) {
+        Text(
+            text = visualStyleDegradeNote(settings.visualStyle),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+        )
+    }
+
+    pendingStyle?.let { style ->
+        AlertDialog(
+            onDismissRequest = { pendingStyle = null },
+            title = { Text(visualStyleLabel(style) + "：更耗电") },
+            text = { Text(visualStyleWarning(style, capabilities)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingStyle = null
+                    scope.launch { settingsRepository.setVisualStyle(style) }
+                }) { Text("仍然使用") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingStyle = null }) { Text("取消") }
+            }
+        )
     }
 
     HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
@@ -745,15 +786,50 @@ private data class PresetDialog(
 )
 
 private fun visualStyleLabel(style: VisualStyle): String = when (style) {
-    VisualStyle.MATERIAL3 -> "Material 3"
     VisualStyle.MINIMAL -> "简约"
+    VisualStyle.MATERIAL3 -> "Material 3"
     VisualStyle.GLASS -> "毛玻璃"
+    VisualStyle.LIQUID_GLASS -> "液态玻璃"
 }
 
-private fun visualStyleSubtitle(style: VisualStyle): String = when (style) {
-    VisualStyle.MATERIAL3 -> "标准面板，跟随品牌配色与动态取色"
-    VisualStyle.MINIMAL -> "白底黑字，无阴影、无渐变，标题更紧凑"
-    VisualStyle.GLASS -> "半透明面板 + 渐变底（低配设备会自动简化）"
+private fun visualStyleSubtitle(style: VisualStyle, capabilities: VisualCapabilities): String =
+    when (style) {
+        VisualStyle.MINIMAL -> "白底黑字，无阴影、无渐变，标题更紧凑"
+        VisualStyle.MATERIAL3 -> "标准面板，跟随品牌配色与动态取色"
+        VisualStyle.GLASS -> if (capabilities.realBlur) {
+            "底栏实时模糊背后的内容，比纯色面板更耗电"
+        } else {
+            "半透明面板（本机不做实时模糊）"
+        }
+
+        VisualStyle.LIQUID_GLASS -> if (capabilities.liquidGlass) {
+            "更强的模糊、高光边与更圆的角，最耗电的一档"
+        } else {
+            "本机不支持，会自动退化为毛玻璃"
+        }
+    }
+
+/** Why a heavy tier costs more, and what this particular device will really do. */
+private fun visualStyleWarning(style: VisualStyle, capabilities: VisualCapabilities): String {
+    val cost = if (style == VisualStyle.LIQUID_GLASS) {
+        "液态玻璃会把底栏背后的内容实时模糊，模糊半径更大，每帧都要多做一次离屏绘制和一次模糊，是这三档里最耗电的。"
+    } else {
+        "毛玻璃会把底栏背后的内容实时模糊，每帧都要多做一次离屏绘制和一次模糊，比纯色面板更耗电。"
+    }
+    val availability = when {
+        style == VisualStyle.LIQUID_GLASS && capabilities.liquidGlass -> "本机支持液态玻璃。"
+        style == VisualStyle.LIQUID_GLASS ->
+            "液态玻璃需要 Android 13 及以上并支持实时模糊，本机不满足，会退化为毛玻璃。"
+
+        capabilities.realBlur -> "本机支持实时模糊。"
+        else -> "本机不支持实时模糊（需要 Android 12 及以上，且不是低内存设备），会退化为半透明面板。"
+    }
+    return cost + "\n\n" + availability + "\n\n长时间使用可能掉帧，觉得卡可以随时换回简约。"
+}
+
+private fun visualStyleDegradeNote(style: VisualStyle): String = when (style) {
+    VisualStyle.LIQUID_GLASS -> "本机不支持液态玻璃，当前已自动退化为毛玻璃。"
+    else -> "本机不支持实时模糊，毛玻璃当前已简化为半透明面板。"
 }
 
 private fun themeLabel(mode: ThemeMode): String = when (mode) {
