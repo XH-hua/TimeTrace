@@ -71,6 +71,16 @@ class NoteEditorViewModel(
     private var initialCreatedAt = System.currentTimeMillis()
     private var loadedExisting = false
 
+    /**
+     * What is already in the database, so "opening a memo to read it" is not a change.
+     *
+     * The autosave below watches a combine() of the editor fields, and combine() emits as
+     * soon as the note finishes loading. Without a baseline that emission looked like a
+     * fresh edit: every memo got rewritten (and its updatedAt bumped) about 600ms after
+     * being opened, which also shuffled the 按更新时间 list for no reason.
+     */
+    private var baseline: Draft = Draft("", "", NoteColor.NONE, emptyList())
+
     init {
         viewModelScope.launch {
             folderRepository.observeAll().collect { _folders.value = it }
@@ -89,6 +99,7 @@ class NoteEditorViewModel(
                     _color.value = note.color
                     _folderId.value = note.folderId
                     _tags.value = note.tags
+                    baseline = Draft(note.title, note.content, note.color, note.tags)
                 }
                 loadedExisting = true
             }
@@ -102,7 +113,10 @@ class NoteEditorViewModel(
                 .distinctUntilChanged()
                 .debounce(600)
                 .filter { it.title.isNotBlank() || it.content.isNotBlank() }
-                .collect { persist(it) }
+                .collect { draft ->
+                    // Nothing to write when the editor still holds what was loaded.
+                    if (draft != baseline) persist(draft)
+                }
         }
     }
 
@@ -180,6 +194,7 @@ class NoteEditorViewModel(
         )
         _createdAt.value = existing?.createdAt ?: initialCreatedAt
         _updatedAt.value = now
+        baseline = draft
         _saveState.value = SaveState.SAVED
     }
 

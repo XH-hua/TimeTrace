@@ -50,6 +50,9 @@ class SettingsRepository(context: Context) {
             noteDateDisplay = prefs[KEY_NOTE_DATES]
                 ?.let { runCatching { NoteDateDisplay.valueOf(it) }.getOrNull() }
                 ?: defaults.noteDateDisplay,
+            noteListTime = prefs[KEY_NOTE_LIST_TIME]
+                ?.let { runCatching { NoteListTime.valueOf(it) }.getOrNull() }
+                ?: defaults.noteListTime,
             heatmapMetric = prefs[KEY_HEATMAP_METRIC] ?: defaults.heatmapMetric,
             heatmapRange = prefs[KEY_HEATMAP_RANGE] ?: defaults.heatmapRange,
             trashRetentionDays = prefs[KEY_TRASH_RETENTION] ?: defaults.trashRetentionDays,
@@ -65,6 +68,7 @@ class SettingsRepository(context: Context) {
     suspend fun setThemeMode(mode: ThemeMode) = put(KEY_THEME, mode.name)
     suspend fun setDynamicColor(enabled: Boolean) = put(KEY_DYNAMIC_COLOR, enabled)
     suspend fun setVisualStyle(style: VisualStyle) = put(KEY_VISUAL_STYLE, style.name)
+    suspend fun setNoteListTime(value: NoteListTime) = put(KEY_NOTE_LIST_TIME, value.name)
 
     suspend fun setFocusMinutes(minutes: Int) = put(KEY_FOCUS_MIN, minutes.coerceIn(1, 180))
     suspend fun setShortBreakMinutes(minutes: Int) = put(KEY_SHORT_BREAK, minutes.coerceIn(1, 60))
@@ -127,6 +131,7 @@ class SettingsRepository(context: Context) {
         val KEY_NOTE_LAYOUT = stringPreferencesKey("note_layout")
         val KEY_COLOR_IN_EDITOR = booleanPreferencesKey("show_note_color_in_editor")
         val KEY_NOTE_DATES = stringPreferencesKey("note_date_display")
+        val KEY_NOTE_LIST_TIME = stringPreferencesKey("note_list_time")
         val KEY_HEATMAP_METRIC = stringPreferencesKey("heatmap_metric")
         val KEY_HEATMAP_RANGE = stringPreferencesKey("heatmap_range")
         val KEY_TRASH_RETENTION = intPreferencesKey("trash_retention_days")

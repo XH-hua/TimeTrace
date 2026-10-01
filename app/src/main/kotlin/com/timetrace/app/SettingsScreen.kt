@@ -53,6 +53,7 @@ import com.timetrace.core.data.backup.BackupImporter
 import com.timetrace.core.data.settings.AppSettings
 import com.timetrace.core.data.settings.FocusFlow
 import com.timetrace.core.data.settings.NoteDateDisplay
+import com.timetrace.core.data.settings.NoteListTime
 import com.timetrace.core.data.settings.SettingsRepository
 import com.timetrace.core.data.settings.ThemeMode
 import com.timetrace.core.data.settings.VisualStyle
@@ -415,7 +416,7 @@ private fun ColumnScope.AppearanceSection(
                         scope.launch { settingsRepository.setVisualStyle(style) }
                     }
                 },
-                label = { Text(visualStyleLabel(style)) }
+                label = { Text(visualStyleChipLabel(style)) }
             )
         }
     }
@@ -431,7 +432,12 @@ private fun ColumnScope.AppearanceSection(
     pendingStyle?.let { style ->
         AlertDialog(
             onDismissRequest = { pendingStyle = null },
-            title = { Text(visualStyleLabel(style) + "：更耗电") },
+            title = {
+                Text(
+                    visualStyleLabel(style) +
+                        if (style == VisualStyle.LIQUID_GLASS) "（Beta）：更耗电" else "：更耗电"
+                )
+            },
             text = { Text(visualStyleWarning(style, capabilities)) },
             confirmButton = {
                 TextButton(onClick = {
@@ -481,6 +487,26 @@ private fun ColumnScope.AppearanceSection(
                 selected = settings.noteDateDisplay == option,
                 onClick = { scope.launch { settingsRepository.setNoteDateDisplay(option) } },
                 label = { Text(dateDisplayLabel(option)) }
+            )
+        }
+    }
+
+    SettingsRow(
+        title = "列表显示时间",
+        subtitle = when (settings.noteListTime) {
+            NoteListTime.UPDATED -> "卡片显示最后一次修改的时间"
+            NoteListTime.CREATED -> "卡片显示创建时间，写东西时列表顺序不会跟着变"
+        }
+    )
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        NoteListTime.entries.forEach { option ->
+            FilterChip(
+                selected = settings.noteListTime == option,
+                onClick = { scope.launch { settingsRepository.setNoteListTime(option) } },
+                label = { Text(listTimeLabel(option)) }
             )
         }
     }
@@ -792,6 +818,10 @@ private fun visualStyleLabel(style: VisualStyle): String = when (style) {
     VisualStyle.LIQUID_GLASS -> "液态玻璃"
 }
 
+/** The chip carries the Beta mark; the dialogs keep the plain name. */
+private fun visualStyleChipLabel(style: VisualStyle): String =
+    if (style == VisualStyle.LIQUID_GLASS) visualStyleLabel(style) + " · Beta" else visualStyleLabel(style)
+
 private fun visualStyleSubtitle(style: VisualStyle, capabilities: VisualCapabilities): String =
     when (style) {
         VisualStyle.MINIMAL -> "白底黑字，无阴影、无渐变，标题更紧凑"
@@ -802,10 +832,11 @@ private fun visualStyleSubtitle(style: VisualStyle, capabilities: VisualCapabili
             "半透明面板（本机不做实时模糊）"
         }
 
+        // Frozen on purpose: it is a beta tier while the rest of the look is settled.
         VisualStyle.LIQUID_GLASS -> if (capabilities.liquidGlass) {
-            "更强的模糊、高光边与更圆的角，最耗电的一档"
+            "Beta 测试档，暂停继续开发；模糊更强、带高光边"
         } else {
-            "本机不支持，会自动退化为毛玻璃"
+            "Beta 测试档；本机不支持，会自动退化为毛玻璃"
         }
     }
 
@@ -836,6 +867,11 @@ private fun themeLabel(mode: ThemeMode): String = when (mode) {
     ThemeMode.SYSTEM -> "跟随系统"
     ThemeMode.LIGHT -> "浅色"
     ThemeMode.DARK -> "深色"
+}
+
+private fun listTimeLabel(value: NoteListTime): String = when (value) {
+    NoteListTime.UPDATED -> "修改时间"
+    NoteListTime.CREATED -> "创建时间"
 }
 
 private fun dateDisplayLabel(display: NoteDateDisplay): String = when (display) {
