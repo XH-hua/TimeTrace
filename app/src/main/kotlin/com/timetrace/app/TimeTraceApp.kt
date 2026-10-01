@@ -31,7 +31,7 @@ class TimeTraceApp : Application() {
         // into real alarms.
         container = AppContainer(this, ReminderScheduler(this))
         AppGraph.install(container)
-        sync = SyncRepository(container.settings, container.database, applicationContext)
+        sync = SyncRepository(container.settings, container.database)
 
         // The pomodoro timer lives outside any Activity so it survives configuration
         // changes and screen-off periods.

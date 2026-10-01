@@ -58,7 +58,6 @@ class SettingsRepository(context: Context) {
             syncAccount = prefs[KEY_SYNC_ACCOUNT] ?: defaults.syncAccount,
             syncFolder = prefs[KEY_SYNC_FOLDER] ?: defaults.syncFolder,
             syncPasswordSet = prefs[KEY_SYNC_PASSWORD_SET] ?: false,
-            wifiOnlySync = prefs[KEY_WIFI_ONLY] ?: defaults.wifiOnlySync,
             lastSyncAt = prefs[KEY_LAST_SYNC]
         )
     }
@@ -106,7 +105,6 @@ class SettingsRepository(context: Context) {
         return secrets.decrypt(raw)
     }
 
-    suspend fun setWifiOnlySync(enabled: Boolean) = put(KEY_WIFI_ONLY, enabled)
     suspend fun setLastSyncAt(millis: Long) = put(KEY_LAST_SYNC, millis)
 
     private suspend fun <T> put(key: Preferences.Key<T>, value: T) {
@@ -138,7 +136,6 @@ class SettingsRepository(context: Context) {
         val KEY_SYNC_FOLDER = stringPreferencesKey("sync_folder")
         val KEY_SYNC_PASSWORD = stringPreferencesKey("sync_password_encrypted")
         val KEY_SYNC_PASSWORD_SET = booleanPreferencesKey("sync_password_set")
-        val KEY_WIFI_ONLY = booleanPreferencesKey("wifi_only_sync")
         val KEY_LAST_SYNC = longPreferencesKey("last_sync_at")
     }
 }
