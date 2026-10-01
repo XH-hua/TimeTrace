@@ -76,10 +76,12 @@ import com.timetrace.core.data.repository.FolderRepository
 import com.timetrace.core.ui.components.ConfirmDialog
 import com.timetrace.core.ui.components.EmptyState
 import com.timetrace.core.ui.components.FrostedFab
+import com.timetrace.core.ui.theme.ChromeEdge
 import com.timetrace.core.ui.theme.FrostedFill
 import com.timetrace.core.ui.theme.LocalBottomBarInset
 import com.timetrace.core.ui.theme.backdropSource
 import com.timetrace.core.ui.theme.chromeBlurRadius
+import com.timetrace.core.ui.theme.chromeBlurRamp
 import com.timetrace.core.ui.theme.chromeHighlight
 import com.timetrace.core.ui.theme.chromeTopScrim
 import com.timetrace.core.ui.theme.rememberBackdropState
@@ -153,12 +155,10 @@ fun NoteListScreen(
         viewModel.messages.collect { snackbarHostState.showSnackbar(it) }
     }
 
+
     Scaffold(
-        // No topBar slot: the chrome is drawn inside the content lambda instead, and with
-        // no slot there is no inset for the Scaffold to hand down either.
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         floatingActionButton = {
-            // Lift the button clear of the floating bar.
             FrostedFab(
                 state = screenBackdrop,
                 onClick = onCreateNote,
@@ -284,7 +284,11 @@ fun NoteListScreen(
                         panelOriginInRoot = chromeOriginInRoot,
                         blurRadius = chromeBlur,
                         scrim = chromeTopScrim(),
-                        highlight = chromeHighlight()
+                        highlight = chromeHighlight(),
+                        // Cards disappear under this bar through its bottom edge, so the
+                        // ramp runs the other way: barely smeared where they cross, past
+                        // reading by the middle, a wash by the time they reach the title.
+                        ramp = chromeBlurRamp(ChromeEdge.BOTTOM)
                     )
                 }
                 Column {
