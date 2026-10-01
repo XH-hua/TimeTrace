@@ -1344,4 +1344,71 @@ val blur = api >= Build.VERSION_CODES.S && manager?.isLowRamDevice != true
 - 截图：`frost-06-under-chrome.png`（卡片在顶栏下被抹开，栏外锐利）、`frost-09-minimal-scrolled.png`（简约档不跟着滚，无重影）。
 - 只改了**备忘录**页。待办 / 专注 / 统计的顶栏还是一个不透明的 app bar，下一轮按同一套做法推广。
 
+---
+
+## 29. v0.6.8（2026-10-01）：背景模糊**从来没生效过**——找到并修好了真正的根因
+
+### 29.1 结论先说
+
+用户第三次说「底栏还是没糊」。这一轮做了判定性实验，答案是难看的：**从 v0.6.1 引入真·背景模糊起，取样层就一直是空的，一次都没糊过。** 之前所有看到的「毛玻璃」都只是**遮罩染色盖在实时清晰像素上**；截图里「栏下的字被抹开」是低对比造成的错觉，不是模糊。用户三次反馈都是对的，26 / 27 两轮的「已修复」结论作废（见 29.6）。
+
+### 29.2 判定性实验（两步）
+
+1. **layer 里有没有东西**：把 `backdropSource` 末尾的 `drawContent()` 删掉，只留 `translate(0f, 400f) { drawLayer(layer) }`。若 layer 有内容，整屏内容应下移 400px、顶部留白。
+   **实测：画面纹丝不动、内容完整。** ⟹ 内容是 `record { }` 块里的 `drawContent()` 画到**屏幕**上的，layer 一个像素都没有。
+2. **RenderEffect 本身行不行**：给顶栏的 Column 加 `Modifier.blur(20.dp)`，标题立刻糊成一团 ⟹ 设备和 Compose 都没问题，问题在取样管线。
+
+### 29.3 根因
+
+`layer.record { this@drawWithContent.drawContent() }` 里的 `drawContent()` 跟着 **`drawContext.canvas`** 走，而块执行时那个 canvas 仍指向**屏幕**。于是录制块等价于「把内容在屏幕上又画一遍」，layer 始终是空的。
+
+### 29.4 修法（两处）
+
+**一、录制时把 canvas 指到 layer 上。** `DrawContext.canvas` 是 `var`：
+
+```kotlin
+val context = drawContext
+val screen = context.canvas
+layer.record(...) {
+    val layerCanvas = this.drawContext.canvas
+    context.canvas = layerCanvas
+    try { this@drawWithContent.drawContent() } finally { context.canvas = screen }
+}
+```
+
+**二、模糊加在面板上（`Modifier.blur`），不再加在 layer 的 `renderEffect` 上。** 面板自己的 blur 作用于节点的全部输出；`drawLayer` 合成的是嵌套 RenderNode，layer 上的 renderEffect 到不了那些像素（本轮实测：layer 带 44dp 效果、面板依旧清晰）。
+
+绑定一改，底栏 / FAB / 顶栏同时开始真的糊。
+
+### 29.5 渐变模糊（用户这一轮要的东西）
+
+取样用一层高度方向的 DstIn 渐变遮罩淡入，方向由「内容从哪条边钻进来」决定（顶栏是最下边、底栏是最上边）：
+
+| 位置（从内容钻进来的那条边算起） | 遮罩 |
+|---|---|
+| 0% | 0（完全清晰，内容刚进栏） |
+| 12% | 0.32 |
+| 32% | 0.72 |
+| **52%** | **0.92（用户要求：中间就看不清字）** |
+| 78% | 0.99 |
+| 100% | 1（远端一片色块） |
+
+曲线是故意非线性的：线性的话中点是 50/50，而清晰的那一半仍然可读。面板本体加 `CompositingStrategy.Offscreen`，DstIn 才只作用于样本，不会在列表上打个洞。
+
+半径：毛玻璃 44dp、液态玻璃 56dp（都比原来的 34dp 强），因为远端的糊度现在真的看得见了。
+
+### 29.6 作废的结论
+
+- **26 节**「效果设在被记录的 layer 上就修好了」→ 没修好。当时录制层还是半透明，那轮改动顺带让染色更实，看起来「糊了一点」。
+- **27 节**「tierPaper 放进录制节点让模糊更实」→ 观察到的同样是染色变化。
+- 21–25 节里所有「已经糊了」的截图证据，按 29.2 的实验都应重新理解为染色效果。
+- **28.2 的低内存标签**仍然是对的（它确实会把模糊整个关掉），但它不是「底栏看着不对」的原因——真正的原因是这个。
+
+### 29.7 状态
+
+- 设备端与 JVM 测试全绿；`versionCode 17 → 18`，`versionName 0.6.7 → 0.6.8`。
+- 截图：`final-01-top.png`（顶栏：中间已糊到读不出字，下缘仍清晰）、`final-02-bar.png`（底栏同款渐变）。
+- 顶栏模糊仍然只做了**备忘录**页；待办 / 专注 / 统计下一轮推广。
+
+
 

@@ -301,7 +301,13 @@ private val GlassSpec = VisualSpec(
     // a light tint the blurred sample is there but invisible under the live pixels, and
     // the bar looks like an ordinary translucent panel. Letting the blur carry the texture
     // and the tint carry the opacity is what actually reads as frosted.
-    chromeBlur = 34.dp,
+    //
+    // 44dp is well past the radius where a line of type is a smear, and the ramp handles
+    // the rest: the sample is faded in from the edge the content slides in at, so the
+    // gradient comes from the mask rather than from a second blur — one layer can only
+    // carry one render effect, and drawing the sample into a second layer to get a second
+    // one costs that layer its effect entirely (measured: the FAB sharing it went sharp).
+    chromeBlur = 44.dp,
     // Light enough that the Gaussian blur is what you see, solid enough that the row of
     // labels keeps its contrast against whatever is scrolling by.
     chromeTintAlpha = 0.78f,
@@ -331,7 +337,7 @@ private val LiquidGlassSpec = VisualSpec(
     // light catching an edge, and a surface with some thickness to it.
     panelBorderAlpha = 0.24f,
     cornerScale = 1.3f,
-    chromeBlur = 44.dp,
+    chromeBlur = 56.dp,
     // Deliberately much clearer than 毛玻璃: the two tiers have to be told apart at a
     // glance, so this one is "clear glass" (thin scrim, strong highlight, wide blur) and
     // the other is "matte frost" (solid scrim, narrow blur).
