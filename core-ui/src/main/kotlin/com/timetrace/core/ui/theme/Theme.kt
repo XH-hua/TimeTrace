@@ -156,10 +156,10 @@ fun chromeScrim(): Brush {
     return Brush.verticalGradient(
         colorStops = arrayOf(
             0f to Color.Transparent,
-            // Stay clear through the upper third so the blur is actually visible, then
-            // come on fast enough that the row of labels sits on something solid.
-            0.35f to tint.copy(alpha = tint.alpha * 0.45f),
-            0.62f to tint,
+            // Stay clear through the upper half so the blur is actually visible, then come
+            // on fast enough that the row of labels sits on something solid.
+            0.42f to tint.copy(alpha = tint.alpha * 0.45f),
+            0.70f to tint,
             1f to tint
         )
     )
