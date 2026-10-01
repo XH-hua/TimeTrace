@@ -308,7 +308,9 @@ private val GlassSpec = VisualSpec(
     // the bar looks like an ordinary translucent panel. Letting the blur carry the texture
     // and the tint carry the opacity is what actually reads as frosted.
     chromeBlur = 34.dp,
-    chromeTintAlpha = 0.92f,
+    // Light enough that the Gaussian blur is what you see, solid enough that the row of
+    // labels keeps its contrast against whatever is scrolling by.
+    chromeTintAlpha = 0.78f,
     // No lip: the bar is meant to dissolve into the page, and a hairline on top of a
     // gradient read as a seam.
     chromeHairlineAlpha = 0f,

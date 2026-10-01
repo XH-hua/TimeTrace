@@ -81,6 +81,11 @@ fun Modifier.backdropSource(state: BackdropState): Modifier = this
  * effect path the rest of the app uses, rather than to the recorded layer: an effect set
  * on the recorded layer drew the content but never reached the platform.
  *
+ * That path is a real Gaussian: `Modifier.blur` builds a `BlurEffect`, which becomes
+ * `android.graphics.RenderEffect.createBlurEffect` and ends up as Skia's blur image
+ * filter (sigma ≈ 0.577 · radius + 0.5). The radius is a dp value converted to pixels,
+ * so 34dp is ~89px of Gaussian sigma on a 2.6x screen.
+ *
  * Whether this reads as frosted depends entirely on the recording being **opaque** — see
  * `Modifier.tierPaper()`. A translucent recording blends with the live pixels scrolling
  * underneath, and those live pixels are sharp, so no blur radius makes any difference.
@@ -162,7 +167,12 @@ private fun DrawScope.drawRecorded(state: BackdropState, panelOriginInRoot: Offs
     }
 }
 
-private val blurScales = listOf(0.34f, 0.67f, 1f)
+/**
+ * The ramp only *deepens* the blur: even the topmost band is more than half the full
+ * radius, so the whole bar reads as a Gaussian blur of what is behind it rather than as a
+ * translucent panel that happens to be soft near the top edge.
+ */
+private val blurScales = listOf(0.55f, 0.78f, 1f)
 
 /**
  * Alpha masks for the three bands: 1→0 over the top half, a triangle peaking in the
