@@ -240,15 +240,16 @@ private fun AppShell(container: AppContainer, syncRepository: SyncRepository) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                // The tier's paper is repainted here, inside the node that gets recorded.
-                // That is what makes the recording opaque, and an opaque recording is the
-                // whole reason the frosted bar can replace the live pixels instead of
-                // blending with them.
-                .then(Modifier.tierPaper())
                 // Wrapped only when something above actually blurs. The recording is a
                 // full-size offscreen pass, and paying for it to nobody's benefit would
                 // show up as jank on exactly the screens that scroll the most.
                 .then(if (frosted) Modifier.backdropSource(backdrop) else Modifier)
+                // The paper has to come *after* the source in the chain, which puts it
+                // inside the recorded node. Painted before, it stays outside the recording,
+                // the sample is left half transparent, and the live pixels scrolling under
+                // the bar win against the blur — which is exactly how the bar looked until
+                // this was noticed.
+                .then(Modifier.tierPaper())
                 .padding(top = padding.calculateTopPadding())
         ) {
             NavHost(navController = navController, startDestination = Routes.NOTES) {
