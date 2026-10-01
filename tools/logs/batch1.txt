@@ -1,0 +1,661 @@
+﻿
+> Configure project :app
+WARNING: The option setting 'android.disallowKotlinSourceSets=false' is experimental.
+The current default is 'true'.
+Kotlin does not yet support 25 JDK target, falling back to Kotlin JVM_24 JVM target
+Kotlin does not yet support 25 JDK target, falling back to Kotlin JVM_24 JVM target
+Kotlin does not yet support 25 JDK target, falling back to Kotlin JVM_24 JVM target
+
+> Task :feature-sync:preBuild UP-TO-DATE
+> Task :feature-focus:preBuild UP-TO-DATE
+> Task :feature-note:preBuild UP-TO-DATE
+> Task :feature-todo:preBuild UP-TO-DATE
+> Task :feature-stats:preBuild UP-TO-DATE
+> Task :core-data:preBuild UP-TO-DATE
+> Task :core-ui:preBuild UP-TO-DATE
+> Task :feature-focus:preDebugBuild UP-TO-DATE
+> Task :feature-sync:preDebugBuild UP-TO-DATE
+> Task :feature-todo:preDebugBuild UP-TO-DATE
+> Task :feature-note:preDebugBuild UP-TO-DATE
+> Task :core-ui:preDebugBuild UP-TO-DATE
+> Task :feature-stats:preDebugBuild UP-TO-DATE
+> Task :core-data:preDebugBuild UP-TO-DATE
+> Task :feature-sync:processDebugNavigationResources UP-TO-DATE
+> Task :feature-todo:processDebugNavigationResources UP-TO-DATE
+> Task :feature-focus:processDebugNavigationResources UP-TO-DATE
+> Task :core-data:processDebugNavigationResources UP-TO-DATE
+> Task :feature-note:processDebugNavigationResources UP-TO-DATE
+> Task :core-ui:processDebugNavigationResources UP-TO-DATE
+> Task :feature-stats:processDebugNavigationResources UP-TO-DATE
+> Task :feature-sync:generateDebugResources UP-TO-DATE
+> Task :app:preBuild UP-TO-DATE
+> Task :core-data:generateDebugResources UP-TO-DATE
+> Task :app:preDebugBuild UP-TO-DATE
+> Task :feature-focus:generateDebugResources UP-TO-DATE
+> Task :feature-todo:generateDebugResources UP-TO-DATE
+> Task :feature-note:generateDebugResources UP-TO-DATE
+> Task :core-ui:generateDebugResources UP-TO-DATE
+> Task :feature-stats:generateDebugResources UP-TO-DATE
+> Task :feature-sync:packageDebugResources UP-TO-DATE
+> Task :feature-focus:packageDebugResources UP-TO-DATE
+> Task :feature-todo:packageDebugResources UP-TO-DATE
+> Task :app:mergeDebugNativeDebugMetadata NO-SOURCE
+> Task :core-ui:packageDebugResources UP-TO-DATE
+> Task :feature-stats:packageDebugResources UP-TO-DATE
+> Task :core-data:packageDebugResources UP-TO-DATE
+> Task :feature-note:packageDebugResources UP-TO-DATE
+> Task :app:generateDebugBuildConfig UP-TO-DATE
+> Task :app:generateDebugResources UP-TO-DATE
+> Task :app:packageDebugResources UP-TO-DATE
+> Task :feature-sync:parseDebugLocalResources UP-TO-DATE
+> Task :feature-focus:parseDebugLocalResources UP-TO-DATE
+> Task :feature-sync:generateDebugRFile UP-TO-DATE
+> Task :feature-focus:generateDebugRFile UP-TO-DATE
+> Task :feature-sync:javaPreCompileDebug UP-TO-DATE
+> Task :feature-sync:generateDebugAssets UP-TO-DATE
+> Task :feature-focus:javaPreCompileDebug UP-TO-DATE
+> Task :feature-focus:generateDebugAssets UP-TO-DATE
+> Task :feature-sync:mergeDebugAssets UP-TO-DATE
+> Task :core-ui:parseDebugLocalResources UP-TO-DATE
+> Task :feature-focus:mergeDebugAssets UP-TO-DATE
+> Task :feature-sync:writeDebugAarMetadata UP-TO-DATE
+> Task :feature-focus:writeDebugAarMetadata UP-TO-DATE
+> Task :feature-sync:extractDeepLinksDebug UP-TO-DATE
+> Task :core-ui:generateDebugRFile UP-TO-DATE
+> Task :feature-focus:extractDeepLinksDebug UP-TO-DATE
+> Task :feature-todo:parseDebugLocalResources UP-TO-DATE
+> Task :feature-sync:processDebugManifest UP-TO-DATE
+> Task :feature-focus:processDebugManifest UP-TO-DATE
+> Task :feature-todo:generateDebugRFile UP-TO-DATE
+> Task :feature-sync:mapDebugSourceSetPaths UP-TO-DATE
+> Task :feature-focus:mapDebugSourceSetPaths UP-TO-DATE
+> Task :feature-todo:javaPreCompileDebug UP-TO-DATE
+> Task :feature-todo:generateDebugAssets UP-TO-DATE
+> Task :feature-focus:compileDebugLibraryResources UP-TO-DATE
+> Task :feature-stats:parseDebugLocalResources UP-TO-DATE
+> Task :feature-sync:compileDebugLibraryResources UP-TO-DATE
+> Task :feature-todo:mergeDebugAssets UP-TO-DATE
+> Task :feature-focus:mergeDebugJniLibFolders UP-TO-DATE
+> Task :feature-focus:mergeDebugNativeLibs NO-SOURCE
+> Task :feature-sync:mergeDebugJniLibFolders UP-TO-DATE
+> Task :feature-todo:writeDebugAarMetadata UP-TO-DATE
+> Task :feature-focus:copyDebugJniLibsProjectOnly UP-TO-DATE
+> Task :feature-focus:preReleaseBuild UP-TO-DATE
+> Task :feature-stats:generateDebugRFile UP-TO-DATE
+> Task :feature-todo:extractDeepLinksDebug UP-TO-DATE
+> Task :feature-sync:mergeDebugNativeLibs NO-SOURCE
+> Task :feature-sync:copyDebugJniLibsProjectOnly UP-TO-DATE
+> Task :core-data:parseDebugLocalResources UP-TO-DATE
+> Task :feature-todo:processDebugManifest UP-TO-DATE
+> Task :feature-sync:preReleaseBuild UP-TO-DATE
+> Task :core-data:generateDebugRFile UP-TO-DATE
+> Task :feature-todo:mapDebugSourceSetPaths UP-TO-DATE
+> Task :feature-stats:javaPreCompileDebug UP-TO-DATE
+> Task :feature-todo:compileDebugLibraryResources UP-TO-DATE
+> Task :feature-stats:generateDebugAssets UP-TO-DATE
+> Task :feature-todo:mergeDebugJniLibFolders UP-TO-DATE
+> Task :feature-note:parseDebugLocalResources UP-TO-DATE
+> Task :feature-stats:mergeDebugAssets UP-TO-DATE
+> Task :feature-stats:writeDebugAarMetadata UP-TO-DATE
+> Task :feature-note:generateDebugRFile UP-TO-DATE
+> Task :feature-todo:mergeDebugNativeLibs NO-SOURCE
+> Task :feature-note:javaPreCompileDebug UP-TO-DATE
+> Task :feature-stats:extractDeepLinksDebug UP-TO-DATE
+> Task :feature-note:generateDebugAssets UP-TO-DATE
+> Task :feature-todo:copyDebugJniLibsProjectOnly UP-TO-DATE
+> Task :feature-note:mergeDebugAssets UP-TO-DATE
+> Task :feature-todo:preReleaseBuild UP-TO-DATE
+> Task :feature-note:writeDebugAarMetadata UP-TO-DATE
+> Task :feature-stats:processDebugManifest UP-TO-DATE
+> Task :feature-sync:mergeReleaseJniLibFolders
+> Task :feature-focus:mergeReleaseJniLibFolders
+> Task :feature-note:extractDeepLinksDebug UP-TO-DATE
+> Task :feature-stats:mapDebugSourceSetPaths UP-TO-DATE
+> Task :feature-focus:mergeReleaseNativeLibs NO-SOURCE
+> Task :feature-stats:compileDebugLibraryResources UP-TO-DATE
+> Task :feature-note:processDebugManifest UP-TO-DATE
+> Task :feature-stats:mergeDebugJniLibFolders UP-TO-DATE
+> Task :feature-note:mapDebugSourceSetPaths UP-TO-DATE
+> Task :feature-sync:mergeReleaseNativeLibs NO-SOURCE
+> Task :feature-note:compileDebugLibraryResources UP-TO-DATE
+> Task :feature-stats:mergeDebugNativeLibs NO-SOURCE
+> Task :feature-note:mergeDebugJniLibFolders UP-TO-DATE
+> Task :feature-stats:copyDebugJniLibsProjectOnly UP-TO-DATE
+> Task :feature-stats:preReleaseBuild UP-TO-DATE
+> Task :feature-todo:mergeReleaseJniLibFolders
+> Task :feature-note:mergeDebugNativeLibs NO-SOURCE
+> Task :feature-todo:mergeReleaseNativeLibs NO-SOURCE
+> Task :feature-focus:copyReleaseJniLibsProjectOnly
+> Task :feature-note:copyDebugJniLibsProjectOnly UP-TO-DATE
+> Task :feature-note:preReleaseBuild UP-TO-DATE
+> Task :feature-sync:copyReleaseJniLibsProjectOnly
+> Task :feature-todo:copyReleaseJniLibsProjectOnly
+> Task :feature-stats:mergeReleaseJniLibFolders
+> Task :feature-note:mergeReleaseJniLibFolders
+> Task :feature-stats:mergeReleaseNativeLibs NO-SOURCE
+> Task :feature-note:mergeReleaseNativeLibs NO-SOURCE
+> Task :feature-todo:generateReleaseResources FROM-CACHE
+> Task :feature-sync:generateReleaseResources FROM-CACHE
+> Task :feature-focus:generateReleaseResources FROM-CACHE
+> Task :feature-note:copyReleaseJniLibsProjectOnly
+> Task :feature-stats:copyReleaseJniLibsProjectOnly
+> Task :feature-note:generateReleaseResources FROM-CACHE
+> Task :feature-stats:generateReleaseResources FROM-CACHE
+> Task :feature-sync:packageReleaseResources
+> Task :feature-sync:processReleaseNavigationResources FROM-CACHE
+> Task :feature-note:packageReleaseResources
+> Task :feature-stats:packageReleaseResources
+> Task :feature-focus:packageReleaseResources
+> Task :feature-note:processReleaseNavigationResources FROM-CACHE
+> Task :feature-stats:processReleaseNavigationResources FROM-CACHE
+> Task :feature-sync:parseReleaseLocalResources FROM-CACHE
+> Task :feature-focus:processReleaseNavigationResources FROM-CACHE
+> Task :feature-todo:packageReleaseResources
+> Task :feature-todo:processReleaseNavigationResources FROM-CACHE
+> Task :feature-stats:parseReleaseLocalResources FROM-CACHE
+> Task :feature-note:parseReleaseLocalResources FROM-CACHE
+> Task :feature-focus:parseReleaseLocalResources FROM-CACHE
+> Task :feature-sync:generateReleaseRFile FROM-CACHE
+> Task :feature-todo:parseReleaseLocalResources FROM-CACHE
+> Task :feature-sync:javaPreCompileRelease FROM-CACHE
+> Task :feature-stats:generateReleaseRFile FROM-CACHE
+> Task :feature-note:generateReleaseRFile FROM-CACHE
+> Task :feature-focus:generateReleaseRFile FROM-CACHE
+> Task :feature-sync:prepareReleaseArtProfile
+> Task :feature-todo:generateReleaseRFile FROM-CACHE
+> Task :feature-stats:javaPreCompileRelease FROM-CACHE
+> Task :feature-note:javaPreCompileRelease FROM-CACHE
+> Task :feature-focus:javaPreCompileRelease FROM-CACHE
+> Task :feature-stats:prepareReleaseArtProfile
+> Task :feature-note:prepareReleaseArtProfile
+> Task :feature-sync:writeReleaseAarMetadata
+> Task :feature-focus:prepareReleaseArtProfile
+> Task :feature-todo:javaPreCompileRelease FROM-CACHE
+> Task :feature-sync:extractDeepLinksRelease FROM-CACHE
+> Task :feature-todo:prepareReleaseArtProfile
+> Task :feature-stats:writeReleaseAarMetadata
+> Task :feature-focus:writeReleaseAarMetadata
+> Task :feature-note:writeReleaseAarMetadata
+> Task :feature-focus:extractDeepLinksRelease FROM-CACHE
+> Task :feature-stats:extractDeepLinksRelease FROM-CACHE
+> Task :feature-todo:writeReleaseAarMetadata
+> Task :feature-todo:extractDeepLinksRelease FROM-CACHE
+> Task :feature-note:extractDeepLinksRelease FROM-CACHE
+> Task :feature-sync:processReleaseManifest FROM-CACHE
+> Task :feature-sync:mapReleaseSourceSetPaths
+> Task :feature-focus:processReleaseManifest FROM-CACHE
+> Task :feature-sync:generateReleaseAssets UP-TO-DATE
+> Task :feature-stats:processReleaseManifest FROM-CACHE
+> Task :feature-todo:processReleaseManifest FROM-CACHE
+> Task :feature-focus:mapReleaseSourceSetPaths
+
+> Task :core-data:kspDebugKotlin UP-TO-DATE
+Kotlin does not yet support 25 JDK target, falling back to Kotlin JVM_24 JVM target
+Kotlin does not yet support 25 JDK target, falling back to Kotlin JVM_24 JVM target
+
+> Task :feature-sync:mergeReleaseAssets
+> Task :feature-todo:mapReleaseSourceSetPaths
+> Task :feature-stats:mapReleaseSourceSetPaths
+> Task :feature-note:processReleaseManifest FROM-CACHE
+> Task :feature-sync:compileReleaseLibraryResources
+> Task :feature-stats:compileReleaseLibraryResources FROM-CACHE
+> Task :feature-stats:generateReleaseAssets UP-TO-DATE
+> Task :feature-todo:generateReleaseAssets UP-TO-DATE
+> Task :feature-note:mapReleaseSourceSetPaths
+> Task :feature-focus:generateReleaseAssets UP-TO-DATE
+> Task :feature-stats:mergeReleaseAssets
+> Task :feature-note:compileReleaseLibraryResources FROM-CACHE
+> Task :feature-note:generateReleaseAssets UP-TO-DATE
+> Task :feature-todo:mergeReleaseAssets
+> Task :feature-todo:compileReleaseLibraryResources
+> Task :core-ui:compileDebugKotlin UP-TO-DATE
+> Task :feature-focus:mergeReleaseAssets
+> Task :core-ui:javaPreCompileDebug UP-TO-DATE
+> Task :feature-note:mergeReleaseAssets
+> Task :feature-sync:extractProguardFiles
+> Task :core-ui:compileDebugJavaWithJavac NO-SOURCE
+> Task :core-ui:bundleLibCompileToJarDebug UP-TO-DATE
+> Task :core-ui:generateDebugAssets UP-TO-DATE
+> Task :core-ui:mergeDebugAssets UP-TO-DATE
+> Task :feature-focus:compileReleaseLibraryResources
+> Task :feature-stats:extractProguardFiles
+> Task :core-ui:processDebugJavaRes UP-TO-DATE
+> Task :feature-todo:extractProguardFiles
+> Task :feature-focus:extractProguardFiles
+> Task :core-ui:bundleLibRuntimeToDirDebug UP-TO-DATE
+> Task :core-ui:writeDebugAarMetadata UP-TO-DATE
+> Task :feature-stats:stripReleaseDebugSymbols NO-SOURCE
+> Task :core-ui:extractDeepLinksDebug UP-TO-DATE
+> Task :feature-sync:prepareLintJarForPublish
+> Task :feature-focus:prepareLintJarForPublish
+> Task :feature-focus:stripReleaseDebugSymbols NO-SOURCE
+> Task :feature-note:extractProguardFiles
+> Task :feature-stats:prepareLintJarForPublish
+> Task :feature-todo:prepareLintJarForPublish
+> Task :feature-todo:stripReleaseDebugSymbols NO-SOURCE
+> Task :app:processDebugNavigationResources UP-TO-DATE
+> Task :core-ui:processDebugManifest UP-TO-DATE
+> Task :feature-sync:stripReleaseDebugSymbols NO-SOURCE
+> Task :core-ui:mapDebugSourceSetPaths UP-TO-DATE
+> Task :app:parseDebugLocalResources UP-TO-DATE
+> Task :core-ui:compileDebugLibraryResources UP-TO-DATE
+> Task :feature-stats:copyReleaseJniLibsProjectAndLocalJars
+> Task :feature-focus:copyReleaseJniLibsProjectAndLocalJars
+> Task :core-ui:mergeDebugJniLibFolders UP-TO-DATE
+> Task :feature-note:prepareLintJarForPublish
+> Task :app:generateDebugRFile UP-TO-DATE
+> Task :feature-todo:copyReleaseJniLibsProjectAndLocalJars
+> Task :feature-sync:copyReleaseJniLibsProjectAndLocalJars
+> Task :core-ui:mergeDebugNativeLibs NO-SOURCE
+> Task :app:javaPreCompileDebug UP-TO-DATE
+> Task :app:generateDebugAssets UP-TO-DATE
+> Task :core-ui:copyDebugJniLibsProjectOnly UP-TO-DATE
+> Task :core-ui:preReleaseBuild UP-TO-DATE
+> Task :app:generateDebugGlobalSynthetics UP-TO-DATE
+> Task :feature-note:stripReleaseDebugSymbols NO-SOURCE
+> Task :feature-note:copyReleaseJniLibsProjectAndLocalJars
+> Task :feature-todo:extractDeepLinksForAarRelease
+> Task :feature-stats:extractDeepLinksForAarRelease
+> Task :core-ui:mergeReleaseJniLibFolders
+> Task :app:checkDebugDuplicateClasses UP-TO-DATE
+> Task :core-ui:mergeReleaseNativeLibs NO-SOURCE
+> Task :feature-focus:extractDeepLinksForAarRelease
+> Task :app:desugarDebugFileDependencies UP-TO-DATE
+> Task :feature-note:extractDeepLinksForAarRelease FROM-CACHE
+> Task :core-ui:copyReleaseJniLibsProjectOnly
+> Task :feature-sync:extractDeepLinksForAarRelease
+> Task :feature-stats:writeReleaseLintModelMetadata
+> Task :feature-todo:writeReleaseLintModelMetadata
+> Task :feature-stats:preDebugUnitTestBuild UP-TO-DATE
+> Task :feature-todo:preDebugUnitTestBuild UP-TO-DATE
+> Task :feature-focus:writeReleaseLintModelMetadata
+> Task :feature-focus:preDebugUnitTestBuild UP-TO-DATE
+> Task :feature-note:writeReleaseLintModelMetadata
+> Task :feature-note:preDebugUnitTestBuild UP-TO-DATE
+> Task :core-ui:generateReleaseResources FROM-CACHE
+> Task :feature-sync:writeReleaseLintModelMetadata
+> Task :feature-sync:preDebugUnitTestBuild UP-TO-DATE
+> Task :app:mergeExtDexDebug UP-TO-DATE
+> Task :app:mapDebugSourceSetPaths UP-TO-DATE
+> Task :app:compileDebugNavigationResources UP-TO-DATE
+> Task :app:mergeDebugResources UP-TO-DATE
+> Task :app:createDebugCompatibleScreenManifests UP-TO-DATE
+> Task :app:extractDeepLinksDebug UP-TO-DATE
+> Task :app:mergeDebugJniLibFolders UP-TO-DATE
+> Task :app:validateSigningDebug UP-TO-DATE
+> Task :app:writeDebugAppMetadata UP-TO-DATE
+> Task :app:writeDebugSigningConfigVersions UP-TO-DATE
+> Task :app:preReleaseBuild UP-TO-DATE
+> Task :core-ui:packageReleaseResources
+> Task :core-data:compileDebugKotlin UP-TO-DATE
+> Task :core-ui:processReleaseNavigationResources FROM-CACHE
+> Task :core-data:javaPreCompileDebug UP-TO-DATE
+> Task :core-data:compileDebugJavaWithJavac NO-SOURCE
+> Task :core-data:bundleLibCompileToJarDebug UP-TO-DATE
+> Task :core-data:generateDebugAssets UP-TO-DATE
+> Task :app:mergeReleaseJniLibFolders
+> Task :core-data:mergeDebugAssets UP-TO-DATE
+> Task :core-ui:parseReleaseLocalResources FROM-CACHE
+> Task :core-data:processDebugJavaRes UP-TO-DATE
+> Task :core-data:bundleLibRuntimeToDirDebug UP-TO-DATE
+> Task :core-data:writeDebugAarMetadata UP-TO-DATE
+> Task :core-data:extractDeepLinksDebug UP-TO-DATE
+> Task :core-data:processDebugManifest UP-TO-DATE
+> Task :core-data:mapDebugSourceSetPaths UP-TO-DATE
+> Task :core-ui:generateReleaseRFile FROM-CACHE
+> Task :core-data:compileDebugLibraryResources UP-TO-DATE
+> Task :core-data:mergeDebugJniLibFolders UP-TO-DATE
+> Task :core-data:mergeDebugNativeLibs NO-SOURCE
+> Task :core-data:copyDebugJniLibsProjectOnly UP-TO-DATE
+> Task :core-data:preReleaseBuild UP-TO-DATE
+> Task :app:mergeDebugAssets UP-TO-DATE
+> Task :app:compressDebugAssets UP-TO-DATE
+> Task :app:checkDebugAarMetadata UP-TO-DATE
+> Task :app:processDebugMainManifest UP-TO-DATE
+> Task :app:processDebugManifest UP-TO-DATE
+> Task :app:processDebugManifestForPackage UP-TO-DATE
+> Task :app:processDebugResources UP-TO-DATE
+> Task :app:mergeDebugNativeLibs UP-TO-DATE
+> Task :app:stripDebugDebugSymbols UP-TO-DATE
+> Task :core-ui:javaPreCompileRelease FROM-CACHE
+> Task :app:generateReleaseBuildConfig
+> Task :app:generateReleaseResources FROM-CACHE
+> Task :app:packageReleaseResources
+> Task :app:javaPreCompileRelease FROM-CACHE
+> Task :core-ui:prepareReleaseArtProfile
+> Task :core-ui:writeReleaseAarMetadata
+> Task :app:mapReleaseSourceSetPaths
+> Task :app:createReleaseCompatibleScreenManifests
+> Task :app:extractDeepLinksRelease FROM-CACHE
+> Task :core-ui:extractDeepLinksRelease FROM-CACHE
+> Task :app:checkReleaseDuplicateClasses
+> Task :core-data:mergeReleaseJniLibFolders
+> Task :core-data:mergeReleaseNativeLibs NO-SOURCE
+> Task :core-ui:processReleaseManifest FROM-CACHE
+> Task :core-data:copyReleaseJniLibsProjectOnly
+> Task :app:extractProguardFiles
+> Task :core-data:generateReleaseResources FROM-CACHE
+> Task :core-ui:mapReleaseSourceSetPaths
+> Task :app:mergeReleaseStartupProfile
+> Task :core-ui:compileReleaseLibraryResources FROM-CACHE
+> Task :core-ui:generateReleaseAssets UP-TO-DATE
+> Task :core-ui:mergeReleaseAssets
+> Task :core-ui:extractProguardFiles
+> Task :core-data:packageReleaseResources
+> Task :core-ui:prepareLintJarForPublish
+> Task :core-data:processReleaseNavigationResources FROM-CACHE
+> Task :core-data:parseReleaseLocalResources FROM-CACHE
+> Task :app:mergeReleaseNativeLibs
+> Task :core-data:generateReleaseRFile FROM-CACHE
+> Task :feature-note:compileDebugKotlin UP-TO-DATE
+> Task :feature-stats:compileDebugKotlin UP-TO-DATE
+> Task :feature-focus:compileDebugKotlin UP-TO-DATE
+> Task :feature-note:compileDebugJavaWithJavac NO-SOURCE
+> Task :feature-focus:compileDebugJavaWithJavac NO-SOURCE
+> Task :feature-note:bundleLibCompileToJarDebug UP-TO-DATE
+> Task :feature-stats:compileDebugJavaWithJavac NO-SOURCE
+> Task :feature-focus:bundleLibCompileToJarDebug UP-TO-DATE
+> Task :feature-stats:bundleLibCompileToJarDebug UP-TO-DATE
+> Task :feature-focus:processDebugJavaRes UP-TO-DATE
+> Task :feature-note:processDebugJavaRes UP-TO-DATE
+> Task :feature-stats:processDebugJavaRes UP-TO-DATE
+> Task :feature-note:bundleLibRuntimeToDirDebug UP-TO-DATE
+> Task :feature-focus:bundleLibRuntimeToDirDebug UP-TO-DATE
+> Task :feature-stats:bundleLibRuntimeToDirDebug UP-TO-DATE
+> Task :feature-focus:generateDebugUnitTestStubRFile
+> Task :feature-note:generateDebugUnitTestStubRFile
+> Task :feature-stats:generateDebugUnitTestStubRFile
+> Task :feature-focus:bundleLibRuntimeToJarDebug
+> Task :core-ui:stripReleaseDebugSymbols NO-SOURCE
+> Task :feature-sync:generateDebugUnitTestStubRFile
+> Task :feature-todo:generateDebugUnitTestStubRFile
+> Task :core-ui:copyReleaseJniLibsProjectAndLocalJars
+> Task :core-ui:extractDeepLinksForAarRelease FROM-CACHE
+> Task :feature-focus:compileDebugUnitTestKotlin NO-SOURCE
+> Task :feature-note:compileDebugUnitTestKotlin NO-SOURCE
+> Task :feature-stats:compileDebugUnitTestKotlin NO-SOURCE
+> Task :feature-focus:javaPreCompileDebugUnitTest FROM-CACHE
+> Task :feature-note:javaPreCompileDebugUnitTest FROM-CACHE
+> Task :feature-stats:bundleLibRuntimeToJarDebug
+> Task :core-ui:checkReleaseAarMetadata
+> Task :feature-stats:javaPreCompileDebugUnitTest FROM-CACHE
+> Task :feature-note:compileDebugUnitTestJavaWithJavac NO-SOURCE
+> Task :feature-focus:compileDebugUnitTestJavaWithJavac NO-SOURCE
+> Task :feature-stats:compileDebugUnitTestJavaWithJavac NO-SOURCE
+> Task :feature-note:processDebugUnitTestJavaRes NO-SOURCE
+> Task :feature-stats:processDebugUnitTestJavaRes NO-SOURCE
+> Task :feature-focus:processDebugUnitTestJavaRes NO-SOURCE
+> Task :feature-sync:compileDebugKotlin UP-TO-DATE
+> Task :feature-sync:compileDebugJavaWithJavac NO-SOURCE
+> Task :feature-sync:bundleLibCompileToJarDebug UP-TO-DATE
+> Task :feature-sync:processDebugJavaRes UP-TO-DATE
+> Task :feature-todo:compileDebugKotlin UP-TO-DATE
+> Task :feature-sync:bundleLibRuntimeToDirDebug UP-TO-DATE
+> Task :feature-todo:compileDebugJavaWithJavac NO-SOURCE
+> Task :feature-note:bundleLibRuntimeToJarDebug
+> Task :feature-todo:bundleLibCompileToJarDebug UP-TO-DATE
+> Task :feature-todo:processDebugJavaRes UP-TO-DATE
+> Task :feature-todo:bundleLibRuntimeToDirDebug UP-TO-DATE
+> Task :feature-todo:compileDebugUnitTestKotlin NO-SOURCE
+> Task :feature-sync:bundleLibRuntimeToJarDebug
+> Task :feature-todo:javaPreCompileDebugUnitTest FROM-CACHE
+> Task :feature-todo:compileDebugUnitTestJavaWithJavac NO-SOURCE
+> Task :feature-todo:processDebugUnitTestJavaRes NO-SOURCE
+> Task :feature-todo:bundleLibRuntimeToJarDebug
+> Task :core-ui:extractReleaseAnnotations
+> Task :core-ui:writeReleaseLintModelMetadata
+> Task :core-ui:preDebugUnitTestBuild UP-TO-DATE
+> Task :core-ui:bundleLibRuntimeToJarDebug
+> Task :core-ui:javaPreCompileDebugUnitTest FROM-CACHE
+> Task :feature-sync:javaPreCompileDebugUnitTest FROM-CACHE
+> Task :core-ui:generateDebugUnitTestStubRFile
+> Task :core-ui:compileDebugUnitTestKotlin NO-SOURCE
+> Task :core-ui:compileDebugUnitTestJavaWithJavac NO-SOURCE
+> Task :core-ui:processDebugUnitTestJavaRes NO-SOURCE
+> Task :core-ui:testDebugUnitTest NO-SOURCE
+> Task :core-ui:test UP-TO-DATE
+> Task :core-data:javaPreCompileRelease FROM-CACHE
+> Task :core-data:prepareReleaseArtProfile
+> Task :core-data:writeReleaseAarMetadata
+> Task :core-data:extractDeepLinksRelease FROM-CACHE
+> Task :feature-note:checkReleaseAarMetadata
+> Task :feature-focus:checkReleaseAarMetadata
+> Task :core-data:processReleaseManifest FROM-CACHE
+> Task :core-data:mapReleaseSourceSetPaths
+> Task :core-data:compileReleaseLibraryResources FROM-CACHE
+> Task :core-data:generateReleaseAssets UP-TO-DATE
+> Task :feature-sync:checkReleaseAarMetadata
+> Task :feature-todo:checkReleaseAarMetadata
+> Task :core-data:mergeReleaseAssets
+> Task :feature-stats:checkReleaseAarMetadata
+> Task :core-data:extractProguardFiles
+> Task :core-data:prepareLintJarForPublish
+> Task :core-data:stripReleaseDebugSymbols NO-SOURCE
+> Task :core-data:checkReleaseAarMetadata
+> Task :core-data:copyReleaseJniLibsProjectAndLocalJars
+> Task :core-data:extractDeepLinksForAarRelease FROM-CACHE
+> Task :core-data:extractReleaseAnnotations
+> Task :core-data:writeReleaseLintModelMetadata
+> Task :core-data:preDebugUnitTestBuild UP-TO-DATE
+> Task :core-data:bundleLibRuntimeToJarDebug
+> Task :core-data:javaPreCompileDebugUnitTest FROM-CACHE
+> Task :core-data:generateDebugUnitTestStubRFile
+> Task :feature-focus:testDebugUnitTest NO-SOURCE
+> Task :feature-focus:test UP-TO-DATE
+> Task :feature-note:testDebugUnitTest NO-SOURCE
+> Task :feature-note:test UP-TO-DATE
+> Task :feature-stats:testDebugUnitTest NO-SOURCE
+> Task :feature-stats:test UP-TO-DATE
+> Task :feature-todo:testDebugUnitTest NO-SOURCE
+> Task :feature-todo:test UP-TO-DATE
+> Task :feature-sync:compileDebugUnitTestKotlin
+> Task :feature-sync:compileDebugUnitTestJavaWithJavac NO-SOURCE
+> Task :feature-sync:processDebugUnitTestJavaRes
+
+> Task :core-data:kspDebugUnitTestKotlin
+Kotlin does not yet support 25 JDK target, falling back to Kotlin JVM_24 JVM target
+Kotlin does not yet support 25 JDK target, falling back to Kotlin JVM_24 JVM target
+
+> Task :core-ui:compileReleaseKotlin
+> Task :core-ui:compileReleaseJavaWithJavac NO-SOURCE
+> Task :core-ui:mergeReleaseGeneratedProguardFiles
+> Task :core-ui:bundleLibCompileToJarRelease
+> Task :core-ui:processReleaseJavaRes
+> Task :app:compileDebugKotlin UP-TO-DATE
+
+> Task :core-data:kspReleaseKotlin
+Kotlin does not yet support 25 JDK target, falling back to Kotlin JVM_24 JVM target
+Kotlin does not yet support 25 JDK target, falling back to Kotlin JVM_24 JVM target
+
+> Task :app:compileDebugJavaWithJavac UP-TO-DATE
+> Task :app:processDebugJavaRes UP-TO-DATE
+> Task :core-ui:bundleLibRuntimeToJarRelease
+> Task :app:mergeDebugJavaResource UP-TO-DATE
+> Task :app:mergeLibDexDebug UP-TO-DATE
+> Task :app:dexBuilderDebug UP-TO-DATE
+> Task :app:mergeProjectDexDebug UP-TO-DATE
+> Task :app:packageDebug UP-TO-DATE
+> Task :app:createDebugApkListingFileRedirect UP-TO-DATE
+> Task :app:assembleDebug UP-TO-DATE
+> Task :app:processReleaseNavigationResources FROM-CACHE
+> Task :core-ui:exportReleaseConsumerProguardFiles
+> Task :app:parseReleaseLocalResources FROM-CACHE
+> Task :app:generateReleaseRFile FROM-CACHE
+
+> Task :app:stripReleaseDebugSymbols
+Unable to strip the following libraries, packaging them as they are: libandroidx.graphics.path.so, libdatastore_shared_counter.so. Run with --info option to learn more.
+
+> Task :app:mergeReleaseResources
+> Task :app:mergeReleaseArtProfile
+> Task :app:extractReleaseNativeSymbolTables
+> Task :app:mergeReleaseNativeDebugMetadata NO-SOURCE
+> Task :app:compileReleaseNavigationResources FROM-CACHE
+> Task :app:checkReleaseAarMetadata
+> Task :app:processReleaseMainManifest
+> Task :app:processReleaseManifest
+> Task :app:generateReleaseAssets UP-TO-DATE
+> Task :app:mergeReleaseAssets
+> Task :app:compressReleaseAssets
+> Task :core-ui:generateReleaseLintModel
+> Task :core-ui:createFullJarRelease
+> Task :core-ui:mergeReleaseConsumerProguardFiles
+> Task :core-ui:mergeReleaseJavaResource
+> Task :app:extractReleaseVersionControlInfo
+> Task :core-data:compileDebugUnitTestKotlin
+> Task :core-data:compileDebugUnitTestJavaWithJavac NO-SOURCE
+> Task :core-data:processDebugUnitTestJavaRes
+> Task :core-ui:syncReleaseLibJars
+> Task :core-ui:bundleReleaseLocalLintAar
+> Task :core-ui:generateReleaseLintVitalModel
+> Task :app:collectReleaseDependencies
+> Task :app:sdkReleaseDependencyData
+> Task :app:validateSigningRelease
+> Task :app:writeReleaseAppMetadata
+> Task :app:writeReleaseSigningConfigVersions
+> Task :app:bundleDebugClassesToCompileJar UP-TO-DATE
+> Task :app:preDebugUnitTestBuild UP-TO-DATE
+> Task :app:compileDebugUnitTestKotlin NO-SOURCE
+> Task :app:javaPreCompileDebugUnitTest FROM-CACHE
+> Task :app:compileDebugUnitTestJavaWithJavac NO-SOURCE
+> Task :app:processDebugUnitTestJavaRes NO-SOURCE
+> Task :app:processReleaseManifestForPackage
+> Task :app:bundleDebugClassesToRuntimeJar
+> Task :app:testDebugUnitTest NO-SOURCE
+> Task :app:test UP-TO-DATE
+> Task :app:processReleaseResources
+> Task :core-data:testDebugUnitTest
+> Task :core-data:test
+> Task :feature-sync:testDebugUnitTest
+> Task :feature-sync:test
+> Task :core-data:compileReleaseKotlin
+> Task :core-data:compileReleaseJavaWithJavac NO-SOURCE
+> Task :core-data:mergeReleaseGeneratedProguardFiles
+> Task :core-data:exportReleaseConsumerProguardFiles
+> Task :core-data:bundleLibCompileToJarRelease
+> Task :core-data:bundleLibRuntimeToJarRelease
+> Task :core-data:processReleaseJavaRes
+> Task :core-data:createFullJarRelease
+> Task :core-data:generateReleaseLintModel
+> Task :core-data:mergeReleaseConsumerProguardFiles
+> Task :feature-stats:extractReleaseAnnotations
+> Task :feature-sync:extractReleaseAnnotations
+> Task :core-data:mergeReleaseJavaResource
+> Task :feature-focus:extractReleaseAnnotations
+> Task :feature-note:extractReleaseAnnotations
+> Task :feature-todo:extractReleaseAnnotations
+> Task :core-data:syncReleaseLibJars
+> Task :core-data:bundleReleaseLocalLintAar
+> Task :core-data:generateReleaseLintVitalModel
+> Task :core-ui:lintVitalAnalyzeRelease
+> Task :feature-sync:compileReleaseKotlin
+> Task :feature-sync:compileReleaseJavaWithJavac NO-SOURCE
+> Task :feature-sync:mergeReleaseGeneratedProguardFiles
+> Task :feature-sync:exportReleaseConsumerProguardFiles
+> Task :feature-sync:bundleLibCompileToJarRelease
+> Task :feature-sync:bundleLibRuntimeToJarRelease
+> Task :feature-sync:processReleaseJavaRes
+> Task :feature-sync:createFullJarRelease
+> Task :feature-sync:generateReleaseLintModel
+> Task :feature-sync:mergeReleaseConsumerProguardFiles
+> Task :feature-sync:mergeReleaseJavaResource
+> Task :feature-sync:syncReleaseLibJars
+> Task :feature-sync:bundleReleaseLocalLintAar
+> Task :feature-sync:generateReleaseLintVitalModel
+> Task :feature-focus:compileReleaseKotlin
+> Task :feature-focus:compileReleaseJavaWithJavac NO-SOURCE
+> Task :feature-focus:mergeReleaseGeneratedProguardFiles
+> Task :feature-focus:exportReleaseConsumerProguardFiles
+> Task :feature-focus:bundleLibCompileToJarRelease
+> Task :feature-focus:bundleLibRuntimeToJarRelease
+> Task :feature-focus:processReleaseJavaRes
+> Task :feature-focus:createFullJarRelease
+
+> Task :feature-stats:compileReleaseKotlin
+w: file:///C:/Project/DSHarness-Works/TimeTrace/feature-stats/src/main/kotlin/com/timetrace/feature/stats/StatsViewModel.kt:100:31 Unchecked cast of 'Any' to 'List<DailyFocusRow>'.
+
+> Task :feature-stats:compileReleaseJavaWithJavac NO-SOURCE
+> Task :feature-stats:mergeReleaseGeneratedProguardFiles
+> Task :feature-stats:exportReleaseConsumerProguardFiles
+> Task :feature-focus:generateReleaseLintModel
+> Task :feature-focus:mergeReleaseConsumerProguardFiles
+> Task :feature-stats:bundleLibCompileToJarRelease
+> Task :feature-stats:bundleLibRuntimeToJarRelease
+> Task :feature-focus:mergeReleaseJavaResource
+> Task :feature-stats:processReleaseJavaRes
+> Task :feature-stats:createFullJarRelease
+
+> Task :feature-todo:compileReleaseKotlin
+w: file:///C:/Project/DSHarness-Works/TimeTrace/feature-todo/src/main/kotlin/com/timetrace/feature/todo/TodoDayScreen.kt:284:24 'fun rememberSwipeToDismissBoxState(initialValue: SwipeToDismissBoxValue = ..., confirmValueChange: (SwipeToDismissBoxValue) -> Boolean = ..., positionalThreshold: (@ParameterName(...) Float) -> Float = ...): SwipeToDismissBoxState' is deprecated. confirmValueChange is deprecated without replacement. Rather than relying on a callback to veto state changes, the anchor set should not include disallowed anchors. See androidx.compose.foundation.samples.AnchoredDraggableDynamicAnchorsSample for an example of using dynamic anchors over confirmValueChange.
+w: file:///C:/Project/DSHarness-Works/TimeTrace/feature-todo/src/main/kotlin/com/timetrace/feature/todo/TodoEditorScreen.kt:70:43 'val Icons.Filled.ArrowBack: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.ArrowBack.
+
+> Task :feature-todo:compileReleaseJavaWithJavac NO-SOURCE
+> Task :feature-stats:generateReleaseLintModel
+> Task :feature-todo:mergeReleaseGeneratedProguardFiles
+> Task :feature-stats:mergeReleaseConsumerProguardFiles
+> Task :feature-todo:exportReleaseConsumerProguardFiles
+> Task :feature-focus:syncReleaseLibJars
+> Task :feature-stats:mergeReleaseJavaResource
+> Task :feature-focus:bundleReleaseLocalLintAar
+> Task :feature-todo:bundleLibCompileToJarRelease
+> Task :feature-todo:bundleLibRuntimeToJarRelease
+> Task :feature-todo:processReleaseJavaRes
+> Task :feature-todo:createFullJarRelease
+> Task :feature-focus:generateReleaseLintVitalModel
+
+> Task :feature-note:compileReleaseKotlin
+w: file:///C:/Project/DSHarness-Works/TimeTrace/feature-note/src/main/kotlin/com/timetrace/feature/note/NoteEditorScreen.kt:127:43 'val Icons.Filled.ArrowBack: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.ArrowBack.
+w: file:///C:/Project/DSHarness-Works/TimeTrace/feature-note/src/main/kotlin/com/timetrace/feature/note/NoteTrashScreen.kt:68:43 'val Icons.Filled.ArrowBack: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.ArrowBack.
+w: file:///C:/Project/DSHarness-Works/TimeTrace/feature-note/src/main/kotlin/com/timetrace/feature/note/SearchScreen.kt:112:43 'val Icons.Filled.ArrowBack: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.ArrowBack.
+
+> Task :feature-stats:syncReleaseLibJars
+> Task :feature-stats:bundleReleaseLocalLintAar
+> Task :feature-todo:generateReleaseLintModel
+> Task :feature-todo:mergeReleaseConsumerProguardFiles
+> Task :feature-todo:mergeReleaseJavaResource
+> Task :feature-stats:generateReleaseLintVitalModel
+> Task :feature-todo:generateReleaseLintVitalModel
+> Task :feature-note:compileReleaseJavaWithJavac NO-SOURCE
+> Task :feature-note:mergeReleaseGeneratedProguardFiles
+> Task :feature-note:exportReleaseConsumerProguardFiles
+> Task :feature-todo:syncReleaseLibJars
+> Task :feature-todo:bundleReleaseLocalLintAar
+> Task :feature-note:processReleaseJavaRes
+> Task :feature-note:bundleLibCompileToJarRelease
+> Task :feature-note:bundleLibRuntimeToJarRelease
+> Task :feature-note:generateReleaseLintModel
+> Task :feature-note:createFullJarRelease
+> Task :feature-note:mergeReleaseConsumerProguardFiles
+> Task :feature-note:mergeReleaseJavaResource
+> Task :feature-note:generateReleaseLintVitalModel
+> Task :feature-note:syncReleaseLibJars
+> Task :feature-note:bundleReleaseLocalLintAar
+> Task :feature-sync:lintVitalAnalyzeRelease
+> Task :feature-stats:lintVitalAnalyzeRelease
+> Task :core-data:lintVitalAnalyzeRelease
+> Task :feature-focus:lintVitalAnalyzeRelease
+
+> Task :app:compileReleaseKotlin
+w: file:///C:/Project/DSHarness-Works/TimeTrace/app/src/main/kotlin/com/timetrace/app/SettingsScreen.kt:159:43 'val Icons.Filled.ArrowBack: ImageVector' is deprecated. Use the AutoMirrored version at Icons.AutoMirrored.Filled.ArrowBack.
+
+> Task :app:compileReleaseJavaWithJavac
+> Task :app:mergeReleaseGeneratedProguardFiles
+> Task :app:processReleaseJavaRes
+> Task :app:generateReleaseLintVitalReportModel
+> Task :feature-note:lintVitalAnalyzeRelease
+> Task :app:expandReleaseArtProfileWildcards
+> Task :app:mergeReleaseJavaResource
+> Task :feature-todo:lintVitalAnalyzeRelease
+> Task :app:minifyReleaseWithR8
+> Task :app:lintVitalAnalyzeRelease
+> Task :app:convertShrunkResourcesToBinaryRelease
+> Task :app:optimizeReleaseResources
+> Task :app:compileReleaseArtProfile
+> Task :app:lintVitalReportRelease
+> Task :app:lintVitalRelease
+> Task :app:packageRelease
+> Task :app:createReleaseApkListingFileRedirect
+> Task :app:assembleRelease
+
+BUILD SUCCESSFUL in 1m 15s
+498 actionable tasks: 261 executed, 71 from cache, 166 up-to-date
+Consider enabling configuration cache to speed up this build: https://docs.gradle.org/9.4.1/userguide/configuration_cache_enabling.html
