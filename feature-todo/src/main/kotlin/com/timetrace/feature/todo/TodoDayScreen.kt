@@ -138,7 +138,9 @@ fun TodoDayScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .then(if (fabBlur != null) Modifier.tierPaper().backdropSource(fabBackdrop) else Modifier)
+                .then(if (fabBlur != null) Modifier.backdropSource(fabBackdrop) else Modifier)
+                // Inside the recording, so the sample comes out opaque (see MainActivity).
+                .then(Modifier.tierPaper())
                 .padding(padding)
         ) {
             DaySelector(
