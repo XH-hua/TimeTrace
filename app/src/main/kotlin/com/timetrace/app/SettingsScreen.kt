@@ -1,0 +1,745 @@
+package com.timetrace.app
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.timetrace.core.data.backup.BackupExporter
+import com.timetrace.core.data.backup.BackupImporter
+import com.timetrace.core.data.settings.AppSettings
+import com.timetrace.core.data.settings.FocusFlow
+import com.timetrace.core.data.settings.NoteDateDisplay
+import com.timetrace.core.data.settings.SettingsRepository
+import com.timetrace.core.data.settings.ThemeMode
+import com.timetrace.core.data.settings.VisualStyle
+import com.timetrace.core.data.util.TimeUtils
+import com.timetrace.core.ui.components.SectionHeader
+import com.timetrace.core.ui.components.SettingsRow
+import com.timetrace.feature.sync.SyncRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+
+/**
+ * The settings screens.
+ *
+ * One route each rather than one long scroll: the single screen had grown to five sections
+ * and needed two or three swipes to reach 坚果云同步. ROOT is the index; everything else is
+ * a leaf that returns to it.
+ */
+enum class SettingsSection(val route: String, val title: String) {
+    ROOT("settings", "设置"),
+    APPEARANCE("settings_appearance", "外观"),
+    FOCUS("settings_focus", "专注"),
+    DATA("settings_data", "数据与备份"),
+    SYNC("settings_sync", "坚果云同步")
+}
+
+private val focusPresets = listOf(15, 25, 30, 45, 60, 90)
+private val breakPresets = listOf(3, 5, 10, 15, 20, 30)
+private val goalPresets = listOf(30, 60, 90, 120, 180, 240, 300)
+
+/** A one-line text prompt, styled like the preset pickers. */
+private data class TextPrompt(
+    val title: String,
+    val hint: String,
+    val initial: String,
+    val secret: Boolean = false,
+    val onConfirm: (String) -> Unit
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsScreen(
+    section: SettingsSection,
+    settingsRepository: SettingsRepository,
+    backupExporter: BackupExporter,
+    backupImporter: BackupImporter,
+    syncRepository: SyncRepository,
+    appVersion: String,
+    onBack: () -> Unit,
+    onOpenSection: (SettingsSection) -> Unit,
+    onOpenTrash: () -> Unit
+) {
+    val settings by settingsRepository.settings
+        .collectAsStateWithLifecycle(initialValue = AppSettings())
+
+    // Setters are suspending because they write to DataStore, so every control hops
+    // onto a coroutine instead of blocking the frame.
+    val scope = rememberCoroutineScope()
+    var presetDialog by remember { mutableStateOf<PresetDialog?>(null) }
+    var confirmImport by remember { mutableStateOf(false) }
+    var textPrompt by remember { mutableStateOf<TextPrompt?>(null) }
+    val context = LocalContext.current
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    // SAF picker: no storage permission needed and the user decides where the file goes.
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val message = runCatching {
+                val json = backupExporter.exportJson(appVersion)
+                context.contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(json.toByteArray(Charsets.UTF_8))
+                } ?: error("无法写入所选位置")
+                "备份已导出"
+            }.getOrElse { "导出失败：" + (it.message ?: "未知错误") }
+            snackbarHostState.showSnackbar(message)
+        }
+    }
+
+    // "*/*" on purpose: a backup the user moved or downloaded may be reported as
+    // application/octet-stream, and greying it out would be worse than validating it.
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val message = runCatching {
+                val text = context.contentResolver.openInputStream(uri)?.use { input ->
+                    input.readBytes().toString(Charsets.UTF_8)
+                } ?: error("无法读取所选文件")
+                val summary = backupImporter.import(text)
+                "已恢复 " + summary.notes + " 条备忘、" + summary.todos + " 条待办、" +
+                    summary.focusSessions + " 条专注记录、" + summary.tags + " 个标签"
+            }.getOrElse { "导入失败：" + (it.message ?: "未知错误") }
+            snackbarHostState.showSnackbar(message)
+        }
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(section.title) },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.Filled.ArrowBack, contentDescription = "返回")
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background
+                )
+            )
+        },
+        snackbarHost = { SnackbarHost(snackbarHostState) }
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .verticalScroll(rememberScrollState())
+        ) {
+            when (section) {
+                SettingsSection.ROOT -> RootSection(appVersion, onOpenSection)
+
+                SettingsSection.APPEARANCE ->
+                    AppearanceSection(settings, settingsRepository, scope)
+
+                SettingsSection.FOCUS ->
+                    FocusSection(settings, settingsRepository, scope) { presetDialog = it }
+
+                SettingsSection.DATA -> DataSection(
+                    settings = settings,
+                    settingsRepository = settingsRepository,
+                    scope = scope,
+                    onPreset = { presetDialog = it },
+                    onOpenTrash = onOpenTrash,
+                    onExport = {
+                        exportLauncher.launch(
+                            "timetrace-backup-" + java.time.LocalDate.now() + ".json"
+                        )
+                    },
+                    onImport = { confirmImport = true }
+                )
+
+                SettingsSection.SYNC -> SyncSection(
+                    settings = settings,
+                    settingsRepository = settingsRepository,
+                    syncRepository = syncRepository,
+                    scope = scope,
+                    snackbarHostState = snackbarHostState,
+                    onPrompt = { textPrompt = it }
+                )
+            }
+            Spacer(Modifier.height(48.dp))
+        }
+    }
+
+    if (confirmImport) {
+        AlertDialog(
+            onDismissRequest = { confirmImport = false },
+            title = { Text("导入备份") },
+            text = {
+                Text(
+                    "导入会用文件内容替换当前的全部数据：备忘录、待办、标签和专注记录\n" +
+                        "都会被覆盖，回收站里的内容也一起替换。\n\n" +
+                        "这个操作无法撤销，建议先导出一份当前数据。"
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmImport = false
+                    importLauncher.launch(arrayOf("*/*"))
+                }) { Text("选择文件") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmImport = false }) { Text("取消") }
+            }
+        )
+    }
+
+    textPrompt?.let { prompt ->
+        var value by remember(prompt) { mutableStateOf(prompt.initial) }
+        AlertDialog(
+            onDismissRequest = { textPrompt = null },
+            title = { Text(prompt.title) },
+            text = {
+                OutlinedTextField(
+                    value = value,
+                    onValueChange = { value = it },
+                    label = { Text(prompt.hint) },
+                    singleLine = true,
+                    visualTransformation = if (prompt.secret) {
+                        PasswordVisualTransformation()
+                    } else {
+                        VisualTransformation.None
+                    },
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = if (prompt.secret) KeyboardType.Password else KeyboardType.Uri
+                    )
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    prompt.onConfirm(value)
+                    textPrompt = null
+                }) { Text("保存") }
+            },
+            dismissButton = {
+                TextButton(onClick = { textPrompt = null }) { Text("取消") }
+            }
+        )
+    }
+
+    presetDialog?.let { dialog ->
+        AlertDialog(
+            onDismissRequest = { presetDialog = null },
+            title = { Text(dialog.title) },
+            text = {
+                Column {
+                    dialog.presets.chunked(4).forEach { row ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            row.forEach { value ->
+                                FilterChip(
+                                    selected = value == dialog.current,
+                                    onClick = { dialog.onPick(value); presetDialog = null },
+                                    label = { Text(value.toString()) }
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { presetDialog = null }) { Text("关闭") }
+            }
+        )
+    }
+}
+
+// ---- sections ---------------------------------------------------------------------
+
+@Composable
+private fun ColumnScope.RootSection(
+    appVersion: String,
+    onOpenSection: (SettingsSection) -> Unit
+) {
+    SettingsRow(
+        title = "外观",
+        subtitle = "主题、动态取色、视觉风格、便签颜色与日期",
+        onClick = { onOpenSection(SettingsSection.APPEARANCE) },
+        trailing = { Icon(Icons.Filled.ChevronRight, contentDescription = null) }
+    )
+    SettingsRow(
+        title = "专注",
+        subtitle = "时长、休息、每日目标、阶段流转",
+        onClick = { onOpenSection(SettingsSection.FOCUS) },
+        trailing = { Icon(Icons.Filled.ChevronRight, contentDescription = null) }
+    )
+    SettingsRow(
+        title = "数据与备份",
+        subtitle = "回收站、导出与导入备份",
+        onClick = { onOpenSection(SettingsSection.DATA) },
+        trailing = { Icon(Icons.Filled.ChevronRight, contentDescription = null) }
+    )
+    SettingsRow(
+        title = "坚果云同步",
+        subtitle = "账号、应用密码、手动同步",
+        onClick = { onOpenSection(SettingsSection.SYNC) },
+        trailing = { Icon(Icons.Filled.ChevronRight, contentDescription = null) }
+    )
+
+    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
+    SectionHeader(title = "关于")
+    SettingsRow(
+        title = "时迹 TimeTrace",
+        subtitle = "版本 " + appVersion + " · 记录每一刻，看见每一天"
+    )
+    Text(
+        text = "已实现：备忘录与文件夹、待办、提醒、专注番茄钟与联动、统计热力图、JSON 备份导入导出、坚果云手动同步。\n" +
+            "后续版本：桌面小组件、贴纸、更多视觉风格。",
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+    )
+}
+
+@Composable
+private fun ColumnScope.AppearanceSection(
+    settings: AppSettings,
+    settingsRepository: SettingsRepository,
+    scope: CoroutineScope
+) {
+    SectionHeader(title = "主题")
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        ThemeMode.entries.forEach { mode ->
+            FilterChip(
+                selected = settings.themeMode == mode,
+                onClick = { scope.launch { settingsRepository.setThemeMode(mode) } },
+                label = { Text(themeLabel(mode)) }
+            )
+        }
+    }
+    SettingsRow(
+        title = "动态取色",
+        subtitle = "Android 12 及以上跟随壁纸取色（Material You）",
+        trailing = {
+            Switch(
+                checked = settings.dynamicColor,
+                onCheckedChange = { enabled ->
+                    scope.launch { settingsRepository.setDynamicColor(enabled) }
+                }
+            )
+        }
+    )
+
+    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
+    SectionHeader(title = "视觉风格")
+    SettingsRow(
+        title = "风格",
+        subtitle = if (settings.visualStyle == VisualStyle.GLASS) {
+            "毛玻璃面板（低配设备会自动简化）"
+        } else {
+            "Material 3 标准面板"
+        }
+    )
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        FilterChip(
+            selected = settings.visualStyle == VisualStyle.MATERIAL3,
+            onClick = { scope.launch { settingsRepository.setVisualStyle(VisualStyle.MATERIAL3) } },
+            label = { Text("Material 3") }
+        )
+        FilterChip(
+            selected = settings.visualStyle == VisualStyle.GLASS,
+            onClick = { scope.launch { settingsRepository.setVisualStyle(VisualStyle.GLASS) } },
+            label = { Text("毛玻璃") }
+        )
+    }
+
+    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
+    SectionHeader(title = "便签")
+    SettingsRow(
+        title = "编辑页显示颜色标记",
+        subtitle = if (settings.showNoteColorInEditor) {
+            "在便签正文顶部显示一条当前颜色"
+        } else {
+            "编辑页不显示颜色，只在列表卡片上标记"
+        },
+        trailing = {
+            Switch(
+                checked = settings.showNoteColorInEditor,
+                onCheckedChange = { enabled ->
+                    scope.launch { settingsRepository.setShowNoteColorInEditor(enabled) }
+                }
+            )
+        }
+    )
+    SettingsRow(
+        title = "编辑页显示日期",
+        subtitle = when (settings.noteDateDisplay) {
+            NoteDateDisplay.BOTH -> "同时显示创建时间与修改时间"
+            NoteDateDisplay.CREATED -> "只显示创建时间"
+            NoteDateDisplay.MODIFIED -> "只显示修改时间"
+        }
+    )
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        NoteDateDisplay.entries.forEach { option ->
+            FilterChip(
+                selected = settings.noteDateDisplay == option,
+                onClick = { scope.launch { settingsRepository.setNoteDateDisplay(option) } },
+                label = { Text(dateDisplayLabel(option)) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun ColumnScope.FocusSection(
+    settings: AppSettings,
+    settingsRepository: SettingsRepository,
+    scope: CoroutineScope,
+    onPreset: (PresetDialog) -> Unit
+) {
+    SectionHeader(title = "时长")
+    SettingsRow(
+        title = "专注时长",
+        subtitle = settings.focusMinutes.toString() + " 分钟",
+        onClick = {
+            onPreset(
+                PresetDialog("专注时长", focusPresets, settings.focusMinutes) { value ->
+                    scope.launch { settingsRepository.setFocusMinutes(value) }
+                }
+            )
+        }
+    )
+    SettingsRow(
+        title = "短休息",
+        subtitle = settings.shortBreakMinutes.toString() + " 分钟",
+        onClick = {
+            onPreset(
+                PresetDialog("短休息", breakPresets, settings.shortBreakMinutes) { value ->
+                    scope.launch { settingsRepository.setShortBreakMinutes(value) }
+                }
+            )
+        }
+    )
+    SettingsRow(
+        title = "长休息",
+        subtitle = settings.longBreakMinutes.toString() + " 分钟",
+        onClick = {
+            onPreset(
+                PresetDialog("长休息", breakPresets, settings.longBreakMinutes) { value ->
+                    scope.launch { settingsRepository.setLongBreakMinutes(value) }
+                }
+            )
+        }
+    )
+    SettingsRow(
+        title = "长休息间隔",
+        subtitle = "每完成 " + settings.longBreakInterval + " 轮进入长休息",
+        onClick = {
+            onPreset(
+                PresetDialog(
+                    "长休息间隔",
+                    listOf(2, 3, 4, 5, 6, 8),
+                    settings.longBreakInterval
+                ) { value ->
+                    scope.launch { settingsRepository.setLongBreakInterval(value) }
+                }
+            )
+        }
+    )
+
+    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
+    SectionHeader(title = "目标")
+    SettingsRow(
+        title = "每日专注目标",
+        subtitle = settings.dailyFocusGoalMinutes.toString() + " 分钟",
+        onClick = {
+            onPreset(
+                PresetDialog(
+                    "每日专注目标",
+                    goalPresets,
+                    settings.dailyFocusGoalMinutes
+                ) { value ->
+                    scope.launch { settingsRepository.setDailyFocusGoalMinutes(value) }
+                }
+            )
+        }
+    )
+
+    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
+    SectionHeader(title = "阶段流转")
+    SettingsRow(
+        title = "休息怎么进入",
+        subtitle = when (settings.focusFlow) {
+            FocusFlow.AUTO_BREAK -> "专注结束自动开始休息；下一轮专注需要你手动开始"
+            FocusFlow.MANUAL -> "每个阶段都要手动开始"
+            FocusFlow.AUTO_ALL -> "全程自动循环，直到手动停止"
+        }
+    )
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        FilterChip(
+            selected = settings.focusFlow == FocusFlow.AUTO_BREAK,
+            onClick = { scope.launch { settingsRepository.setFocusFlow(FocusFlow.AUTO_BREAK) } },
+            label = { Text("自动休息") }
+        )
+        FilterChip(
+            selected = settings.focusFlow == FocusFlow.MANUAL,
+            onClick = { scope.launch { settingsRepository.setFocusFlow(FocusFlow.MANUAL) } },
+            label = { Text("全部手动") }
+        )
+        FilterChip(
+            selected = settings.focusFlow == FocusFlow.AUTO_ALL,
+            onClick = { scope.launch { settingsRepository.setFocusFlow(FocusFlow.AUTO_ALL) } },
+            label = { Text("全程自动") }
+        )
+    }
+}
+
+@Composable
+private fun ColumnScope.DataSection(
+    settings: AppSettings,
+    settingsRepository: SettingsRepository,
+    scope: CoroutineScope,
+    onPreset: (PresetDialog) -> Unit,
+    onOpenTrash: () -> Unit,
+    onExport: () -> Unit,
+    onImport: () -> Unit
+) {
+    SectionHeader(title = "回收站")
+    SettingsRow(
+        title = "打开回收站",
+        subtitle = "查看和恢复已删除的备忘",
+        onClick = onOpenTrash,
+        trailing = { Icon(Icons.Filled.ChevronRight, contentDescription = null) }
+    )
+    SettingsRow(
+        title = "自动清理",
+        subtitle = if (settings.trashRetentionDays == 0) {
+            "不自动清理"
+        } else {
+            settings.trashRetentionDays.toString() + " 天后自动清理"
+        },
+        onClick = {
+            onPreset(
+                PresetDialog(
+                    "回收站保留",
+                    listOf(0, 7, 14, 30, 90),
+                    settings.trashRetentionDays
+                ) { value ->
+                    scope.launch { settingsRepository.setTrashRetentionDays(value) }
+                }
+            )
+        }
+    )
+
+    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
+    SectionHeader(title = "备份")
+    SettingsRow(
+        title = "导出备份",
+        subtitle = "把备忘录、待办、标签和专注记录写成一个 JSON 文件",
+        onClick = onExport
+    )
+    SettingsRow(
+        title = "导入备份",
+        subtitle = "从 JSON 备份恢复。会替换当前全部数据",
+        onClick = onImport
+    )
+}
+
+@Composable
+private fun ColumnScope.SyncSection(
+    settings: AppSettings,
+    settingsRepository: SettingsRepository,
+    syncRepository: SyncRepository,
+    scope: CoroutineScope,
+    snackbarHostState: SnackbarHostState,
+    onPrompt: (TextPrompt) -> Unit
+) {
+    var testingConnection by remember { mutableStateOf(false) }
+    var syncing by remember { mutableStateOf(false) }
+
+    SectionHeader(title = "账号")
+    SettingsRow(
+        title = "服务器地址",
+        subtitle = settings.syncUrl,
+        onClick = {
+            onPrompt(
+                TextPrompt(
+                    title = "服务器地址",
+                    hint = "https://dav.jianguoyun.com/dav/",
+                    initial = settings.syncUrl
+                ) { scope.launch { settingsRepository.setSyncUrl(it) } }
+            )
+        }
+    )
+    SettingsRow(
+        title = "账号",
+        subtitle = settings.syncAccount.ifBlank { "未设置" },
+        onClick = {
+            onPrompt(
+                TextPrompt(
+                    title = "坚果云账号",
+                    hint = "登录邮箱",
+                    initial = settings.syncAccount
+                ) { scope.launch { settingsRepository.setSyncAccount(it) } }
+            )
+        }
+    )
+    SettingsRow(
+        title = "应用密码",
+        subtitle = if (settings.syncPasswordSet) {
+            "已设置，点按可修改"
+        } else {
+            "未设置 · 坚果云 → 账户信息 → 安全选项 → 添加应用密码"
+        },
+        onClick = {
+            onPrompt(
+                TextPrompt(
+                    title = "应用密码",
+                    hint = "不要填登录密码",
+                    initial = "",
+                    secret = true
+                ) { scope.launch { settingsRepository.setSyncPassword(it) } }
+            )
+        }
+    )
+    SettingsRow(
+        title = "同步目录",
+        subtitle = "/" + settings.syncFolder + "/",
+        onClick = {
+            onPrompt(
+                TextPrompt(
+                    title = "同步目录",
+                    hint = "时迹",
+                    initial = settings.syncFolder
+                ) { scope.launch { settingsRepository.setSyncFolder(it) } }
+            )
+        }
+    )
+
+    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
+    SectionHeader(title = "同步")
+    SettingsRow(
+        title = "测试连接",
+        subtitle = if (testingConnection) "正在连接…" else "验证地址、账号与应用密码",
+        onClick = {
+            if (!testingConnection) {
+                testingConnection = true
+                scope.launch {
+                    val message = runCatching { syncRepository.testConnection() }
+                        .getOrElse { it.message ?: "连接失败" }
+                    testingConnection = false
+                    snackbarHostState.showSnackbar(message)
+                }
+            }
+        }
+    )
+    SettingsRow(
+        title = "立即同步",
+        subtitle = when {
+            syncing -> "正在同步…"
+            settings.syncAccount.isBlank() || !settings.syncPasswordSet ->
+                "请先填写账号与应用密码"
+            else -> "上传本地改动并合并云端改动（手动，不会后台自动跑）"
+        },
+        onClick = {
+            if (!syncing && settings.syncAccount.isNotBlank() && settings.syncPasswordSet) {
+                syncing = true
+                scope.launch {
+                    val message = runCatching { syncRepository.syncNow().describe() }
+                        .getOrElse { it.message ?: "同步失败" }
+                    syncing = false
+                    snackbarHostState.showSnackbar(message)
+                }
+            }
+        }
+    )
+    SettingsRow(
+        title = "上次同步",
+        subtitle = settings.lastSyncAt?.let { TimeUtils.formatDateTime(it) } ?: "尚未同步"
+    )
+    Text(
+        text = "同步是手动的，不会在后台自动运行；云端每个数据类型一个文件，一次同步通常不到 10 次请求。",
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+    )
+}
+
+// ---- helpers ----------------------------------------------------------------------
+
+private data class PresetDialog(
+    val title: String,
+    val presets: List<Int>,
+    val current: Int,
+    val onPick: (Int) -> Unit
+)
+
+private fun themeLabel(mode: ThemeMode): String = when (mode) {
+    ThemeMode.SYSTEM -> "跟随系统"
+    ThemeMode.LIGHT -> "浅色"
+    ThemeMode.DARK -> "深色"
+}
+
+private fun dateDisplayLabel(display: NoteDateDisplay): String = when (display) {
+    NoteDateDisplay.BOTH -> "创建 + 修改"
+    NoteDateDisplay.CREATED -> "仅创建"
+    NoteDateDisplay.MODIFIED -> "仅修改"
+}

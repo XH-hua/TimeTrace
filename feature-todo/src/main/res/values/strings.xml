@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="channel_todo_reminders">待办提醒</string>
+    <string name="channel_todo_reminders_desc">待办到点提醒，可直接完成或稍后提醒</string>
+    <string name="action_complete">完成</string>
+    <string name="action_snooze">稍后提醒</string>
+</resources>

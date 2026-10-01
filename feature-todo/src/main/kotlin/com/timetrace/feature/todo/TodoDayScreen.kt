@@ -1,0 +1,431 @@
+package com.timetrace.feature.todo
+
+import android.app.DatePickerDialog
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Update
+import androidx.compose.material.icons.outlined.RadioButtonUnchecked
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.CheckCircle as CheckCircleOutline
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberSwipeToDismissBoxState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.timetrace.core.data.model.Priority
+import com.timetrace.core.data.model.Todo
+import com.timetrace.core.data.repository.TodoRepository
+import com.timetrace.core.data.util.TimeUtils
+import com.timetrace.core.ui.components.EmptyState
+import com.timetrace.core.ui.components.TagChip
+import com.timetrace.core.ui.theme.LocalBottomBarInset
+import com.timetrace.core.ui.theme.PriorityImportant
+import com.timetrace.core.ui.theme.PriorityNormal
+import com.timetrace.core.ui.theme.PriorityUrgent
+import com.timetrace.core.ui.util.rememberViewModel
+
+private fun priorityColor(priority: Priority) = when (priority) {
+    Priority.NORMAL -> PriorityNormal
+    Priority.IMPORTANT -> PriorityImportant
+    Priority.URGENT -> PriorityUrgent
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TodoDayScreen(
+    todoRepository: TodoRepository,
+    onAddTodo: (Long) -> Unit,
+    onEditTodo: (String) -> Unit,
+    onStartFocus: (String) -> Unit
+) {
+    val viewModel = rememberViewModel { TodoDayViewModel(todoRepository) }
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val message by viewModel.messages.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val snackbarHostState = remember { SnackbarHostState() }
+    // The navigation bar floats over this list; reserve room so nothing hides behind it.
+    val bottomInset = LocalBottomBarInset.current
+
+    LaunchedEffect(message) {
+        message?.let {
+            snackbarHostState.showSnackbar(it)
+            viewModel.consumeMessage()
+        }
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("待办") },
+                actions = {
+                    IconButton(onClick = { viewModel.rollOverOverdue() }) {
+                        Icon(Icons.Filled.Update, contentDescription = "顺延过期待办")
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background
+                )
+            )
+        },
+        floatingActionButton = {
+            FloatingActionButton(
+                onClick = { onAddTodo(state.date) },
+                modifier = Modifier.padding(bottom = bottomInset)
+            ) {
+                Icon(Icons.Filled.Add, contentDescription = "新建待办")
+            }
+        },
+        snackbarHost = { SnackbarHost(snackbarHostState) }
+    ) { padding ->
+        Column(modifier = Modifier.fillMaxSize().padding(padding)) {
+            DaySelector(
+                date = state.date,
+                onShift = viewModel::shiftDay,
+                onPick = viewModel::selectDate,
+                onOpenCalendar = {
+                    val local = TimeUtils.toLocalDate(state.date)
+                    DatePickerDialog(
+                        context,
+                        { _, year, month, day ->
+                            viewModel.selectDate(TimeUtils.startOfDay(java.time.LocalDate.of(year, month + 1, day)))
+                        },
+                        local.year,
+                        local.monthValue - 1,
+                        local.dayOfMonth
+                    ).show()
+                }
+            )
+
+            ProgressSummary(done = state.doneCount, total = state.total)
+
+            if (state.total == 0) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    EmptyState(
+                        icon = Icons.Outlined.CheckCircle,
+                        title = "今天有什么计划呢？",
+                        subtitle = "点右下角「+」添加一条待办"
+                    )
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(bottom = 96.dp + bottomInset)
+                ) {
+                    items(state.active, key = { it.id }) { todo ->
+                        SwipeableTodoRow(
+                            todo = todo,
+                            onClick = { onEditTodo(todo.id) },
+                            onToggle = { viewModel.toggleDone(todo.id) },
+                            onDelete = { viewModel.delete(todo.id) },
+                            onStartFocus = { onStartFocus(todo.id) }
+                        )
+                    }
+
+                    if (state.completed.isNotEmpty()) {
+                        item {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { viewModel.toggleCompletedSection() }
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "已完成 ${state.completed.size}",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Icon(
+                                    imageVector = if (state.completedCollapsed) Icons.Filled.ExpandMore
+                                    else Icons.Filled.ExpandLess,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        if (!state.completedCollapsed) {
+                            items(state.completed, key = { it.id }) { todo ->
+                                SwipeableTodoRow(
+                                    todo = todo,
+                                    onClick = { onEditTodo(todo.id) },
+                                    onToggle = { viewModel.toggleDone(todo.id) },
+                                    onDelete = { viewModel.delete(todo.id) },
+                                    onStartFocus = { onStartFocus(todo.id) }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DaySelector(
+    date: Long,
+    onShift: (Long) -> Unit,
+    onPick: (Long) -> Unit,
+    onOpenCalendar: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        IconButton(onClick = { onShift(-1) }) {
+            Icon(Icons.Filled.ChevronLeft, contentDescription = "前一天")
+        }
+        Text(
+            text = TimeUtils.describeDay(date),
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.weight(1f),
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+        )
+        IconButton(onClick = onOpenCalendar) {
+            Icon(Icons.Filled.CalendarMonth, contentDescription = "选择日期")
+        }
+        IconButton(onClick = { onShift(1) }) {
+            Icon(Icons.Filled.ChevronRight, contentDescription = "后一天")
+        }
+        if (date != TimeUtils.today()) {
+            TextButton(onClick = { onPick(TimeUtils.today()) }) { Text("今天") }
+        }
+    }
+}
+
+@Composable
+private fun ProgressSummary(done: Int, total: Int) {
+    if (total == 0) return
+    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+        Text(
+            text = "已完成 $done / $total",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.height(6.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(6.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(if (total == 0) 0f else done.toFloat() / total)
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(MaterialTheme.colorScheme.primary)
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SwipeableTodoRow(
+    todo: Todo,
+    onClick: () -> Unit,
+    onToggle: () -> Unit,
+    onDelete: () -> Unit,
+    onStartFocus: () -> Unit
+) {
+    val dismissState = rememberSwipeToDismissBoxState(
+        confirmValueChange = { value ->
+            when (value) {
+                SwipeToDismissBoxValue.StartToEnd -> onToggle()
+                SwipeToDismissBoxValue.EndToStart -> onDelete()
+                else -> Unit
+            }
+            false // keep the row in place; the action itself is the feedback
+        }
+    )
+
+    SwipeToDismissBox(
+        state = dismissState,
+        backgroundContent = {
+            // Reveal the action with the drag instead of parking it behind the row.
+            //
+            // It used to be painted at full strength all the time, which is fine while the
+            // row above it is opaque. Under 毛玻璃 the row is translucent, so the
+            // errorContainer and its clock icon bled straight through every todo — the
+            // "play icon overlapping a clock icon" that showed up only in that tier.
+            //
+            // Keyed on dismissDirection rather than on progress: progress reports the
+            // fraction towards the settled anchor, so it reads 1f when the row is at rest.
+            val toggling = dismissState.dismissDirection == SwipeToDismissBoxValue.StartToEnd
+            val swiping = dismissState.dismissDirection != SwipeToDismissBoxValue.Settled
+            val revealed by animateFloatAsState(
+                targetValue = if (swiping) 1f else 0f,
+                label = "swipeReveal"
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        (if (toggling) MaterialTheme.colorScheme.primaryContainer
+                        else MaterialTheme.colorScheme.errorContainer).copy(alpha = revealed)
+                    )
+                    .padding(horizontal = 20.dp),
+                contentAlignment = if (toggling) Alignment.CenterStart else Alignment.CenterEnd
+            ) {
+                if (revealed <= 0.01f) return@Box
+                Icon(
+                    imageVector = if (toggling) Icons.Filled.CheckCircle else Icons.Filled.Update,
+                    contentDescription = null,
+                    tint = if (toggling) MaterialTheme.colorScheme.onPrimaryContainer
+                    else MaterialTheme.colorScheme.onErrorContainer
+                )
+            }
+        }
+    ) {
+        TodoRow(
+            todo = todo,
+            onClick = onClick,
+            onToggle = onToggle,
+            onStartFocus = onStartFocus
+        )
+    }
+}
+
+@Composable
+private fun TodoRow(
+    todo: Todo,
+    onClick: () -> Unit,
+    onToggle: () -> Unit,
+    onStartFocus: () -> Unit
+) {
+    Column(modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onClick)
+                .padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(3.dp)
+                    .height(28.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(
+                        if (todo.priority == Priority.NORMAL) MaterialTheme.colorScheme.surfaceVariant
+                        else priorityColor(todo.priority)
+                    )
+            )
+            IconButton(onClick = onToggle) {
+                Icon(
+                    imageVector = if (todo.isDone) Icons.Outlined.CheckCircle
+                    else Icons.Outlined.RadioButtonUnchecked,
+                    contentDescription = if (todo.isDone) "标记未完成" else "标记完成",
+                    tint = if (todo.isDone) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = todo.title,
+                    style = MaterialTheme.typography.bodyLarge,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    textDecoration = if (todo.isDone) TextDecoration.LineThrough else null,
+                    color = if (todo.isDone) MaterialTheme.colorScheme.onSurfaceVariant
+                    else MaterialTheme.colorScheme.onSurface
+                )
+                if (todo.note.isNotBlank()) {
+                    Text(
+                        text = todo.note,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (todo.tags.isNotEmpty()) {
+                    Spacer(Modifier.height(4.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        todo.tags.take(3).forEach { tag -> TagChip(text = tag.name) }
+                    }
+                }
+                val reminderAt = todo.reminderAt
+                if (todo.reminderEnabled && reminderAt != null && !todo.isDone) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            Icons.Filled.NotificationsActive,
+                            contentDescription = null,
+                            modifier = Modifier.size(12.dp),
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = TimeUtils.formatDateTime(reminderAt),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+            }
+            if (!todo.isDone) {
+                IconButton(onClick = onStartFocus) {
+                    Icon(
+                        Icons.Filled.PlayArrow,
+                        contentDescription = "开始专注",
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
+    }
+}

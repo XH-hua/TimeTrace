@@ -1,0 +1,320 @@
+package com.timetrace.feature.note
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.timetrace.core.data.repository.NoteRepository
+import com.timetrace.core.data.repository.TagRepository
+import com.timetrace.core.data.repository.TodoRepository
+import com.timetrace.core.data.util.TimeUtils
+import com.timetrace.core.ui.components.EmptyState
+import com.timetrace.core.ui.components.HighlightedText
+import com.timetrace.core.ui.components.SectionHeader
+import com.timetrace.core.ui.components.TagChip
+import com.timetrace.core.ui.util.rememberViewModel
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SearchScreen(
+    noteRepository: NoteRepository,
+    todoRepository: TodoRepository,
+    tagRepository: TagRepository,
+    onOpenNote: (String) -> Unit,
+    onOpenTodo: (String) -> Unit,
+    onBack: () -> Unit
+) {
+    val viewModel = rememberViewModel {
+        SearchViewModel(noteRepository, todoRepository, tagRepository)
+    }
+    val query by viewModel.query.collectAsStateWithLifecycle()
+    val filter by viewModel.filter.collectAsStateWithLifecycle()
+    val results by viewModel.results.collectAsStateWithLifecycle()
+    val history by viewModel.history.collectAsStateWithLifecycle()
+    val tagFilter by viewModel.tag.collectAsStateWithLifecycle()
+    val tags by viewModel.tags.collectAsStateWithLifecycle()
+    val focusRequester = remember { FocusRequester() }
+    // Only trust hits that belong to the text currently in the field; see SearchResults.
+    val trimmedQuery = query.trim()
+    val hitsAreCurrent = results.query == trimmedQuery && results.tag == tagFilter
+
+    LaunchedEffect(Unit) { focusRequester.requestFocus() }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {
+                    TextField(
+                        value = query,
+                        onValueChange = viewModel::onQueryChange,
+                        placeholder = { Text("搜索备忘和待办") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = { viewModel.commitQuery() }),
+                        colors = TextFieldDefaults.colors(
+                            focusedContainerColor = Color.Transparent,
+                            unfocusedContainerColor = Color.Transparent,
+                            focusedIndicatorColor = Color.Transparent,
+                            unfocusedIndicatorColor = Color.Transparent
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(focusRequester)
+                    )
+                },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.Filled.ArrowBack, contentDescription = "返回")
+                    }
+                },
+                actions = {
+                    if (query.isNotEmpty()) {
+                        IconButton(onClick = { viewModel.onQueryChange("") }) {
+                            Icon(Icons.Filled.Close, contentDescription = "清除")
+                        }
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background
+                )
+            )
+        }
+    ) { padding ->
+        Column(modifier = Modifier.fillMaxSize().padding(padding)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilterChip(
+                    selected = filter == SearchFilter.ALL,
+                    onClick = { viewModel.onFilterChange(SearchFilter.ALL) },
+                    label = { Text("全部") }
+                )
+                FilterChip(
+                    selected = filter == SearchFilter.NOTES,
+                    onClick = { viewModel.onFilterChange(SearchFilter.NOTES) },
+                    label = { Text("备忘") }
+                )
+                FilterChip(
+                    selected = filter == SearchFilter.TODOS,
+                    onClick = { viewModel.onFilterChange(SearchFilter.TODOS) },
+                    label = { Text("待办") }
+                )
+            }
+
+            if (tags.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = tagFilter == null,
+                        onClick = { viewModel.onTagChange(null) },
+                        label = { Text("全部标签") }
+                    )
+                    tags.forEach { entry ->
+                        FilterChip(
+                            selected = tagFilter == entry.name,
+                            onClick = {
+                                viewModel.onTagChange(if (tagFilter == entry.name) null else entry.name)
+                            },
+                            label = { Text(entry.name) }
+                        )
+                    }
+                }
+            }
+
+            when {
+                query.isBlank() -> {
+                    if (history.isEmpty()) {
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            EmptyState(
+                                icon = Icons.Filled.Search,
+                                title = "搜索标题和正文",
+                                subtitle = "输入关键词开始查找"
+                            )
+                        }
+                    } else {
+                        SectionHeader(
+                            title = "搜索历史",
+                            action = {
+                                TextButton(onClick = viewModel::clearHistory) { Text("清空") }
+                            }
+                        )
+                        LazyColumn {
+                            items(history) { term ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        Icons.Filled.History,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Spacer(Modifier.width(12.dp))
+                                    TextButton(
+                                        onClick = { viewModel.useHistory(term) },
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text(term, modifier = Modifier.fillMaxWidth())
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // The newest query is still in flight: show nothing rather than the
+                // previous query's hits, which is what made the list flash.
+                !hitsAreCurrent -> Unit
+
+                results.isEmpty -> {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        EmptyState(icon = Icons.Filled.Search, title = "没有找到「$query」")
+                    }
+                }
+
+                else -> {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(bottom = 32.dp)
+                    ) {
+                        if (results.notes.isNotEmpty()) {
+                            item { SectionHeader(title = "备忘 · ${results.notes.size}") }
+                            items(results.notes, key = { it.id }) { note ->
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            viewModel.commitQuery()
+                                            onOpenNote(note.id)
+                                        }
+                                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                                ) {
+                                    HighlightedText(
+                                        text = note.displayTitle,
+                                        query = query,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        maxLines = 1
+                                    )
+                                    if (note.summary.isNotBlank()) {
+                                        HighlightedText(
+                                            text = note.summary,
+                                            query = query,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            maxLines = 2
+                                        )
+                                    }
+                                    Spacer(Modifier.height(4.dp))
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = TimeUtils.formatRelative(note.updatedAt),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        note.tags.forEach { tag -> TagChip(text = tag.name) }
+                                    }
+                                }
+                                HorizontalDivider(
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+                                )
+                            }
+                        }
+                        if (results.todos.isNotEmpty()) {
+                            item { SectionHeader(title = "待办 · ${results.todos.size}") }
+                            items(results.todos, key = { it.id }) { todo ->
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            viewModel.commitQuery()
+                                            onOpenTodo(todo.id)
+                                        }
+                                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                                ) {
+                                    HighlightedText(
+                                        text = todo.title,
+                                        query = query,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        maxLines = 1
+                                    )
+                                    if (todo.note.isNotBlank()) {
+                                        HighlightedText(
+                                            text = todo.note,
+                                            query = query,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            maxLines = 2
+                                        )
+                                    }
+                                    Text(
+                                        text = TimeUtils.describeDay(todo.date) +
+                                            (if (todo.isDone) " · 已完成" else ""),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                HorizontalDivider(
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

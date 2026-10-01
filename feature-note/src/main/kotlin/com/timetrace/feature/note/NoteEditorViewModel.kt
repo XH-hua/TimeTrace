@@ -1,0 +1,194 @@
+package com.timetrace.feature.note
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.timetrace.core.data.model.Folder
+import com.timetrace.core.data.model.Note
+import com.timetrace.core.data.model.NoteColor
+import com.timetrace.core.data.model.Tag
+import com.timetrace.core.data.repository.FolderRepository
+import com.timetrace.core.data.repository.NoteRepository
+import com.timetrace.core.data.repository.TagRepository
+import com.timetrace.core.data.repository.TodoRepository
+import com.timetrace.core.data.util.Ids
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+@OptIn(FlowPreview::class)
+class NoteEditorViewModel(
+    private val noteRepository: NoteRepository,
+    private val todoRepository: TodoRepository,
+    private val tagRepository: TagRepository,
+    folderRepository: FolderRepository,
+    noteId: String?
+) : ViewModel() {
+
+    /**
+     * A brand new memo gets an id straight away but is only written to the database on
+     * the first non-empty autosave, so leaving the editor without typing leaves no junk.
+     */
+    private val id: String = noteId ?: Ids.newId()
+    private val isNew: Boolean = noteId == null
+
+    private val _title = MutableStateFlow("")
+    private val _content = MutableStateFlow("")
+    private val _isPinned = MutableStateFlow(false)
+    private val _isArchived = MutableStateFlow(false)
+    private val _color = MutableStateFlow(NoteColor.NONE)
+    private val _tags = MutableStateFlow<List<Tag>>(emptyList())
+    private val _saveState = MutableStateFlow(SaveState.IDLE)
+
+    // Surfaced in the editor when 设置 · 便签日期 asks for them.
+    private val _createdAt = MutableStateFlow(System.currentTimeMillis())
+    private val _updatedAt = MutableStateFlow(System.currentTimeMillis())
+
+    val title: StateFlow<String> = _title.asStateFlow()
+    val content: StateFlow<String> = _content.asStateFlow()
+    val isPinned: StateFlow<Boolean> = _isPinned.asStateFlow()
+    val isArchived: StateFlow<Boolean> = _isArchived.asStateFlow()
+    val color: StateFlow<NoteColor> = _color.asStateFlow()
+    val tags: StateFlow<List<Tag>> = _tags.asStateFlow()
+    val saveState: StateFlow<SaveState> = _saveState.asStateFlow()
+    val createdAt: StateFlow<Long> = _createdAt.asStateFlow()
+    val updatedAt: StateFlow<Long> = _updatedAt.asStateFlow()
+
+    private val _folders = MutableStateFlow<List<Folder>>(emptyList())
+    val folders: StateFlow<List<Folder>> = _folders.asStateFlow()
+
+    private val _folderId = MutableStateFlow<String?>(null)
+    val folderId: StateFlow<String?> = _folderId.asStateFlow()
+
+    /** Fallback for a brand-new note; the live value is [_createdAt]. */
+    private var initialCreatedAt = System.currentTimeMillis()
+    private var loadedExisting = false
+
+    init {
+        viewModelScope.launch {
+            folderRepository.observeAll().collect { _folders.value = it }
+        }
+
+        if (noteId != null) {
+            viewModelScope.launch {
+                noteRepository.getNote(noteId)?.let { note ->
+                    initialCreatedAt = note.createdAt
+                    _createdAt.value = note.createdAt
+                    _updatedAt.value = note.updatedAt
+                    _title.value = note.title
+                    _content.value = note.content
+                    _isPinned.value = note.isPinned
+                    _isArchived.value = note.isArchived
+                    _color.value = note.color
+                    _folderId.value = note.folderId
+                    _tags.value = note.tags
+                }
+                loadedExisting = true
+            }
+        } else {
+            loadedExisting = true
+        }
+
+        // 自动保存：stop typing for 600 ms and the memo is persisted.
+        viewModelScope.launch {
+            combine(_title, _content, _color, _tags) { t, c, col, tg -> Draft(t, c, col, tg) }
+                .distinctUntilChanged()
+                .debounce(600)
+                .filter { it.title.isNotBlank() || it.content.isNotBlank() }
+                .collect { persist(it) }
+        }
+    }
+
+    fun onTitleChange(value: String) { _title.value = value }
+
+    fun onContentChange(value: String) { _content.value = value }
+
+    fun togglePin() {
+        _isPinned.value = !_isPinned.value
+        viewModelScope.launch { noteRepository.togglePin(id) }
+    }
+
+    /** Moves this memo into a folder, or to 未分类 when [folderId] is null. */
+    fun setFolder(folderId: String?) {
+        _folderId.value = folderId
+        viewModelScope.launch { noteRepository.setFolder(id, folderId) }
+    }
+
+    fun setColor(color: NoteColor) {
+        _color.value = color
+    }
+
+    fun setArchived(archived: Boolean) {
+        _isArchived.value = archived
+        viewModelScope.launch { noteRepository.setArchived(id, archived) }
+    }
+
+    fun addTag(name: String) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty() || _tags.value.any { it.name.equals(trimmed, ignoreCase = true) }) return
+        _tags.value = _tags.value + Tag(id = Ids.newId(), name = trimmed)
+    }
+
+    fun removeTag(name: String) {
+        _tags.value = _tags.value.filterNot { it.name == name }
+    }
+
+    fun delete() = viewModelScope.launch {
+        ensurePersisted()
+        noteRepository.moveToTrash(id)
+    }
+
+    /** 一键转为待办 from the memo screen. */
+    fun convertToTodo(onCreated: (String) -> Unit) = viewModelScope.launch {
+        ensurePersisted()
+        val todoId = todoRepository.create(
+            title = _title.value.ifBlank { "无标题" },
+            date = com.timetrace.core.data.util.TimeUtils.today(),
+            note = _content.value
+        )
+        onCreated(todoId)
+    }
+
+    private suspend fun ensurePersisted() {
+        if (_title.value.isBlank() && _content.value.isBlank()) return
+        persist(Draft(_title.value, _content.value, _color.value, _tags.value))
+    }
+
+    private suspend fun persist(draft: Draft) {
+        _saveState.value = SaveState.SAVING
+        val now = System.currentTimeMillis()
+        val existing = if (isNew) null else noteRepository.getNote(id)
+        noteRepository.save(
+            Note(
+                id = id,
+                title = draft.title,
+                content = draft.content,
+                createdAt = existing?.createdAt ?: initialCreatedAt,
+                updatedAt = now,
+                isPinned = _isPinned.value,
+                isArchived = _isArchived.value,
+                color = draft.color,
+                tags = draft.tags
+            )
+        )
+        _createdAt.value = existing?.createdAt ?: initialCreatedAt
+        _updatedAt.value = now
+        _saveState.value = SaveState.SAVED
+    }
+
+    private data class Draft(
+        val title: String,
+        val content: String,
+        val color: NoteColor,
+        val tags: List<Tag>
+    )
+
+    enum class SaveState { IDLE, SAVING, SAVED }
+}
