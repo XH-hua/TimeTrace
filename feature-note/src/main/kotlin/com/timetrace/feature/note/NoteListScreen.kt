@@ -7,9 +7,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.items
@@ -54,6 +57,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.timetrace.core.data.model.Note
@@ -68,9 +76,12 @@ import com.timetrace.core.data.repository.FolderRepository
 import com.timetrace.core.ui.components.ConfirmDialog
 import com.timetrace.core.ui.components.EmptyState
 import com.timetrace.core.ui.components.FrostedFab
+import com.timetrace.core.ui.theme.FrostedFill
 import com.timetrace.core.ui.theme.LocalBottomBarInset
 import com.timetrace.core.ui.theme.backdropSource
 import com.timetrace.core.ui.theme.chromeBlurRadius
+import com.timetrace.core.ui.theme.chromeHighlight
+import com.timetrace.core.ui.theme.chromeTopScrim
 import com.timetrace.core.ui.theme.rememberBackdropState
 import com.timetrace.core.ui.theme.tierPaper
 import com.timetrace.core.ui.util.rememberViewModel
@@ -115,76 +126,41 @@ fun NoteListScreen(
     // or the last card would sit permanently behind the bar.
     val bottomInset = LocalBottomBarInset.current
 
-    // The FAB frosts the list it floats over. It needs a recording of its own: the shell's
-    // recording contains this button, and a layer cannot be sampled while it is being
-    // recorded.
-    val fabBackdrop = rememberBackdropState()
-    val fabBlur = chromeBlurRadius()
+    // The list, recorded once per frame so everything floating over it can frost it. It
+    // needs a recording of its own rather than the shell's: the shell's contains this
+    // screen's chrome, and a layer cannot be sampled while it is being recorded.
+    val screenBackdrop = rememberBackdropState()
+    val chromeBlur = chromeBlurRadius()
+
+    val density = LocalDensity.current
+    // How much room the list leaves at the top for the chrome. Seeded with the height the
+    // layout is designed around — status bar + 64dp app bar + 48dp chip row — so the very
+    // first frame is already right, then corrected by the measurement: selecting a folder
+    // adds a second line to the chrome and the list follows it instead of hiding under it.
+    val statusBarInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    var chromeHeight by remember { mutableStateOf(statusBarInset + 112.dp) }
+    var chromeOriginInRoot by remember { mutableStateOf(Offset.Zero) }
+
+    // Where the scrolling content starts. Frosted, the list runs the full height and
+    // reserves the chrome as *scroll* padding, so cards slide under the frost — that is
+    // the whole effect. Flat, the chrome is opaque and the chip row has no surface of its
+    // own, so a card sliding under it would ghost straight through the chips: there the
+    // scroll area simply starts below the chrome, exactly as it did before.
+    val scrollModifier = if (chromeBlur != null) Modifier else Modifier.padding(top = chromeHeight)
+    val listTopPadding = if (chromeBlur != null) chromeHeight + 8.dp else 12.dp
 
     LaunchedEffect(Unit) {
         viewModel.messages.collect { snackbarHostState.showSnackbar(it) }
     }
 
     Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("备忘录") },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
-                ),
-                actions = {
-                    IconButton(onClick = onOpenSearch) {
-                        Icon(Icons.Filled.Search, contentDescription = "搜索")
-                    }
-                    // 排序 and 列表样式 are both answers to "how am I looking at this
-                    // list", so they share one small panel. 回收站 and 设置 moved out: the
-                    // first lives in 设置 · 数据与备份, the second is now a gear.
-                    Box {
-                        IconButton(onClick = { optionsOpen = true }) {
-                            Icon(
-                                Icons.AutoMirrored.Filled.Sort,
-                                contentDescription = "排序与列表样式"
-                            )
-                        }
-                        DropdownMenu(
-                            expanded = optionsOpen,
-                            onDismissRequest = { optionsOpen = false }
-                        ) {
-                            MenuLabel("列表样式")
-                            NoteLayout.entries.forEach { option ->
-                                DropdownMenuItem(
-                                    text = { Text(layoutLabel(option)) },
-                                    trailingIcon = checkIf(option == layout),
-                                    onClick = {
-                                        viewModel.setLayout(option)
-                                        optionsOpen = false
-                                    }
-                                )
-                            }
-                            HorizontalDivider()
-                            MenuLabel("排序")
-                            NoteSort.entries.forEach { option ->
-                                DropdownMenuItem(
-                                    text = { Text(sortLabel(option)) },
-                                    trailingIcon = checkIf(option == sort),
-                                    onClick = {
-                                        viewModel.setSort(option)
-                                        optionsOpen = false
-                                    }
-                                )
-                            }
-                        }
-                    }
-                    IconButton(onClick = onOpenSettings) {
-                        Icon(Icons.Filled.Settings, contentDescription = "设置")
-                    }
-                }
-            )
-        },
+        // No topBar slot: the chrome is drawn inside the content lambda instead, and with
+        // no slot there is no inset for the Scaffold to hand down either.
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         floatingActionButton = {
             // Lift the button clear of the floating bar.
             FrostedFab(
-                state = fabBackdrop,
+                state = screenBackdrop,
                 onClick = onCreateNote,
                 modifier = Modifier.padding(bottom = bottomInset)
             ) {
@@ -192,28 +168,20 @@ fun NoteListScreen(
             }
         },
         snackbarHost = { SnackbarHost(snackbarHostState) }
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .then(if (fabBlur != null) Modifier.backdropSource(fabBackdrop) else Modifier)
-                // Inside the recording, so the sample comes out opaque (see MainActivity).
-                .then(Modifier.tierPaper())
-                .padding(top = padding.calculateTopPadding())
-        ) {
-            FolderChipRow(
-                folders = folders,
-                filter = folderFilter,
-                onSelect = viewModel::setFolderFilter,
-                onCreate = { folderPrompt = FolderPrompt.Create },
-                onRename = { folderPrompt = FolderPrompt.Rename(it.id, it.name) },
-                onDelete = { pendingFolderDelete = it }
-            )
-
-            Box(modifier = Modifier.weight(1f)) {
+    ) { _ ->
+        Box(modifier = Modifier.fillMaxSize()) {
+            // Everything that scrolls lives inside this one recorded node, and the chrome
+            // below samples it.
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(if (chromeBlur != null) Modifier.backdropSource(screenBackdrop) else Modifier)
+                    // Inside the recording, so the sample comes out opaque (see MainActivity).
+                    .then(Modifier.tierPaper())
+            ) {
         if (notes.isEmpty()) {
             Box(
-                modifier = Modifier.fillMaxSize().padding(padding),
+                modifier = Modifier.fillMaxSize().padding(top = chromeHeight),
                 contentAlignment = Alignment.Center
             ) {
                 EmptyState(
@@ -226,10 +194,12 @@ fun NoteListScreen(
             when (layout) {
                 NoteLayout.WATERFALL -> LazyVerticalStaggeredGrid(
                     columns = StaggeredGridCells.Fixed(2),
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize().then(scrollModifier),
                     contentPadding = PaddingValues(
                         start = 12.dp,
-                        top = 12.dp,
+                        // The first card starts below the chrome; every card after it
+                        // scrolls under the frost.
+                        top = listTopPadding,
                         end = 12.dp,
                         bottom = 12.dp + bottomInset
                     ),
@@ -248,10 +218,10 @@ fun NoteListScreen(
                 }
 
                 NoteLayout.LIST -> LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize().then(scrollModifier),
                     contentPadding = PaddingValues(
                         start = 12.dp,
-                        top = 12.dp,
+                        top = listTopPadding,
                         end = 12.dp,
                         bottom = 12.dp + bottomInset
                     ),
@@ -269,8 +239,11 @@ fun NoteListScreen(
                 }
 
                 NoteLayout.COMPACT -> LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = 12.dp + bottomInset)
+                    modifier = Modifier.fillMaxSize().then(scrollModifier),
+                    contentPadding = PaddingValues(
+                        top = listTopPadding,
+                        bottom = 12.dp + bottomInset
+                    )
                 ) {
                     items(notes, key = { it.id }) { note ->
                         NoteCompactRow(
@@ -285,7 +258,107 @@ fun NoteListScreen(
             }
         }
             }
+
+            // ---- 顶栏 ------------------------------------------------------------------
+            //
+            // A *later sibling* than the list, which is the only way it can be drawn over
+            // it: Material 3's Scaffold paints its content after its topBar slot, so a bar
+            // handed to that slot always ends up underneath the list it is meant to float
+            // over. Drawn here it is also outside the recorded node, which is what makes
+            // sampling that recording legal — a layer cannot be sampled while it is being
+            // recorded.
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .fillMaxWidth()
+                    .onGloballyPositioned {
+                        chromeOriginInRoot = it.positionInRoot()
+                        chromeHeight = with(density) { it.size.height.toDp() }
+                    }
+            ) {
+                // Composed before the Column so it is drawn behind it: the frost is the
+                // chrome's background, not a wash over its text.
+                if (chromeBlur != null) {
+                    FrostedFill(
+                        state = screenBackdrop,
+                        panelOriginInRoot = chromeOriginInRoot,
+                        blurRadius = chromeBlur,
+                        scrim = chromeTopScrim(),
+                        highlight = chromeHighlight()
+                    )
+                }
+                Column {
+                    TopAppBar(
+                        title = { Text("备忘录") },
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            // Transparent while the panel behind it is frosted: the glass
+                            // roles are translucent by design, and painting one here would
+                            // wash the blur out from under the title.
+                            containerColor = if (chromeBlur != null) {
+                                Color.Transparent
+                            } else {
+                                MaterialTheme.colorScheme.background
+                            }
+                        ),
+                        actions = {
+                            IconButton(onClick = onOpenSearch) {
+                                Icon(Icons.Filled.Search, contentDescription = "搜索")
+                            }
+                            // 排序 and 列表样式 are both answers to "how am I looking at this
+                            // list", so they share one small panel. 回收站 and 设置 moved out: the
+                            // first lives in 设置 · 数据与备份, the second is now a gear.
+                            Box {
+                                IconButton(onClick = { optionsOpen = true }) {
+                                    Icon(
+                                        Icons.AutoMirrored.Filled.Sort,
+                                        contentDescription = "排序与列表样式"
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = optionsOpen,
+                                    onDismissRequest = { optionsOpen = false }
+                                ) {
+                                    MenuLabel("列表样式")
+                                    NoteLayout.entries.forEach { option ->
+                                        DropdownMenuItem(
+                                            text = { Text(layoutLabel(option)) },
+                                            trailingIcon = checkIf(option == layout),
+                                            onClick = {
+                                                viewModel.setLayout(option)
+                                                optionsOpen = false
+                                            }
+                                        )
+                                    }
+                                    HorizontalDivider()
+                                    MenuLabel("排序")
+                                    NoteSort.entries.forEach { option ->
+                                        DropdownMenuItem(
+                                            text = { Text(sortLabel(option)) },
+                                            trailingIcon = checkIf(option == sort),
+                                            onClick = {
+                                                viewModel.setSort(option)
+                                                optionsOpen = false
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                            IconButton(onClick = onOpenSettings) {
+                                Icon(Icons.Filled.Settings, contentDescription = "设置")
+                            }
+                        }
+                    )
+                    FolderChipRow(
+                        folders = folders,
+                        filter = folderFilter,
+                        onSelect = viewModel::setFolderFilter,
+                        onCreate = { folderPrompt = FolderPrompt.Create },
+                        onRename = { folderPrompt = FolderPrompt.Rename(it.id, it.name) },
+                        onDelete = { pendingFolderDelete = it }
+                    )
+                }
             }
+        }
     }
 
     selected?.let { note ->
@@ -387,7 +460,9 @@ private fun FolderChipRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 12.dp, vertical = 6.dp),
+                // 8dp above and below a 32dp chip fixes the row at the 48dp the list
+                // reserves for it up top.
+                .padding(horizontal = 12.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
