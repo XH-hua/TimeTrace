@@ -17,18 +17,35 @@ data class VisualCapabilities(
     /** `RenderEffect` — real backdrop blur — exists from API 31. */
     val realBlur: Boolean,
     /** 液态玻璃 also wants Android 13+, matching the doc's 10.1. */
-    val liquidGlass: Boolean
+    val liquidGlass: Boolean,
+    /**
+     * The manufacturer's own "this is a cheap phone" flag. Reported, never obeyed — see
+     * [detect] for why the blur no longer keys off it.
+     */
+    val lowRam: Boolean = false
 ) {
     companion object {
         fun detect(context: Context): VisualCapabilities {
             val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
             val api = Build.VERSION.SDK_INT
-            // A low-RAM device would spend its frame budget on the offscreen pass before
-            // it ever got to the blur, so it keeps the flat tiers.
-            val blur = api >= Build.VERSION_CODES.S && manager?.isLowRamDevice != true
+            val lowRam = manager?.isLowRamDevice == true
+            // Only the platform decides whether the blur can run: `RenderEffect` exists
+            // from API 31, and that is the one hard requirement.
+            //
+            // `isLowRamDevice` deliberately does **not** switch the blur off any more. It
+            // used to, and that was the worst possible outcome for exactly the people who
+            // asked for the tier: they picked 毛玻璃, confirmed the cost dialog, and got a
+            // flat translucent bar with no blur anywhere and nothing on screen saying why.
+            // The flag is a manufacturer's claim rather than a measurement — plenty of
+            // mid-range phones ship with it set, and a phone whose own music player blurs
+            // its artwork is not a phone that cannot blur a bar. The memory label is
+            // reported in 设置 · 视觉风格 instead, and the cost dialog already asks before
+            // a heavy tier is applied, so the choice stays with the person holding it.
+            val blur = api >= Build.VERSION_CODES.S
             return VisualCapabilities(
                 realBlur = blur,
-                liquidGlass = blur && api >= Build.VERSION_CODES.TIRAMISU
+                liquidGlass = blur && api >= Build.VERSION_CODES.TIRAMISU,
+                lowRam = lowRam
             )
         }
     }

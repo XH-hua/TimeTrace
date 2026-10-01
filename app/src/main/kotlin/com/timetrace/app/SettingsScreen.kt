@@ -427,6 +427,15 @@ private fun ColumnScope.AppearanceSection(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
         )
+    } else if (settings.visualStyle.toThemeStyle().isHeavy && capabilities.lowRam) {
+        // The memory label is reported, never obeyed (see VisualCapabilities.detect): the
+        // tier keeps its blur, and whoever chose it is told what that may cost.
+        Text(
+            text = "本机被系统标记为低内存设备，实时模糊可能掉帧；觉得卡可以随时换回简约。",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+        )
     }
 
     pendingStyle?.let { style ->
@@ -827,9 +836,9 @@ private fun visualStyleSubtitle(style: VisualStyle, capabilities: VisualCapabili
         VisualStyle.MINIMAL -> "白底黑字，无阴影、无渐变，标题更紧凑"
         VisualStyle.MATERIAL3 -> "标准面板，跟随品牌配色与动态取色"
         VisualStyle.GLASS -> if (capabilities.realBlur) {
-            "底栏实时模糊背后的内容，比纯色面板更耗电"
+            "顶栏和底栏实时模糊背后的内容，比纯色面板更耗电"
         } else {
-            "半透明面板（本机不做实时模糊）"
+            "半透明面板（本机系统低于 Android 12，没有实时模糊接口）"
         }
 
         // Frozen on purpose: it is a beta tier while the rest of the look is settled.
@@ -845,22 +854,25 @@ private fun visualStyleWarning(style: VisualStyle, capabilities: VisualCapabilit
     val cost = if (style == VisualStyle.LIQUID_GLASS) {
         "液态玻璃会把底栏背后的内容实时模糊，模糊半径更大，每帧都要多做一次离屏绘制和一次模糊，是这三档里最耗电的。"
     } else {
-        "毛玻璃会把底栏背后的内容实时模糊，每帧都要多做一次离屏绘制和一次模糊，比纯色面板更耗电。"
+        "毛玻璃会把顶栏和底栏背后的内容实时模糊，每帧都要多做一次离屏绘制和几次模糊，比纯色面板更耗电。"
     }
     val availability = when {
         style == VisualStyle.LIQUID_GLASS && capabilities.liquidGlass -> "本机支持液态玻璃。"
         style == VisualStyle.LIQUID_GLASS ->
             "液态玻璃需要 Android 13 及以上并支持实时模糊，本机不满足，会退化为毛玻璃。"
 
+        capabilities.realBlur && capabilities.lowRam ->
+            "本机支持实时模糊，但被系统标记为低内存设备，可能会掉帧。"
+
         capabilities.realBlur -> "本机支持实时模糊。"
-        else -> "本机不支持实时模糊（需要 Android 12 及以上，且不是低内存设备），会退化为半透明面板。"
+        else -> "本机是 Android 11 或更低版本，系统没有实时模糊接口，会退化为半透明面板。"
     }
     return cost + "\n\n" + availability + "\n\n长时间使用可能掉帧，觉得卡可以随时换回简约。"
 }
 
 private fun visualStyleDegradeNote(style: VisualStyle): String = when (style) {
     VisualStyle.LIQUID_GLASS -> "本机不支持液态玻璃，当前已自动退化为毛玻璃。"
-    else -> "本机不支持实时模糊，毛玻璃当前已简化为半透明面板。"
+    else -> "本机系统低于 Android 12，没有实时模糊接口，毛玻璃当前已简化为半透明面板。"
 }
 
 private fun themeLabel(mode: ThemeMode): String = when (mode) {
