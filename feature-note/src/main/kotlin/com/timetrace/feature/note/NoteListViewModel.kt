@@ -9,6 +9,7 @@ import com.timetrace.core.data.repository.FolderRepository
 import com.timetrace.core.data.repository.NoteRepository
 import com.timetrace.core.data.settings.AppSettings
 import com.timetrace.core.data.settings.NoteLayout
+import com.timetrace.core.data.settings.NoteListTime
 import com.timetrace.core.data.settings.SettingsRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -86,6 +87,12 @@ class NoteListViewModel(
         .map { it.noteSort }
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.Eagerly, NoteSort.UPDATED_DESC)
+
+    /** 设置 · 列表显示时间 — whether a card prints 修改时间 or 创建时间. */
+    val listTime: StateFlow<NoteListTime> = preferences
+        .map { it.noteListTime }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, NoteListTime.UPDATED)
 
     val trashCount: StateFlow<Int> = noteRepository.observeTrashCount()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)

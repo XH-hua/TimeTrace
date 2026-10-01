@@ -61,6 +61,7 @@ import com.timetrace.core.data.model.NoteSort
 import com.timetrace.core.data.repository.NoteRepository
 import com.timetrace.core.data.repository.TodoRepository
 import com.timetrace.core.data.settings.NoteLayout
+import com.timetrace.core.data.settings.NoteListTime
 import com.timetrace.core.data.settings.SettingsRepository
 import com.timetrace.core.data.model.Folder
 import com.timetrace.core.data.repository.FolderRepository
@@ -96,6 +97,11 @@ fun NoteListScreen(
     val folders by viewModel.folders.collectAsStateWithLifecycle()
     val folderNames by viewModel.folderNames.collectAsStateWithLifecycle()
     val folderFilter by viewModel.filter.collectAsStateWithLifecycle()
+    val listTime by viewModel.listTime.collectAsStateWithLifecycle()
+
+    /** 设置 · 列表显示时间 picks which timestamp a card prints. */
+    fun shownTime(note: Note): Long =
+        if (listTime == NoteListTime.CREATED) note.createdAt else note.updatedAt
 
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -232,6 +238,7 @@ fun NoteListScreen(
                         NoteCard(
                             note = note,
                             folderName = note.folderId?.let { folderNames[it] },
+                            time = shownTime(note),
                             onClick = { onOpenNote(note.id) },
                             onLongClick = { selected = note }
                         )
@@ -252,6 +259,7 @@ fun NoteListScreen(
                         NoteCard(
                             note = note,
                             folderName = note.folderId?.let { folderNames[it] },
+                            time = shownTime(note),
                             onClick = { onOpenNote(note.id) },
                             onLongClick = { selected = note }
                         )
@@ -265,6 +273,7 @@ fun NoteListScreen(
                     items(notes, key = { it.id }) { note ->
                         NoteCompactRow(
                             note = note,
+                            time = shownTime(note),
                             onClick = { onOpenNote(note.id) },
                             onLongClick = { selected = note }
                         )

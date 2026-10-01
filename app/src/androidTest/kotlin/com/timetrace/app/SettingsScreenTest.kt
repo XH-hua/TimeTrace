@@ -80,7 +80,8 @@ class SettingsScreenTest {
         compose.onNodeWithText("Material 3").assertExists()
         compose.onNodeWithText("简约").assertExists()
         compose.onNodeWithText("毛玻璃").assertExists()
-        compose.onNodeWithText("液态玻璃").assertExists()
+        // The chip carries the Beta mark; the tier is frozen while the rest settles.
+        compose.onNodeWithText("液态玻璃 · Beta").assertExists()
 
         // A flat tier applies on the spot — there is nothing to warn about.
         compose.onNodeWithText("Material 3").performClick()

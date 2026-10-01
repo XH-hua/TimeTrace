@@ -61,7 +61,7 @@ import com.timetrace.core.ui.theme.LocalBottomBarInset
 import com.timetrace.core.ui.theme.LocalVisualSpec
 import com.timetrace.core.ui.theme.TimeTraceTheme
 import com.timetrace.core.ui.theme.backdropSource
-import com.timetrace.core.ui.theme.chromeHairline
+import com.timetrace.core.ui.theme.chromeHairlineOrNull
 import com.timetrace.core.ui.theme.chromeHighlight
 import com.timetrace.core.ui.theme.chromeScrim
 import com.timetrace.core.ui.theme.glassLip
@@ -197,7 +197,7 @@ private fun AppShell(container: AppContainer, syncRepository: SyncRepository) {
                 Box(
                     modifier = Modifier
                         .onGloballyPositioned { barOriginInRoot = it.positionInRoot() }
-                        .glassLip(if (frosted) chromeHairline() else null)
+                        .glassLip(if (frosted) chromeHairlineOrNull() else null)
                 ) {
                 if (frosted && blurRadius != null) {
                     FrostedFill(
@@ -205,7 +205,8 @@ private fun AppShell(container: AppContainer, syncRepository: SyncRepository) {
                         panelOriginInRoot = barOriginInRoot,
                         blurRadius = blurRadius,
                         scrim = chromeScrim(),
-                        highlight = chromeHighlight()
+                        highlight = chromeHighlight(),
+                        rampBlur = spec.chromeBlurRamp
                     )
                 }
                 NavigationBar(

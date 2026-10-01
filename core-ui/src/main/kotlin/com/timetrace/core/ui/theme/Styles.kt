@@ -69,7 +69,13 @@ data class VisualSpec(
      */
     val chromeHighlightAlpha: Float = 0f,
     /** Tint over the blurred backdrop behind a floating button. */
-    val fabScrimAlpha: Float = 0.42f
+    val fabScrimAlpha: Float = 0.42f,
+    /**
+     * Ramps the blur from a third of [chromeBlur] at the top edge to the full radius at
+     * the bottom, so the frost thickens downwards instead of being uniform. Costs two
+     * more passes over the chrome, which is why it is a per-tier choice.
+     */
+    val chromeBlurRamp: Boolean = false
 )
 
 fun specFor(style: VisualStyle): VisualSpec = when (style) {
@@ -301,10 +307,13 @@ private val GlassSpec = VisualSpec(
     // a light tint the blurred sample is there but invisible under the live pixels, and
     // the bar looks like an ordinary translucent panel. Letting the blur carry the texture
     // and the tint carry the opacity is what actually reads as frosted.
-    chromeBlur = 26.dp,
+    chromeBlur = 34.dp,
     chromeTintAlpha = 0.92f,
-    chromeHairlineAlpha = 0.10f,
-    fabScrimAlpha = 0.55f
+    // No lip: the bar is meant to dissolve into the page, and a hairline on top of a
+    // gradient read as a seam.
+    chromeHairlineAlpha = 0f,
+    fabScrimAlpha = 0.55f,
+    chromeBlurRamp = true
 )
 
 // ---- 液态玻璃: 毛玻璃 with more depth ------------------------------------------

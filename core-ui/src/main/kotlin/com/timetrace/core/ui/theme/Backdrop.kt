@@ -14,7 +14,9 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.layer.GraphicsLayer
@@ -93,20 +95,28 @@ fun BoxScope.FrostedFill(
     scrim: Brush,
     highlight: Brush? = null,
     /** How far down the panel the specular wash reaches. */
-    highlightFraction: Float = 0.45f
+    highlightFraction: Float = 0.45f,
+    /** Thicken the frost towards the bottom instead of blurring uniformly. */
+    rampBlur: Boolean = false
 ) {
+    if (rampBlur) {
+        // Three copies of the same recording at rising radii, each masked by a vertical
+        // ramp. The ramps sum to one at every height, so the panel stays opaque while the
+        // frost deepens downwards. Two extra blur passes over the chrome, no extra
+        // recording.
+        blurScales.forEachIndexed { index, scale ->
+            FrostedBand(state, panelOriginInRoot, blurRadius * scale, BlurRampMasks[index])
+        }
+    } else {
+        FrostedBand(state, panelOriginInRoot, blurRadius, mask = null)
+    }
+
+    // The scrim and the highlight sit above every band, unblurred: a gradient that has
+    // been blurred is just a softer gradient, and the lip has to stay crisp.
     Box(
         modifier = Modifier
             .matchParentSize()
-            .blur(blurRadius, edgeTreatment = BlurredEdgeTreatment.Rectangle)
             .drawWithContent {
-                val layer = state.layer
-                if (layer.size.width > 0) {
-                    val offset = state.originInRoot - panelOriginInRoot
-                    clipRect {
-                        translate(offset.x, offset.y) { drawLayer(layer) }
-                    }
-                }
                 drawRect(scrim)
                 if (highlight != null) {
                     drawRect(
@@ -119,9 +129,55 @@ fun BoxScope.FrostedFill(
     )
 }
 
+@Composable
+private fun BoxScope.FrostedBand(
+    state: BackdropState,
+    panelOriginInRoot: Offset,
+    radius: Dp,
+    mask: Brush?
+) {
+    Box(
+        modifier = Modifier
+            .matchParentSize()
+            .blur(radius, edgeTreatment = BlurredEdgeTreatment.Rectangle)
+            .drawWithContent {
+                drawRecorded(state, panelOriginInRoot)
+                if (mask != null) {
+                    // DstIn keeps what the mask keeps: the bands add up to one opaque
+                    // panel instead of stacking translucent ones.
+                    drawRect(brush = mask, blendMode = BlendMode.DstIn)
+                }
+                drawContent()
+            }
+    )
+}
+
+/** Samples the recording, aligned so the part under this node lands under this node. */
+private fun DrawScope.drawRecorded(state: BackdropState, panelOriginInRoot: Offset) {
+    val layer = state.layer
+    if (layer.size.width <= 0) return
+    val offset = state.originInRoot - panelOriginInRoot
+    clipRect {
+        translate(offset.x, offset.y) { drawLayer(layer) }
+    }
+}
+
+private val blurScales = listOf(0.34f, 0.67f, 1f)
+
+/**
+ * Alpha masks for the three bands: 1→0 over the top half, a triangle peaking in the
+ * middle, and 0→1 over the bottom half. They sum to exactly one at every height.
+ */
+private val BlurRampMasks: List<Brush> = listOf(
+    Brush.verticalGradient(0f to Color.White, 0.5f to Color.Transparent),
+    Brush.verticalGradient(0f to Color.Transparent, 0.5f to Color.White, 1f to Color.Transparent),
+    Brush.verticalGradient(0.5f to Color.Transparent, 1f to Color.White)
+)
+
 /**
  * Hairline along the top edge of a frosted panel: the glass lip. Drawn over the parent's
- * content so it stays crisp while everything under it is blurred.
+ * content so it stays crisp while everything under it is blurred. Null draws nothing —
+ * the 毛玻璃 tier asks for no lip at all.
  */
 fun Modifier.glassLip(color: Color?): Modifier = drawWithContent {
     drawContent()
