@@ -33,7 +33,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -67,7 +66,12 @@ import com.timetrace.core.data.model.Folder
 import com.timetrace.core.data.repository.FolderRepository
 import com.timetrace.core.ui.components.ConfirmDialog
 import com.timetrace.core.ui.components.EmptyState
+import com.timetrace.core.ui.components.FrostedFab
 import com.timetrace.core.ui.theme.LocalBottomBarInset
+import com.timetrace.core.ui.theme.backdropSource
+import com.timetrace.core.ui.theme.chromeBlurRadius
+import com.timetrace.core.ui.theme.rememberBackdropState
+import com.timetrace.core.ui.theme.tierPaper
 import com.timetrace.core.ui.util.rememberViewModel
 import kotlinx.coroutines.launch
 
@@ -104,6 +108,12 @@ fun NoteListScreen(
     // The navigation bar floats over this list, so the list has to reserve room for it
     // or the last card would sit permanently behind the bar.
     val bottomInset = LocalBottomBarInset.current
+
+    // The FAB frosts the list it floats over. It needs a recording of its own: the shell's
+    // recording contains this button, and a layer cannot be sampled while it is being
+    // recorded.
+    val fabBackdrop = rememberBackdropState()
+    val fabBlur = chromeBlurRadius()
 
     LaunchedEffect(Unit) {
         viewModel.messages.collect { snackbarHostState.showSnackbar(it) }
@@ -167,7 +177,8 @@ fun NoteListScreen(
         },
         floatingActionButton = {
             // Lift the button clear of the floating bar.
-            FloatingActionButton(
+            FrostedFab(
+                state = fabBackdrop,
                 onClick = onCreateNote,
                 modifier = Modifier.padding(bottom = bottomInset)
             ) {
@@ -176,7 +187,12 @@ fun NoteListScreen(
         },
         snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { padding ->
-        Column(modifier = Modifier.fillMaxSize().padding(top = padding.calculateTopPadding())) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(if (fabBlur != null) Modifier.tierPaper().backdropSource(fabBackdrop) else Modifier)
+                .padding(top = padding.calculateTopPadding())
+        ) {
             FolderChipRow(
                 folders = folders,
                 filter = folderFilter,

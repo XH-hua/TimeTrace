@@ -17,6 +17,7 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
@@ -78,9 +79,7 @@ fun TimeTraceTheme(
 
     // Paint the window from the tier itself rather than trusting the platform window
     // background: every tier then owns its own "paper", including the flat ones.
-    val painted = spec.backdrop?.let { wash ->
-        Modifier.background(wash(base))
-    } ?: Modifier.background(SolidColor(base.background))
+    val painted = paperModifier(spec, base)
 
     CompositionLocalProvider(
         LocalVisualSpec provides spec,
@@ -117,11 +116,71 @@ fun panelColor(elevated: Boolean = false): Color =
 fun panelShape(radius: Dp = 16.dp): RoundedCornerShape =
     RoundedCornerShape(radius * LocalVisualSpec.current.cornerScale)
 
+/**
+ * The tier's paper as a modifier, for surfaces that have to repaint it themselves.
+ *
+ * Frosted chrome needs this: it samples a recording of the content, and that recording
+ * has to be opaque or the live pixels underneath win against the blur. Repainting the
+ * paper inside the recorded node is what makes it opaque — it is the same wash the theme
+ * already painted, so nothing looks different.
+ */
+@Composable
+fun Modifier.tierPaper(): Modifier {
+    val spec = LocalVisualSpec.current
+    val base = LocalBaseColorScheme.current ?: MaterialTheme.colorScheme
+    return paperModifier(spec, base)
+}
+
+private fun paperModifier(spec: VisualSpec, base: ColorScheme): Modifier =
+    Modifier.background(spec.backdrop?.invoke(base) ?: SolidColor(base.background))
+
+/** Blur radius for frosted chrome, or null on a tier (or device) without real blur. */
+@Composable
+fun chromeBlurRadius(): Dp? = LocalVisualSpec.current.chromeBlur
+
 /** Tint painted over the blurred backdrop behind frosted chrome. */
 @Composable
 fun chromeTint(): Color {
     val base = LocalBaseColorScheme.current ?: MaterialTheme.colorScheme
     return base.surface.copy(alpha = LocalVisualSpec.current.chromeTintAlpha)
+}
+
+/**
+ * Legibility scrim for the bottom bar. Clear at the top edge — that is where the blur is
+ * supposed to be visible — and solid by the row of labels, so the bar keeps reading as a
+ * bar instead of as a window.
+ */
+@Composable
+fun chromeScrim(): Brush {
+    val tint = chromeTint()
+    return Brush.verticalGradient(
+        colorStops = arrayOf(
+            0f to Color.Transparent,
+            // Stay clear through the upper third so the blur is actually visible, then
+            // come on fast enough that the row of labels sits on something solid.
+            0.35f to tint.copy(alpha = tint.alpha * 0.45f),
+            0.62f to tint,
+            1f to tint
+        )
+    )
+}
+
+/** Specular wash along the top of frosted chrome; null for tiers without one. */
+@Composable
+fun chromeHighlight(): Brush? {
+    val alpha = LocalVisualSpec.current.chromeHighlightAlpha
+    return if (alpha <= 0f) {
+        null
+    } else {
+        Brush.verticalGradient(listOf(Color.White.copy(alpha = alpha), Color.Transparent))
+    }
+}
+
+/** Tint for a frosted floating button: lighter than the bar, since it is small. */
+@Composable
+fun fabTint(): Color {
+    val base = LocalBaseColorScheme.current ?: MaterialTheme.colorScheme
+    return base.surface.copy(alpha = LocalVisualSpec.current.fabScrimAlpha)
 }
 
 /** The glass lip: a hairline along the top edge of frosted chrome. */

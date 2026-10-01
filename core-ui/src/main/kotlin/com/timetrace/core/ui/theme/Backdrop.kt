@@ -12,6 +12,8 @@ import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
@@ -20,7 +22,6 @@ import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -78,24 +79,25 @@ fun Modifier.backdropSource(state: BackdropState): Modifier = this
  * effect path the rest of the app uses, rather than to the recorded layer: an effect set
  * on the recorded layer drew the content but never reached the platform.
  *
- * One trap worth keeping in mind when tuning a tier: the panel is translucent, so the
- * sharp content scrolling behind it stays visible underneath. A blur radius on its own
- * therefore changes nothing you can see — `chromeTintAlpha` has to carry the opacity,
- * or the live pixels win over the blurred sample.
+ * Whether this reads as frosted depends entirely on the recording being **opaque** — see
+ * `Modifier.tierPaper()`. A translucent recording blends with the live pixels scrolling
+ * underneath, and those live pixels are sharp, so no blur radius makes any difference.
+ * Given an opaque recording, [scrim] is free to be as light as the tier likes: it is
+ * there for legibility, not to hide anything.
  */
 @Composable
-fun BoxScope.FrostedBackdrop(
+fun BoxScope.FrostedFill(
     state: BackdropState,
     panelOriginInRoot: Offset,
     blurRadius: Dp,
-    tint: Color
+    scrim: Brush,
+    highlight: Brush? = null,
+    /** How far down the panel the specular wash reaches. */
+    highlightFraction: Float = 0.45f
 ) {
-    val radiusPx = with(LocalDensity.current) { blurRadius.toPx() }
     Box(
         modifier = Modifier
             .matchParentSize()
-            // Blur, then tint. Blurring the tint too is harmless — it is a flat colour —
-            // and it keeps the whole panel inside one layer so nothing bleeds outside it.
             .blur(blurRadius, edgeTreatment = BlurredEdgeTreatment.Rectangle)
             .drawWithContent {
                 val layer = state.layer
@@ -104,7 +106,13 @@ fun BoxScope.FrostedBackdrop(
                     clipRect {
                         translate(offset.x, offset.y) { drawLayer(layer) }
                     }
-                    drawRect(tint)
+                }
+                drawRect(scrim)
+                if (highlight != null) {
+                    drawRect(
+                        brush = highlight,
+                        size = Size(size.width, size.height * highlightFraction)
+                    )
                 }
                 drawContent()
             }
