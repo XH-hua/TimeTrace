@@ -51,6 +51,7 @@ import androidx.navigation.navArgument
 import com.timetrace.core.data.di.AppContainer
 import com.timetrace.core.data.settings.AppSettings
 import com.timetrace.core.data.settings.ThemeMode
+import com.timetrace.core.data.settings.VisualStyle as SettingsVisualStyle
 import com.timetrace.core.data.util.TimeUtils
 import com.timetrace.core.ui.theme.LocalBottomBarInset
 import com.timetrace.core.ui.theme.TimeTraceTheme
@@ -83,9 +84,13 @@ class MainActivity : ComponentActivity() {
                     ThemeMode.DARK -> true
                 },
                 dynamicColor = settings.dynamicColor,
+                // Exhaustive on purpose — there is no else branch, so a new tier in
+                // the stored enum breaks the build here instead of silently rendering
+                // Material 3 and looking like the setting did nothing.
                 visualStyle = when (settings.visualStyle) {
-                    com.timetrace.core.data.settings.VisualStyle.GLASS -> ThemeVisualStyle.GLASS
-                    else -> ThemeVisualStyle.MATERIAL3
+                    SettingsVisualStyle.MATERIAL3 -> ThemeVisualStyle.MATERIAL3
+                    SettingsVisualStyle.MINIMAL -> ThemeVisualStyle.MINIMAL
+                    SettingsVisualStyle.GLASS -> ThemeVisualStyle.GLASS
                 }
             ) {
                 Surface(modifier = Modifier.fillMaxSize(), color = Color.Transparent) {

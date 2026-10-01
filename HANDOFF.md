@@ -12,12 +12,17 @@
 | v0.2 | 提醒 + 番茄钟 + 联动 | ✅ 完成并实机验证 |
 | v0.3 | 统计 + 热力图 | ✅ 完成并实机验证 |
 | v0.3.1 | 搜索 / 颜色标记 / 视觉风格修复 | ✅ 完成并实机验证（见第 11 节） |
-| v0.4 | 坚果云手动同步 | ⬜ **待做（账号已验证通过）** |
-| v0.5~v1.0 | 小组件 / 液态玻璃 / 平板适配 / 打磨 | ⬜ 未开始 |
+| v0.3.1~v0.3.4 | 搜索 / 颜色标记 / 备份导入导出 / 视觉修复 | ✅ 完成并实机验证（11、13、14、15 节） |
+| v0.4~v0.4.1 | 坚果云手动同步；设置分页、便签日期、排序面板 | ✅ 真账号实机验证（16、17 节） |
+| v0.5.0 | 文件夹（单层 + 单一归属）+ Room 迁移 1→2 | ✅ 完成并实机验证（19 节） |
+| v0.6.0 | 视觉风格分层：Material 3 / 简约 / 毛玻璃 | ✅ 完成并实机验证（**20 节，最新**） |
+| v0.6+ | 真高斯模糊、液态玻璃、设备分级、动画 | ⬜ 待讨论（21 节有方案） |
+| v0.5(文档)/v0.7/v1.0 | 桌面小组件 / 平板折叠屏 / 打磨 | ⬜ 未开始 |
 
-- 代码规模：约 6500 行 Kotlin，7 个模块
-- Debug APK 20.0 MB，**Release APK 1.76 MB**（R8 + 资源压缩，已签名）
-- 18 个 JVM 单元测试全绿；Android Lint 仅 7 条无关警告
+- 代码规模：约 10500 行 Kotlin，8 个模块
+- Debug APK 20.5 MB，**Release APK 1.98 MB**（R8 + 资源压缩，已签名）
+- 48 个 JVM 单元测试 + 7 条设备端测试全绿；Android Lint 剩 9 条无关警告（依赖有新版本 / targetSdk / 过时的 mipmap 限定符）
+- 2026-10-01 起纳入 git（20.6 节；`git` 装在 `C:\usedata\Git\cmd\git.exe`，不在 PATH 里）
 
 ---
 
@@ -122,6 +127,10 @@ UI 只读 ViewModel 暴露的 StateFlow。
 ### 6.3 设备/模拟器
 
 - `adb shell input text` **不支持非 ASCII**（Android 侧抛 NPE）→ 自动化输入只能用英文；中文渲染靠界面文案验证。
+- **`input text` 里的空格 = SPACE 键事件，而 Compose 里 SPACE 会「点击」当前获得焦点的可点击元素。** 没先点中输入框就打字时，第一个空格会点到当时的焦点元素上（顶栏搜索图标 / 返回箭头），表现为「打字打到一半自己跳到搜索页」「编辑页自己关了」。**必须先 `Tap-Text '标题'` 点中输入框再 `Type-Text`**。
+- 顺带：不点输入框直接 `input text` 是**完全没有反应**的（不是丢字，是没有焦点）。
+- 编辑页用 `Key-Back` 退不出去（实测），要用 `Tap-Text '返回'` 点顶栏返回箭头；而 `Tap-TextExact` 只比对 `text` 属性、不比对 `content-desc`，图标按钮一律用 `Tap-Text`。
+- 设备端测试前若装的是 release 包会 `INSTALL_FAILED_UPDATE_INCOMPATIBLE`，先 `adb uninstall com.timetrace.app`（它会报 `DELETE_FAILED_INTERNAL_ERROR`，**但那只是报错，包其实已经删掉了**，直接重跑即可）。
 - `uiautomator dump` 对**系统对话框**（权限弹窗）返回的 bounds 与真实像素不一致（实测偏移约 223px）；**应用内元素是准的**。权限弹窗建议直接 `adb shell pm grant` 规避。
 - 精确闹钟要 `adb shell appops set com.timetrace.app SCHEDULE_EXACT_ALARM allow`，否则走不精确闹钟。
 - 模拟器可 `adb root`，配合 `date -s` 改日期来造历史数据（注意改完要 force-stop 重启应用，让"今天"重算）。
@@ -680,4 +689,113 @@ UI 只读 ViewModel 暴露的 StateFlow。
 - `versionCode 3 → 4`，`versionName 0.3.0 → 0.3.2`。
 - Release APK 仍为 1.76 MB，18 个 JVM 单测全绿，模拟器实机复验通过，无崩溃。
 - 本轮截图：`editor-colored.png`（色带开）、`editor-color-off.png`（开关关）、`heatmap-restored.png`（偏好恢复）。
+
+---
+
+## 20. v0.6.0（2026-10-01）：视觉风格分层 + 简约风 + 同步流量提示
+
+> 本节是最新的一节（第 13 节排在上面是因为它当年是补写的）。
+
+### 20.1 把「风格」从散落的分支改成一张表
+
+原来只有 Material 3 / 毛玻璃两档，判定散在三处：`TimeTraceTheme` 里的 if/else、`panelColor()`、`MainActivity` 里那个**带 `else` 兜底**的 `when`。加第三档要么改每个屏幕，要么漏改之后**静默**变回 Material 3（不报错、只是设置看起来没生效）。
+
+现在 `core-ui/theme/Styles.kt` 是一张表，一个 `VisualSpec` 描述一档：
+
+| 字段 | 作用 |
+|---|---|
+| `light` / `dark` | 该档自己的完整配色（含 container 角色） |
+| `honoursDynamicColor` | 是否接受壁纸取色（简约为 `false`） |
+| `backdrop` | 铺在全局的底色（毛玻璃的渐变），null = 纯色 |
+| `transform` | 在选定配色上做变换（毛玻璃降 alpha） |
+| `panelFill(scheme, elevated)` | 卡片/面板填充色 |
+| `panelBorderAlpha` | 发丝描边透明度，0 = 不画 |
+| `cornerScale` | 卡片圆角倍率（配合新的 `panelShape()`） |
+| `typography` | 字号，null = Material 3 默认 |
+
+- 加一档 = 一个 `VisualSpec` + 两处枚举（core-data 存值 / core-ui 渲染）+ 设置页一个 chip。
+- `MainActivity` 的 `when` **故意不写 else**：漏一档直接编译失败，不会静默降级。
+- 组合结构照旧**不按风格分支**（0.3.2 的教训），只有 modifier / 配色 / 字号变。
+
+### 20.2 简约风（"简约"）
+
+- 白底黑字：亮色 `#FFFFFF` / `#111111`，暗色 `#0B0B0B` / `#EDEDED`；primary/secondary/tertiary 全部灰阶，连错误色也压成砖红。
+- **明确拒绝动态取色**：设置页那一行开关在简约下**置灰**并说明原因。壁纸取色与「黑白」互斥，留一个按了没反应的开关比没有更糟。
+- 卡片：`surfaceContainerLow` + 1dp 发丝（`onSurface` 14%）+ 圆角 16→12dp（`cornerScale = 0.75`），无阴影。
+- 字号：只动三处 —— `titleLarge` 22→20sp 且 Medium、`headlineSmall` 22sp、`labelSmall` 字距 0.3。装饰只剩文字，标题得承担原来色块承担的层次。
+- 实测：`v060-minimal-light-notes.png`、`v060-minimal-dark-notes.png`、`v060-style-picker-minimal.png`。
+
+### 20.3 顺手修掉的：`surfaceContainer*` 一直是 Material 基线紫
+
+`lightColorScheme()` / `darkColorScheme()` 只填了十来个角色，`surfaceContainer*` 那一族**没填**，于是回退到 **M3 基线配色**（`#F3EDF7` 一类偏紫的灰）。对话框、填充卡片、底部面板恰恰从这里取色 —— 品牌青的界面里一直混着紫灰。
+
+现在 11 个角色（`surfaceContainerLowest/Low/…/Highest`、`surfaceBright/Dim`、`inverseSurface/OnSurface`、`outlineVariant`）都按品牌中性色补齐。对比 `v060-material3-branded-dialog.png`（青灰）与更早的截图。
+
+**注意**：开着动态取色时看不到这个差异（壁纸配色覆盖整张表），只有关掉动态取色才走品牌配色。
+
+### 20.4 同步：删掉形同虚设的「仅 Wi-Fi」，换成一行明确提示
+
+- `wifiOnlySync` 存在 DataStore 里、`SyncRepository.onWifi()` 有闸门，**但设置页从来没暴露过它** —— 用户碰不到、却能让同步抛错的开关。
+- 按用户决定（手动同步不需要 Wi-Fi 限制）：删掉 `AppSettings.wifiOnlySync` / `KEY_WIFI_ONLY` / `setWifiOnlySync` / `onWifi()`；`SyncRepository` 因此不再需要 `Context`，构造函数少一个参数（两处调用点同步改）。
+- 设置 → 坚果云同步新增一行小字：「流量提示：同步会消耗网络流量，移动数据同样可以同步；首次同步或改动较多时流量更大，建议在 Wi-Fi 下进行。」
+
+### 20.5 测试
+
+- 设备端 4 → **7 条**：
+  - `ThemeStyleTest.switchingTierKeepsStateRememberedInsideTheTheme` —— 把 0.3.2 那个「切风格跳回主页」的根因（组合树位置变化导致 `remember` 全丢）钉成回归测试；
+  - `ThemeStyleTest.eachTierCarriesItsOwnDecorationRules` —— 毛玻璃必须降 surface alpha、简约必须有发丝且拒绝壁纸取色、圆角倍率必须不同、各档配色必须不同；
+  - `SettingsScreenTest.theAppearancePageOffersEveryVisualTierAndPersistsTheChoice` —— 三档都能点，且真的写进 DataStore（枚举名才是重启后生效的东西），测试结束把偏好写回默认。
+- JVM 48 条不变，全绿。
+
+### 20.6 版本与 git
+
+- `versionCode 9 → 10`，`versionName 0.5.0 → 0.6.0`。
+- **工程进 git 了**：基线提交 `chore: baseline v0.5.0` 在改动之前。两处修正：
+  - `.gitignore` 原来只有 `/build`，**只忽略根目录**，模块级的 243MB 构建产物会被一起提交 → 改成 `build/`，并补 `.kotlin/`；
+  - 加 `.gitattributes`（`* text=auto eol=lf`，`*.bat` 保持 CRLF）并把仓库设成 `core.autocrlf=false`，避免行尾在检出时被改写。
+- 截图：`v060-style-picker.png`、`v060-minimal-light-notes.png`、`v060-minimal-dark-notes.png`、`v060-glass-light-notes.png`、`v060-material3-notes.png`、`v060-material3-dialog.png`、`v060-material3-branded-dialog.png`。
+
+---
+
+## 21. 视觉风格后续方案（讨论稿，尚未开工）
+
+### 21.1 真·背景模糊 —— 最值得先做的一件
+
+现状：毛玻璃是「渐变底 + 半透明面板」，`Modifier.blur` 只能模糊**自身内容**，所以严格说现在没有任何模糊。
+
+| 方案 | 做法 | 成本 | 风险 |
+|---|---|---|---|
+| **A. 自己录背景层**（推荐试点） | Compose 1.7+ 的 `rememberGraphicsLayer()`：背景内容 `drawWithContent { graphicsLayer.record { drawContent() }; drawLayer(graphicsLayer) }`，对 layer 施加 `BlurEffect(半径, TileMode.Clamp)`，面板画在它上面 | 中（100~150 行 + 坐标对齐） | 每帧重录整屏会掉帧，必须限制「只在可见时录、只录视口」 |
+| B. 引入 `dev.chrisbanes.haze` | 一个 modifier 搞定 | 低 | 多一个第三方依赖（release 体积 +约 50KB），要跟版本 |
+| C. 系统 `Window.setBackgroundBlurRadius` | Android 12+ 官方 API | 低 | **只能糊窗口背后**（壁纸/别的应用），糊不了应用自己的列表 → 不适用 |
+
+建议：先按 A 做**单点试点**（底部导航栏背后），用 `adb shell dumpsys gfxinfo` 量一次帧率；如果不达标再考虑 B。文档 10.2 的「中端降低模糊半径、低端回退纯色」只有在这条路走通后才有意义。
+
+### 21.2 液态玻璃（P3，最后做）
+
+- 组成 = 真模糊 + 镜面高光边框 + 更大圆角/内阴影 + 弹性动画。
+- 依赖 21.1。建议只在 **API 33+ 且非低端机**开放，其余自动回退到毛玻璃。
+- 文档 10.3 要求「严格控制实例数量」：只给底栏 / 顶栏 / 卡片用，别整屏叠。
+
+### 21.3 设备分级（文档 10.2）
+
+- 现状：完全没有分级，毛玻璃在所有机器上长一个样。
+- 建议：`ActivityManager.isLowRamDevice` + 总内存 + `Build.VERSION.SDK_INT` 打分得到 HIGH/MID/LOW：
+  - **只在用户还没选过风格时**用它决定默认档；
+  - 用户选过就**不覆盖**，只在「低端机选了液态玻璃」这类超档情况下提示会自动降级。
+- 成本低（约 80 行 + 一条单测），但要和 21.1/21.2 一起才有意义。
+
+### 21.4 自定义主题色（文档 10.1 的「后续」项）
+
+- 与风格正交：只换 Material 3 / 毛玻璃两档的 primary/secondary/tertiary。
+- 需要一个「种子色 → 完整 M3 色调板」的算法（`material-color-utilities` 的 HCT，或自己按 HSL 近似）。
+- 与动态取色冲突：开动态取色时以壁纸为准，色板置灰（和现在简约风的处理一致）。
+- 成本中等，建议排在模糊之后。
+
+### 21.5 动画（v0.6 的另一半）
+
+- 页面切换、列表增删、风格切换过渡。
+- **注意**：风格切换动画不要再用「结构分支」，只动值不动树（`animateColorAsState` 之类），否则重演 0.3.2。
+
+**建议顺序**：21.1 试点 → 21.3 分级 → 21.4 自定义主题色 → 21.2 液态玻璃 → 21.5 动画。
 

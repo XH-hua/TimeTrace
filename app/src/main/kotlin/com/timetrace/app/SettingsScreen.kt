@@ -5,6 +5,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -334,13 +336,14 @@ private fun ColumnScope.RootSection(
     )
     Text(
         text = "已实现：备忘录与文件夹、待办、提醒、专注番茄钟与联动、统计热力图、JSON 备份导入导出、坚果云手动同步。\n" +
-            "后续版本：桌面小组件、贴纸、更多视觉风格。",
+            "后续版本：桌面小组件、贴纸、高斯模糊与液态玻璃。",
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ColumnScope.AppearanceSection(
     settings: AppSettings,
@@ -360,12 +363,20 @@ private fun ColumnScope.AppearanceSection(
             )
         }
     }
+    // The minimal tier is monochrome by definition, so offering wallpaper tinting next
+    // to it would be a switch that visibly does nothing.
+    val monochrome = settings.visualStyle == VisualStyle.MINIMAL
     SettingsRow(
         title = "动态取色",
-        subtitle = "Android 12 及以上跟随壁纸取色（Material You）",
+        subtitle = if (monochrome) {
+            "简约风固定黑白配色，不受壁纸影响"
+        } else {
+            "Android 12 及以上跟随壁纸取色（Material You）"
+        },
         trailing = {
             Switch(
-                checked = settings.dynamicColor,
+                checked = settings.dynamicColor && !monochrome,
+                enabled = !monochrome,
                 onCheckedChange = { enabled ->
                     scope.launch { settingsRepository.setDynamicColor(enabled) }
                 }
@@ -376,28 +387,21 @@ private fun ColumnScope.AppearanceSection(
     HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
 
     SectionHeader(title = "视觉风格")
-    SettingsRow(
-        title = "风格",
-        subtitle = if (settings.visualStyle == VisualStyle.GLASS) {
-            "毛玻璃面板（低配设备会自动简化）"
-        } else {
-            "Material 3 标准面板"
-        }
-    )
-    Row(
+    SettingsRow(title = "风格", subtitle = visualStyleSubtitle(settings.visualStyle))
+    // FlowRow, not Row: three chips do not fit one line on a narrow phone, and a
+    // FilterChip that runs out of width wraps its label one character per line — which
+    // is how 「自定义」 once ended up rendered as a vertical strip on the focus page.
+    FlowRow(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        FilterChip(
-            selected = settings.visualStyle == VisualStyle.MATERIAL3,
-            onClick = { scope.launch { settingsRepository.setVisualStyle(VisualStyle.MATERIAL3) } },
-            label = { Text("Material 3") }
-        )
-        FilterChip(
-            selected = settings.visualStyle == VisualStyle.GLASS,
-            onClick = { scope.launch { settingsRepository.setVisualStyle(VisualStyle.GLASS) } },
-            label = { Text("毛玻璃") }
-        )
+        VisualStyle.entries.forEach { style ->
+            FilterChip(
+                selected = settings.visualStyle == style,
+                onClick = { scope.launch { settingsRepository.setVisualStyle(style) } },
+                label = { Text(visualStyleLabel(style)) }
+            )
+        }
     }
 
     HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
@@ -721,6 +725,14 @@ private fun ColumnScope.SyncSection(
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
     )
+    // No Wi-Fi gate on purpose: sync only runs when the user taps it. Saying what it
+    // costs is more useful than refusing to run on mobile data.
+    Text(
+        text = "流量提示：同步会消耗网络流量，移动数据同样可以同步；首次同步或改动较多时流量更大，建议在 Wi-Fi 下进行。",
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 16.dp)
+    )
 }
 
 // ---- helpers ----------------------------------------------------------------------
@@ -731,6 +743,18 @@ private data class PresetDialog(
     val current: Int,
     val onPick: (Int) -> Unit
 )
+
+private fun visualStyleLabel(style: VisualStyle): String = when (style) {
+    VisualStyle.MATERIAL3 -> "Material 3"
+    VisualStyle.MINIMAL -> "简约"
+    VisualStyle.GLASS -> "毛玻璃"
+}
+
+private fun visualStyleSubtitle(style: VisualStyle): String = when (style) {
+    VisualStyle.MATERIAL3 -> "标准面板，跟随品牌配色与动态取色"
+    VisualStyle.MINIMAL -> "白底黑字，无阴影、无渐变，标题更紧凑"
+    VisualStyle.GLASS -> "半透明面板 + 渐变底（低配设备会自动简化）"
+}
 
 private fun themeLabel(mode: ThemeMode): String = when (mode) {
     ThemeMode.SYSTEM -> "跟随系统"

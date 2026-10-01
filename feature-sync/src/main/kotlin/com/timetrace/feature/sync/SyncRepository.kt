@@ -1,8 +1,5 @@
 package com.timetrace.feature.sync
 
-import android.content.Context
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
 import com.timetrace.core.data.backup.EntityJson
 import com.timetrace.core.data.backup.JsonValue
 import com.timetrace.core.data.local.TimeTraceDatabase
@@ -125,8 +122,7 @@ private data class KindResult(
  */
 class SyncRepository(
     private val settings: SettingsRepository,
-    private val database: TimeTraceDatabase,
-    private val context: Context
+    private val database: TimeTraceDatabase
 ) {
 
     /** Builds a client from the stored credentials, or explains exactly what is missing. */
@@ -144,22 +140,12 @@ class SyncRepository(
     suspend fun testConnection(): String = client().checkConnection()
 
     /**
-     * 设置 · 仅 Wi-Fi 同步. An unknown network counts as "allowed": refusing to sync
-     * because the platform could not answer would be worse than syncing on mobile data.
+     * Sync only ever runs because somebody tapped 立即同步 — never on a schedule. A
+     * Wi-Fi gate on top of that would only refuse a request the user just made, so
+     * mobile data is allowed and the settings page states the traffic cost instead.
      */
-    private fun onWifi(): Boolean {
-        val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-            ?: return true
-        val capabilities = manager.getNetworkCapabilities(manager.activeNetwork) ?: return false
-        return capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
-            capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
-    }
-
     suspend fun syncNow(): SyncReport {
         val prefs = settings.settings.first()
-        if (prefs.wifiOnlySync && !onWifi()) {
-            throw WebDavException("已开启「仅 Wi-Fi 同步」，当前不是 Wi-Fi 网络")
-        }
         val client = client()
         val folder = prefs.syncFolder
         val lastSync = prefs.lastSyncAt

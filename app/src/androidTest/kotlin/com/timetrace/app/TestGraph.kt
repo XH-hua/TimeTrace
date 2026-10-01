@@ -43,7 +43,7 @@ class TestGraph {
     )
     val folders = FolderRepository(database.folderDao(), database.noteDao())
     val restore = BackupImporter(database)
-    val sync = SyncRepository(settings, database, context)
+    val sync = SyncRepository(settings, database)
 
     fun close() {
         database.close()

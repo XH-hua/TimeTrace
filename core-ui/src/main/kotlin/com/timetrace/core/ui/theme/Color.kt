@@ -76,3 +76,33 @@ val NoteColorMarks = listOf(
 val PriorityNormal = Color(0xFF7C8785)
 val PriorityImportant = Color(0xFFE8A33D)
 val PriorityUrgent = Color(0xFFE05252)
+// ---- Material 3 container roles ----------------------------------------------
+// Material 3 paints dialogs, sheets, filled cards and navigation bars from the
+// surfaceContainer* family. Leaving them unset does not mean "same as surface": the
+// lightColorScheme()/darkColorScheme() defaults are the baseline purple-greys, which
+// sat visibly off-brand next to the teal surfaces above. These keep the family neutral
+// so the branded tier and the wallpaper-tinted one both land on the brand hue.
+val LightSurfaceBright = Color(0xFFF9FCFB)
+val LightSurfaceDim = Color(0xFFD8E2E0)
+val LightSurfaceContainerLowest = Color(0xFFFFFFFF)
+val LightSurfaceContainerLow = Color(0xFFF0F7F5)
+val LightSurfaceContainer = Color(0xFFEAF2F0)
+val LightSurfaceContainerHigh = Color(0xFFE4ECEA)
+val LightSurfaceContainerHighest = Color(0xFFDEE7E5)
+val LightInverseSurface = Color(0xFF2B3231)
+val LightInverseOnSurface = Color(0xFFECF2F0)
+val LightOutlineVariant = Color(0xFFC0C9C7)
+
+val DarkSurfaceBright = Color(0xFF343B3A)
+val DarkSurfaceDim = Color(0xFF0E1514)
+val DarkSurfaceContainerLowest = Color(0xFF080F0E)
+val DarkSurfaceContainerLow = Color(0xFF151C1B)
+val DarkSurfaceContainer = Color(0xFF19201F)
+val DarkSurfaceContainerHigh = Color(0xFF232A29)
+val DarkSurfaceContainerHighest = Color(0xFF2E3534)
+val DarkInverseSurface = Color(0xFFDDE4E2)
+val DarkInverseOnSurface = Color(0xFF2B3231)
+val DarkOutlineVariant = Color(0xFF3F4947)
+
+/** Ink for the 简约 tier: black in light mode, paper-white in dark. */
+val MinimalInk = Color(0xFF111111)

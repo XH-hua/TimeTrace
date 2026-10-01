@@ -8,8 +8,11 @@ enum class ThemeMode { SYSTEM, LIGHT, DARK }
 /** Note list presentation, switchable from the memo screen. */
 enum class NoteLayout { WATERFALL, LIST, COMPACT }
 
-/** Visual style tier; heavier effects are reserved for capable devices. */
-enum class VisualStyle { MATERIAL3, GLASS }
+/**
+ * Visual style tier; heavier effects are reserved for capable devices. The name is
+ * persisted in DataStore, so entries may be added but an existing name must not change.
+ */
+enum class VisualStyle { MATERIAL3, MINIMAL, GLASS }
 
 /**
  * What happens when a pomodoro phase ends.
@@ -82,6 +85,8 @@ data class AppSettings(
     val syncFolder: String = "时迹",
     val syncPasswordSet: Boolean = false,
 
-    val wifiOnlySync: Boolean = false,
+    // There is deliberately no "Wi-Fi only" flag: sync never runs on its own, so the
+    // only thing a gate could do is refuse a tap the user just made. The settings page
+    // warns about the traffic instead.
     val lastSyncAt: Long? = null
 )

@@ -34,6 +34,7 @@ import com.timetrace.core.ui.components.TagChip
 import com.timetrace.core.ui.theme.NoteColorMarks
 import com.timetrace.core.ui.theme.panelBorderColor
 import com.timetrace.core.ui.theme.panelColor
+import com.timetrace.core.ui.theme.panelShape
 
 /** Staggered-grid memo card (瀑布流卡片). */
 @OptIn(ExperimentalFoundationApi::class)
@@ -51,10 +52,10 @@ fun NoteCard(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .border(1.dp, panelBorderColor(), RoundedCornerShape(16.dp))
+            .clip(panelShape())
+            .border(1.dp, panelBorderColor(), panelShape())
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
-        shape = RoundedCornerShape(16.dp),
+        shape = panelShape(),
         color = panelColor(elevated = true),
         tonalElevation = 0.dp
     ) {
