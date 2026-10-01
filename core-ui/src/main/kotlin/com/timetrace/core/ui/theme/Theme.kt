@@ -165,6 +165,26 @@ fun chromeScrim(): Brush {
     )
 }
 
+/**
+ * Legibility scrim for the top chrome — the bottom bar's ramp the other way up.
+ *
+ * Solid behind the title, where the type sits, then softening over the last third so the
+ * cards sliding out from under the chrome dissolve instead of being cut off at an edge.
+ * The chip row is drawn with real chip surfaces either way, so it does not need the tint
+ * to hold it up.
+ */
+@Composable
+fun chromeTopScrim(): Brush {
+    val tint = chromeTint()
+    return Brush.verticalGradient(
+        colorStops = arrayOf(
+            0f to tint,
+            0.70f to tint,
+            1f to tint.copy(alpha = tint.alpha * 0.55f)
+        )
+    )
+}
+
 /** The glass lip. Null when the tier asks for none — 毛玻璃 does. */
 @Composable
 fun chromeHairlineOrNull(): Color? {
