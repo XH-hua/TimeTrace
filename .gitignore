@@ -16,4 +16,5 @@ keystore/
 # Tool output: screenshots and build logs are evidence, not source. They are large
 # (27 MB of captures, 290 MB of logs) and regenerate on every run.
 tools/captures/
-tools/logs/tools/commit-msg*.txt
+tools/logs/
+tools/commit-msg*.txt
