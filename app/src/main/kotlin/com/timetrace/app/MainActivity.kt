@@ -205,8 +205,7 @@ private fun AppShell(container: AppContainer, syncRepository: SyncRepository) {
                         panelOriginInRoot = barOriginInRoot,
                         blurRadius = blurRadius,
                         scrim = chromeScrim(),
-                        highlight = chromeHighlight(),
-                        rampBlur = spec.chromeBlurRamp
+                        highlight = chromeHighlight()
                     )
                 }
                 NavigationBar(
