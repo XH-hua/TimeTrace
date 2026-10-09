@@ -107,22 +107,23 @@ class MainActivity : ComponentActivity() {
             // reads the same answer.
             val motion = rememberMotion(settings.reduceMotion)
 
-            TimeTraceTheme(
-                darkTheme = when (settings.themeMode) {
-                    ThemeMode.SYSTEM -> isSystemInDarkTheme()
-                    ThemeMode.LIGHT -> false
-                    ThemeMode.DARK -> true
-                },
-                dynamicColor = settings.dynamicColor,
-                visualStyle = settings.visualStyle.toThemeStyle()
-            ) {
-                CompositionLocalProvider(
-                    LocalVisualTuning provides visualTuning,
-                    LocalMotion provides motion
+            // Motion sits *above* the theme: the theme itself moves colours when 主题 changes,
+            // and it has to be able to see 减少动效 to know whether it may.
+            CompositionLocalProvider(LocalMotion provides motion) {
+                TimeTraceTheme(
+                    darkTheme = when (settings.themeMode) {
+                        ThemeMode.SYSTEM -> isSystemInDarkTheme()
+                        ThemeMode.LIGHT -> false
+                        ThemeMode.DARK -> true
+                    },
+                    dynamicColor = settings.dynamicColor,
+                    visualStyle = settings.visualStyle.toThemeStyle()
                 ) {
-                    Surface(modifier = Modifier.fillMaxSize(), color = Color.Transparent) {
-                        NotificationPermissionRequest()
-                        AppShell(container = container, syncRepository = syncRepository)
+                    CompositionLocalProvider(LocalVisualTuning provides visualTuning) {
+                        Surface(modifier = Modifier.fillMaxSize(), color = Color.Transparent) {
+                            NotificationPermissionRequest()
+                            AppShell(container = container, syncRepository = syncRepository)
+                        }
                     }
                 }
             }

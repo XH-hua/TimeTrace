@@ -1,6 +1,7 @@
 package com.timetrace.core.ui.theme
 
 import android.os.Build
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
@@ -69,13 +70,18 @@ fun TimeTraceTheme(
     // a wallpaper-tinted "简约" would not be monochrome at all.
     val wallpaper = dynamicColor && spec.honoursDynamicColor &&
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-    val base = when {
-        wallpaper && darkTheme -> dynamicDarkColorScheme(context)
-        wallpaper -> dynamicLightColorScheme(context)
-        darkTheme -> spec.dark
-        else -> spec.light
+    // Remembered because a colour scheme is a large object and one is built from the
+    // wallpaper on every recomposition otherwise; the animated scheme below diffs against
+    // these values, so building them fresh is pure waste.
+    val base = remember(darkTheme, wallpaper, spec) {
+        when {
+            wallpaper && darkTheme -> dynamicDarkColorScheme(context)
+            wallpaper -> dynamicLightColorScheme(context)
+            darkTheme -> spec.dark
+            else -> spec.light
+        }
     }
-    val scheme = spec.transform(base)
+    val scheme = animatedColorScheme(spec.transform(base))
 
     // Paint the window from the tier itself rather than trusting the platform window
     // background: every tier then owns its own "paper", including the flat ones.
@@ -106,8 +112,75 @@ fun TimeTraceTheme(
     }
 }
 
-/** Fill for cards and panels. Whether a tier wants a tint or a hairline is its business. */
+/**
+ * Tweens every colour role from the scheme that was in force to the one that is now.
+ *
+ * Switching 主题 from 浅色 to 深色 used to cut from white to near-black in a single frame,
+ * which is the most violent thing this app does — worse than any missing animation. So the
+ * *roles* are animated rather than the composition: crossfading two theme trees would
+ * compose the app shell twice, and the second shell would own a second `NavHost`, so the
+ * user's place in the back stack (and every `remember` under it) would be thrown away at the
+ * end of the fade. One tree, forty-odd colours moving.
+ *
+ * The list below is exactly what this app's own palettes set — see `Material3Light` /
+ * `Material3Dark` in Styles.kt. Material's remaining roles (`*Fixed`, `scrim`) are identical
+ * in every tier and every mode, so there is nothing to tween there.
+ *
+ * Cost, stated plainly: this sits above the whole app, so the 240ms costs ~14 frames of
+ * full-tree recomposition. That is affordable for a change a user makes once, and it is why
+ * nothing shorter-lived is allowed to move colours at this level.
+ */
 @Composable
+private fun animatedColorScheme(target: ColorScheme): ColorScheme = target.copy(
+    primary = animatedRole(target.primary, "primary"),
+    onPrimary = animatedRole(target.onPrimary, "onPrimary"),
+    primaryContainer = animatedRole(target.primaryContainer, "primaryContainer"),
+    onPrimaryContainer = animatedRole(target.onPrimaryContainer, "onPrimaryContainer"),
+    inversePrimary = animatedRole(target.inversePrimary, "inversePrimary"),
+    secondary = animatedRole(target.secondary, "secondary"),
+    onSecondary = animatedRole(target.onSecondary, "onSecondary"),
+    secondaryContainer = animatedRole(target.secondaryContainer, "secondaryContainer"),
+    onSecondaryContainer = animatedRole(target.onSecondaryContainer, "onSecondaryContainer"),
+    tertiary = animatedRole(target.tertiary, "tertiary"),
+    onTertiary = animatedRole(target.onTertiary, "onTertiary"),
+    tertiaryContainer = animatedRole(target.tertiaryContainer, "tertiaryContainer"),
+    onTertiaryContainer = animatedRole(target.onTertiaryContainer, "onTertiaryContainer"),
+    background = animatedRole(target.background, "background"),
+    onBackground = animatedRole(target.onBackground, "onBackground"),
+    surface = animatedRole(target.surface, "surface"),
+    onSurface = animatedRole(target.onSurface, "onSurface"),
+    surfaceVariant = animatedRole(target.surfaceVariant, "surfaceVariant"),
+    onSurfaceVariant = animatedRole(target.onSurfaceVariant, "onSurfaceVariant"),
+    surfaceTint = animatedRole(target.surfaceTint, "surfaceTint"),
+    surfaceBright = animatedRole(target.surfaceBright, "surfaceBright"),
+    surfaceDim = animatedRole(target.surfaceDim, "surfaceDim"),
+    surfaceContainerLowest = animatedRole(target.surfaceContainerLowest, "surfaceContainerLowest"),
+    surfaceContainerLow = animatedRole(target.surfaceContainerLow, "surfaceContainerLow"),
+    surfaceContainer = animatedRole(target.surfaceContainer, "surfaceContainer"),
+    surfaceContainerHigh = animatedRole(target.surfaceContainerHigh, "surfaceContainerHigh"),
+    surfaceContainerHighest = animatedRole(target.surfaceContainerHighest, "surfaceContainerHighest"),
+    inverseSurface = animatedRole(target.inverseSurface, "inverseSurface"),
+    inverseOnSurface = animatedRole(target.inverseOnSurface, "inverseOnSurface"),
+    outline = animatedRole(target.outline, "outline"),
+    outlineVariant = animatedRole(target.outlineVariant, "outlineVariant"),
+    error = animatedRole(target.error, "error"),
+    onError = animatedRole(target.onError, "onError"),
+    errorContainer = animatedRole(target.errorContainer, "errorContainer"),
+    onErrorContainer = animatedRole(target.onErrorContainer, "onErrorContainer")
+)
+
+/** One role, moving on the app's screen-length timing. Collapses to a cut under 减少动效. */
+@Composable
+private fun animatedRole(wanted: Color, label: String): Color {
+    val motion = LocalMotion.current
+    return animateColorAsState(
+        targetValue = wanted,
+        animationSpec = motion.tween(MotionDurations.SCREEN, MotionEasing.Standard),
+        label = label
+    ).value
+}
+
+/** Fill for cards and panels. Whether a tier wants a tint or a hairline is its business. */@Composable
 fun panelColor(elevated: Boolean = false): Color =
     LocalVisualSpec.current.panelFill(MaterialTheme.colorScheme, elevated)
 
