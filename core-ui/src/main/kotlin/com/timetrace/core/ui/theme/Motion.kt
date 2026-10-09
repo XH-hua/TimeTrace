@@ -8,8 +8,10 @@ import android.provider.Settings
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.DurationBasedAnimationSpec
 import androidx.compose.animation.core.Easing
+import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.snap
@@ -51,6 +53,26 @@ object MotionDurations {
 }
 
 /**
+ * The curves, named for what they do rather than for how they are shaped.
+ *
+ * [Decelerate] and [Accelerate] are a pair: a transition that uses one curve for both halves
+ * looks like two separate slides, because whatever is leaving and whatever is arriving move
+ * on the same schedule. Giving the arrival the decelerating curve and the departure the
+ * accelerating one is what makes it read as a single movement — Material's shared axis does
+ * exactly this, and it is the whole reason `SCREEN` transitions need two easings and not one.
+ */
+object MotionEasing {
+    /** The default: a change that starts and ends on screen. */
+    val Standard: Easing = FastOutSlowInEasing
+
+    /** Something arriving: quick off the mark, settling into place. */
+    val Decelerate: Easing = LinearOutSlowInEasing
+
+    /** Something leaving: unhurried at first, gone by the end. */
+    val Accelerate: Easing = FastOutLinearInEasing
+}
+
+/**
  * The app's motion, and whether it has been asked to stop.
  *
  * Call sites read a spec from here instead of building one, which is what lets 减少动效 be a
@@ -79,7 +101,7 @@ class Motion internal constructor(val reduced: Boolean) {
      */
     fun <T> tween(
         durationMillis: Int,
-        easing: Easing = FastOutSlowInEasing
+        easing: Easing = MotionEasing.Standard
     ): DurationBasedAnimationSpec<T> =
         if (reduced) snap() else tweenOf(durationMillis, easing = easing)
 
