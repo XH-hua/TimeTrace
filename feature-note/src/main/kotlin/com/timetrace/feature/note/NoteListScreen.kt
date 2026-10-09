@@ -43,8 +43,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import com.timetrace.core.ui.components.AppSnackbarHost
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -160,7 +160,7 @@ fun NoteListScreen(
                 Icon(Icons.Filled.Add, contentDescription = "新建笔记")
             }
         },
-        snackbarHost = { SnackbarHost(snackbarHostState) }
+        snackbarHost = { AppSnackbarHost(snackbarHostState) }
     ) { _ ->
         Box(modifier = Modifier.fillMaxSize()) {
             // Everything that scrolls is recorded inside FrostedTopChrome, and the chrome
