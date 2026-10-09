@@ -10,11 +10,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -67,11 +70,13 @@ import com.timetrace.core.data.util.TimeUtils
 import com.timetrace.core.ui.components.EmptyState
 import com.timetrace.core.ui.components.FrostedFab
 import com.timetrace.core.ui.components.TagChip
+import com.timetrace.core.ui.theme.FrostedTopChrome
 import com.timetrace.core.ui.theme.LocalBottomBarInset
-import com.timetrace.core.ui.theme.backdropSource
-import com.timetrace.core.ui.theme.chromeBlurRadius
+import com.timetrace.core.ui.theme.barContainerColor
+import com.timetrace.core.ui.theme.containerTopPadding
+import com.timetrace.core.ui.theme.contentTopPadding
 import com.timetrace.core.ui.theme.rememberBackdropState
-import com.timetrace.core.ui.theme.tierPaper
+import com.timetrace.core.ui.theme.rememberTopChrome
 import com.timetrace.core.ui.theme.PriorityImportant
 import com.timetrace.core.ui.theme.PriorityNormal
 import com.timetrace.core.ui.theme.PriorityUrgent
@@ -99,9 +104,13 @@ fun TodoDayScreen(
     // The navigation bar floats over this list; reserve room so nothing hides behind it.
     val bottomInset = LocalBottomBarInset.current
 
-    // The FAB frosts the day it floats over, so it needs a recording that excludes itself.
-    val fabBackdrop = rememberBackdropState()
-    val fabBlur = chromeBlurRadius()
+    // The chrome floats over the day, so it needs a recording that excludes itself. One
+    // recording feeds both the bar and the FAB — the same single pass the memo page uses.
+    val backdrop = rememberBackdropState()
+    // Status bar + 64dp app bar + the day selector and the progress line, which are chrome
+    // here: they stay put and the list slides under them.
+    val statusBarInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val chrome = rememberTopChrome(seedHeight = statusBarInset + 112.dp)
 
     LaunchedEffect(message) {
         message?.let {
@@ -111,22 +120,13 @@ fun TodoDayScreen(
     }
 
     Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("待办") },
-                actions = {
-                    IconButton(onClick = { viewModel.rollOverOverdue() }) {
-                        Icon(Icons.Filled.Update, contentDescription = "顺延过期待办")
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
-                )
-            )
-        },
+        // The chrome is drawn inside the content, not handed to the topBar slot: Material 3
+        // paints that slot before its content, so the list would cover the bar. See
+        // FrostedTopChrome.
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         floatingActionButton = {
             FrostedFab(
-                state = fabBackdrop,
+                state = backdrop,
                 onClick = { onAddTodo(state.date) },
                 modifier = Modifier.padding(bottom = bottomInset)
             ) {
@@ -134,90 +134,109 @@ fun TodoDayScreen(
             }
         },
         snackbarHost = { SnackbarHost(snackbarHostState) }
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .then(if (fabBlur != null) Modifier.backdropSource(fabBackdrop) else Modifier)
-                // Inside the recording, so the sample comes out opaque (see MainActivity).
-                .then(Modifier.tierPaper())
-                .padding(padding)
-        ) {
-            DaySelector(
-                date = state.date,
-                onShift = viewModel::shiftDay,
-                onPick = viewModel::selectDate,
-                onOpenCalendar = {
-                    val local = TimeUtils.toLocalDate(state.date)
-                    DatePickerDialog(
-                        context,
-                        { _, year, month, day ->
-                            viewModel.selectDate(TimeUtils.startOfDay(java.time.LocalDate.of(year, month + 1, day)))
+    ) { _ ->
+        Box(modifier = Modifier.fillMaxSize()) {
+            FrostedTopChrome(
+                state = chrome,
+                backdrop = backdrop,
+                bar = {
+                    TopAppBar(
+                        title = { Text("待办") },
+                        actions = {
+                            IconButton(onClick = { viewModel.rollOverOverdue() }) {
+                                Icon(Icons.Filled.Update, contentDescription = "顺延过期待办")
+                            }
                         },
-                        local.year,
-                        local.monthValue - 1,
-                        local.dayOfMonth
-                    ).show()
-                }
-            )
-
-            ProgressSummary(done = state.doneCount, total = state.total)
-
-            if (state.total == 0) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    EmptyState(
-                        icon = Icons.Outlined.CheckCircle,
-                        title = "今天有什么计划呢？",
-                        subtitle = "点右下角「+」添加一条待办"
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = chrome.barContainerColor()
+                        )
                     )
+
+                    DaySelector(
+                        date = state.date,
+                        onShift = viewModel::shiftDay,
+                        onPick = viewModel::selectDate,
+                        onOpenCalendar = {
+                            val local = TimeUtils.toLocalDate(state.date)
+                            DatePickerDialog(
+                                context,
+                                { _, year, month, day ->
+                                    viewModel.selectDate(TimeUtils.startOfDay(java.time.LocalDate.of(year, month + 1, day)))
+                                },
+                                local.year,
+                                local.monthValue - 1,
+                                local.dayOfMonth
+                            ).show()
+                        }
+                    )
+
+                    ProgressSummary(done = state.doneCount, total = state.total)
                 }
-            } else {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = 96.dp + bottomInset)
-                ) {
-                    items(state.active, key = { it.id }) { todo ->
-                        SwipeableTodoRow(
-                            todo = todo,
-                            onClick = { onEditTodo(todo.id) },
-                            onToggle = { viewModel.toggleDone(todo.id) },
-                            onDelete = { viewModel.delete(todo.id) },
-                            onStartFocus = { onStartFocus(todo.id) }
+            ) {
+                if (state.total == 0) {
+                    Box(
+                        modifier = Modifier.fillMaxSize().padding(top = chrome.height),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        EmptyState(
+                            icon = Icons.Outlined.CheckCircle,
+                            title = "今天有什么计划呢？",
+                            subtitle = "点右下角「+」添加一条待办"
                         )
                     }
-
-                    if (state.completed.isNotEmpty()) {
-                        item {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { viewModel.toggleCompletedSection() }
-                                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "已完成 ${state.completed.size}",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Icon(
-                                    imageVector = if (state.completedCollapsed) Icons.Filled.ExpandMore
-                                    else Icons.Filled.ExpandLess,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize().padding(top = chrome.containerTopPadding),
+                        contentPadding = PaddingValues(
+                            // The first row starts below the chrome; every row after it
+                            // scrolls under the frost.
+                            top = chrome.contentTopPadding + 8.dp,
+                            bottom = 96.dp + bottomInset
+                        )
+                    ) {
+                        items(state.active, key = { it.id }) { todo ->
+                            SwipeableTodoRow(
+                                todo = todo,
+                                onClick = { onEditTodo(todo.id) },
+                                onToggle = { viewModel.toggleDone(todo.id) },
+                                onDelete = { viewModel.delete(todo.id) },
+                                onStartFocus = { onStartFocus(todo.id) }
+                            )
                         }
-                        if (!state.completedCollapsed) {
-                            items(state.completed, key = { it.id }) { todo ->
-                                SwipeableTodoRow(
-                                    todo = todo,
-                                    onClick = { onEditTodo(todo.id) },
-                                    onToggle = { viewModel.toggleDone(todo.id) },
-                                    onDelete = { viewModel.delete(todo.id) },
-                                    onStartFocus = { onStartFocus(todo.id) }
-                                )
+
+                        if (state.completed.isNotEmpty()) {
+                            item {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { viewModel.toggleCompletedSection() }
+                                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "已完成 ${state.completed.size}",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Icon(
+                                        imageVector = if (state.completedCollapsed) Icons.Filled.ExpandMore
+                                        else Icons.Filled.ExpandLess,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            if (!state.completedCollapsed) {
+                                items(state.completed, key = { it.id }) { todo ->
+                                    SwipeableTodoRow(
+                                        todo = todo,
+                                        onClick = { onEditTodo(todo.id) },
+                                        onToggle = { viewModel.toggleDone(todo.id) },
+                                        onDelete = { viewModel.delete(todo.id) },
+                                        onStartFocus = { onStartFocus(todo.id) }
+                                    )
+                                }
                             }
                         }
                     }

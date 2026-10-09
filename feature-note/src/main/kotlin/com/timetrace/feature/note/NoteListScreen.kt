@@ -57,11 +57,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.timetrace.core.data.model.Note
@@ -76,18 +71,13 @@ import com.timetrace.core.data.repository.FolderRepository
 import com.timetrace.core.ui.components.ConfirmDialog
 import com.timetrace.core.ui.components.EmptyState
 import com.timetrace.core.ui.components.FrostedFab
-import com.timetrace.core.ui.theme.ChromeEdge
-import com.timetrace.core.ui.theme.FrostedFill
+import com.timetrace.core.ui.theme.FrostedTopChrome
 import com.timetrace.core.ui.theme.LocalBottomBarInset
-import com.timetrace.core.ui.theme.backdropSource
-import com.timetrace.core.ui.theme.chromeBlurRadius
-import com.timetrace.core.ui.theme.chromeFill
-import com.timetrace.core.ui.theme.chromeHighlight
+import com.timetrace.core.ui.theme.barContainerColor
+import com.timetrace.core.ui.theme.containerTopPadding
+import com.timetrace.core.ui.theme.contentTopPadding
 import com.timetrace.core.ui.theme.rememberBackdropState
-import com.timetrace.core.ui.theme.tierPaper
-import com.timetrace.core.ui.theme.topBarBlurRamp
-import com.timetrace.core.ui.theme.topBarBlurRadius
-import com.timetrace.core.ui.theme.topBarHeavyBlurRadius
+import com.timetrace.core.ui.theme.rememberTopChrome
 import com.timetrace.core.ui.util.rememberViewModel
 import kotlinx.coroutines.launch
 
@@ -134,30 +124,21 @@ fun NoteListScreen(
     // needs a recording of its own rather than the shell's: the shell's contains this
     // screen's chrome, and a layer cannot be sampled while it is being recorded.
     val screenBackdrop = rememberBackdropState()
-    val chromeBlur = chromeBlurRadius()
-    // The top bar's own radius, thinner than the bottom bar's on purpose (see Styles.kt),
-    // plus the heavy end of its gradient. Both are non-null exactly when chromeBlur is.
-    val topBarBlur = topBarBlurRadius() ?: chromeBlur ?: 0.dp
-    val topBarHeavyBlur = topBarHeavyBlurRadius()
-    // Cards enter the bar through its bottom edge, and the gradient is measured from there.
-    val topBarRamp = topBarBlurRamp(ChromeEdge.BOTTOM)
-
-    val density = LocalDensity.current
-    // How much room the list leaves at the top for the chrome. Seeded with the height the
-    // layout is designed around — status bar + 64dp app bar + 48dp chip row — so the very
-    // first frame is already right, then corrected by the measurement: selecting a folder
-    // adds a second line to the chrome and the list follows it instead of hiding under it.
+    // Seeded with the height the chrome is designed around — status bar + 64dp app bar +
+    // 48dp chip row — so the very first frame is already right; the measurement then takes
+    // over, and selecting a folder adds a second line to the chrome and the list follows it
+    // instead of hiding under it.
     val statusBarInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    var chromeHeight by remember { mutableStateOf(statusBarInset + 112.dp) }
-    var chromeOriginInRoot by remember { mutableStateOf(Offset.Zero) }
+    val chrome = rememberTopChrome(seedHeight = statusBarInset + 112.dp)
 
     // Where the scrolling content starts. Frosted, the list runs the full height and
     // reserves the chrome as *scroll* padding, so cards slide under the frost — that is
     // the whole effect. Flat, the chrome is opaque and the chip row has no surface of its
     // own, so a card sliding under it would ghost straight through the chips: there the
-    // scroll area simply starts below the chrome, exactly as it did before.
-    val scrollModifier = if (chromeBlur != null) Modifier else Modifier.padding(top = chromeHeight)
-    val listTopPadding = if (chromeBlur != null) chromeHeight + 8.dp else 12.dp
+    // scroll area simply starts below the chrome, exactly as it did before. Both numbers
+    // come from TopChrome, which is where the reasoning lives.
+    val scrollModifier = Modifier.padding(top = chrome.containerTopPadding)
+    val listTopPadding = chrome.contentTopPadding + 12.dp
 
     LaunchedEffect(Unit) {
         viewModel.messages.collect { snackbarHostState.showSnackbar(it) }
@@ -178,138 +159,17 @@ fun NoteListScreen(
         snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { _ ->
         Box(modifier = Modifier.fillMaxSize()) {
-            // Everything that scrolls lives inside this one recorded node, and the chrome
-            // below samples it.
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .then(if (chromeBlur != null) Modifier.backdropSource(screenBackdrop) else Modifier)
-                    // Inside the recording, so the sample comes out opaque (see MainActivity).
-                    .then(Modifier.tierPaper())
-            ) {
-        if (notes.isEmpty()) {
-            Box(
-                modifier = Modifier.fillMaxSize().padding(top = chromeHeight),
-                contentAlignment = Alignment.Center
-            ) {
-                EmptyState(
-                    icon = Icons.Outlined.Edit,
-                    title = "还没有备忘",
-                    subtitle = "点右下角「+」记下第一件事"
-                )
-            }
-        } else {
-            when (layout) {
-                NoteLayout.WATERFALL -> LazyVerticalStaggeredGrid(
-                    columns = StaggeredGridCells.Fixed(2),
-                    modifier = Modifier.fillMaxSize().then(scrollModifier),
-                    contentPadding = PaddingValues(
-                        start = 12.dp,
-                        // The first card starts below the chrome; every card after it
-                        // scrolls under the frost.
-                        top = listTopPadding,
-                        end = 12.dp,
-                        bottom = 12.dp + bottomInset
-                    ),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalItemSpacing = 10.dp
-                ) {
-                    items(notes, key = { it.id }) { note ->
-                        NoteCard(
-                            note = note,
-                            folderName = note.folderId?.let { folderNames[it] },
-                            time = shownTime(note),
-                            onClick = { onOpenNote(note.id) },
-                            onLongClick = { selected = note }
-                        )
-                    }
-                }
-
-                NoteLayout.LIST -> LazyColumn(
-                    modifier = Modifier.fillMaxSize().then(scrollModifier),
-                    contentPadding = PaddingValues(
-                        start = 12.dp,
-                        top = listTopPadding,
-                        end = 12.dp,
-                        bottom = 12.dp + bottomInset
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    items(notes, key = { it.id }) { note ->
-                        NoteCard(
-                            note = note,
-                            folderName = note.folderId?.let { folderNames[it] },
-                            time = shownTime(note),
-                            onClick = { onOpenNote(note.id) },
-                            onLongClick = { selected = note }
-                        )
-                    }
-                }
-
-                NoteLayout.COMPACT -> LazyColumn(
-                    modifier = Modifier.fillMaxSize().then(scrollModifier),
-                    contentPadding = PaddingValues(
-                        top = listTopPadding,
-                        bottom = 12.dp + bottomInset
-                    )
-                ) {
-                    items(notes, key = { it.id }) { note ->
-                        NoteCompactRow(
-                            note = note,
-                            time = shownTime(note),
-                            onClick = { onOpenNote(note.id) },
-                            onLongClick = { selected = note }
-                        )
-                        HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                    }
-                }
-            }
-        }
-            }
-
-            // ---- 顶栏 ------------------------------------------------------------------
-            //
-            // A *later sibling* than the list, which is the only way it can be drawn over
-            // it: Material 3's Scaffold paints its content after its topBar slot, so a bar
-            // handed to that slot always ends up underneath the list it is meant to float
-            // over. Drawn here it is also outside the recorded node, which is what makes
-            // sampling that recording legal — a layer cannot be sampled while it is being
-            // recorded.
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .fillMaxWidth()
-                    .onGloballyPositioned {
-                        chromeOriginInRoot = it.positionInRoot()
-                        chromeHeight = with(density) { it.size.height.toDp() }
-                    }
-            ) {
-                // Composed before the Column so it is drawn behind it: the frost is the
-                // chrome's background, not a wash over its text.
-                if (chromeBlur != null) {
-                    FrostedFill(
-                        state = screenBackdrop,
-                        panelOriginInRoot = chromeOriginInRoot,
-                        // 两段式渐变模糊：下沿 35dp，往上 35dp（本档上下同值＝平），遮罩 0。
-                        blurRadius = topBarBlur,
-                        heavyBlurRadius = topBarHeavyBlur,
-                        ramp = topBarRamp,
-                        scrim = chromeFill(ChromeEdge.BOTTOM),
-                        highlight = chromeHighlight()
-                    )
-                }
-                Column {
+            // Everything that scrolls is recorded inside FrostedTopChrome, and the chrome
+            // that samples it — the bar, and the FAB that floats above this Box — is a
+            // later sibling of it.
+            FrostedTopChrome(
+                state = chrome,
+                backdrop = screenBackdrop,
+                bar = {
                     TopAppBar(
                         title = { Text("备忘录") },
                         colors = TopAppBarDefaults.topAppBarColors(
-                            // Transparent while the panel behind it is frosted: the glass
-                            // roles are translucent by design, and painting one here would
-                            // wash the blur out from under the title.
-                            containerColor = if (chromeBlur != null) {
-                                Color.Transparent
-                            } else {
-                                MaterialTheme.colorScheme.background
-                            }
+                            containerColor = chrome.barContainerColor()
                         ),
                         actions = {
                             IconButton(onClick = onOpenSearch) {
@@ -367,6 +227,85 @@ fun NoteListScreen(
                         onRename = { folderPrompt = FolderPrompt.Rename(it.id, it.name) },
                         onDelete = { pendingFolderDelete = it }
                     )
+                }
+            ) {
+                if (notes.isEmpty()) {
+                    Box(
+                        modifier = Modifier.fillMaxSize().padding(top = chrome.height),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        EmptyState(
+                            icon = Icons.Outlined.Edit,
+                            title = "还没有备忘",
+                            subtitle = "点右下角「+」记下第一件事"
+                        )
+                    }
+                } else {
+                    when (layout) {
+                        NoteLayout.WATERFALL -> LazyVerticalStaggeredGrid(
+                            columns = StaggeredGridCells.Fixed(2),
+                            modifier = Modifier.fillMaxSize().then(scrollModifier),
+                            contentPadding = PaddingValues(
+                                start = 12.dp,
+                                // The first card starts below the chrome; every card after it
+                                // scrolls under the frost.
+                                top = listTopPadding,
+                                end = 12.dp,
+                                bottom = 12.dp + bottomInset
+                            ),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalItemSpacing = 10.dp
+                        ) {
+                            items(notes, key = { it.id }) { note ->
+                                NoteCard(
+                                    note = note,
+                                    folderName = note.folderId?.let { folderNames[it] },
+                                    time = shownTime(note),
+                                    onClick = { onOpenNote(note.id) },
+                                    onLongClick = { selected = note }
+                                )
+                            }
+                        }
+
+                        NoteLayout.LIST -> LazyColumn(
+                            modifier = Modifier.fillMaxSize().then(scrollModifier),
+                            contentPadding = PaddingValues(
+                                start = 12.dp,
+                                top = listTopPadding,
+                                end = 12.dp,
+                                bottom = 12.dp + bottomInset
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            items(notes, key = { it.id }) { note ->
+                                NoteCard(
+                                    note = note,
+                                    folderName = note.folderId?.let { folderNames[it] },
+                                    time = shownTime(note),
+                                    onClick = { onOpenNote(note.id) },
+                                    onLongClick = { selected = note }
+                                )
+                            }
+                        }
+
+                        NoteLayout.COMPACT -> LazyColumn(
+                            modifier = Modifier.fillMaxSize().then(scrollModifier),
+                            contentPadding = PaddingValues(
+                                top = listTopPadding,
+                                bottom = 12.dp + bottomInset
+                            )
+                        ) {
+                            items(notes, key = { it.id }) { note ->
+                                NoteCompactRow(
+                                    note = note,
+                                    time = shownTime(note),
+                                    onClick = { onOpenNote(note.id) },
+                                    onLongClick = { selected = note }
+                                )
+                                HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                            }
+                        }
+                    }
                 }
             }
         }

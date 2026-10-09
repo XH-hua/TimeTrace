@@ -43,3 +43,25 @@ INSERT INTO notes (id,title,content,createdAt,updatedAt,isPinned,isArchived,isDe
  ('n-28','年度目标','把项目做到能自己用一年不删；把书读完十二本；把体重降回大学时的数字。',1759470000000,1759470000000,0,0,0,NULL,NULL,1,'f-life',NULL,NULL,0),
  ('n-29','备份检查','密钥要单独备份；数据库导出成 JSON 存两份，一份放同步盘；导出之后要试一次导入，不能只看文件在。',1759480000000,1759480000000,0,0,0,NULL,NULL,0,'f-work',NULL,NULL,0),
  ('n-30','零碎想法','如果顶栏是悬浮的一块玻璃，那么列表滑动时它应该纹丝不动，只有背后的内容在动。这才是「玻璃压在上面」的感觉。',1759490000000,1759490000000,0,0,0,NULL,NULL,5,'f-idea',NULL,NULL,0);
+
+-- The todo tab has a frosted top bar too now, and an empty day has nothing to scroll
+-- under it. `date` has to be *today in the device's own timezone*: 'localtime' shifts the
+-- clock, 'start of day' truncates it there, and 'utc' shifts the result back — the
+-- documented way to land on local midnight rather than on UTC midnight.
+DELETE FROM todos;
+
+WITH RECURSIVE seq(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM seq WHERE x < 14)
+INSERT INTO todos (id,title,note,date,isDone,doneAt,reminderAt,reminderEnabled,priority,sortOrder,repeatRule,createdAt,updatedAt,isDeleted,deletedAt,remoteEtag,lastSyncedAt,isDirty)
+SELECT
+  'td-' || printf('%02d', x),
+  '待办 ' || printf('%02d', x),
+  CASE WHEN x % 3 = 0 THEN '把这一条慢慢滑到顶栏下面，看它是不是被糊掉了。' ELSE '' END,
+  strftime('%s','now','localtime','start of day','utc') * 1000,
+  CASE WHEN x > 10 THEN 1 ELSE 0 END,
+  CASE WHEN x > 10 THEN strftime('%s','now') * 1000 ELSE NULL END,
+  NULL, 0,
+  CASE WHEN x % 5 = 0 THEN 2 WHEN x % 3 = 0 THEN 1 ELSE 0 END,
+  x, 0,
+  strftime('%s','now') * 1000, strftime('%s','now') * 1000,
+  0, NULL, NULL, NULL, 0
+FROM seq;
