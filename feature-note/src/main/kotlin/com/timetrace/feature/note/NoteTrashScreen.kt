@@ -1,5 +1,6 @@
 package com.timetrace.feature.note
 
+import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,6 +44,8 @@ import com.timetrace.core.data.repository.NoteRepository
 import com.timetrace.core.data.util.TimeUtils
 import com.timetrace.core.ui.components.ConfirmDialog
 import com.timetrace.core.ui.components.EmptyState
+import com.timetrace.core.ui.theme.LocalMotion
+import com.timetrace.core.ui.theme.MotionDurations
 import com.timetrace.core.ui.util.rememberViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -54,6 +57,7 @@ fun NoteTrashScreen(
     val viewModel = rememberViewModel { NoteTrashViewModel(noteRepository) }
     val notes by viewModel.notes.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    val motion = LocalMotion.current
     var confirmEmpty by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<Note?>(null) }
 
@@ -82,46 +86,63 @@ fun NoteTrashScreen(
         },
         snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { padding ->
-        if (notes.isEmpty()) {
-            Box(
-                modifier = Modifier.fillMaxSize().padding(padding),
-                contentAlignment = Alignment.Center
-            ) {
-                EmptyState(icon = Icons.Outlined.Delete, title = "回收站是空的")
-            }
-        } else {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize().padding(padding),
-                contentPadding = PaddingValues(vertical = 8.dp)
-            ) {
-                items(notes, key = { it.id }) { note ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = note.displayTitle,
-                                style = MaterialTheme.typography.bodyLarge,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = note.deletedAt?.let { "删除于 ${TimeUtils.formatDateTime(it)}" } ?: "",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+        // Restoring the last note leaves an empty page behind; without a fade that reads
+        // as the screen breaking rather than as the trash being empty.
+        Crossfade(
+            targetState = notes.isEmpty(),
+            animationSpec = motion.tween(MotionDurations.BASE),
+            modifier = Modifier.fillMaxSize().padding(padding),
+            label = "trashBody"
+        ) { empty ->
+            if (empty) {
+                Box(
+                    modifier = Modifier.fillMaxSize().padding(padding),
+                    contentAlignment = Alignment.Center
+                ) {
+                    EmptyState(icon = Icons.Outlined.Delete, title = "回收站是空的")
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize().padding(padding),
+                    contentPadding = PaddingValues(vertical = 8.dp)
+                ) {
+                    items(notes, key = { it.id }) { note ->
+                        Row(
+                            modifier = Modifier
+                                // Restoring or purging one note is the whole interaction on
+                                // this page, so the row leaving and the gap closing is the
+                                // feedback. Without it the list just renumbers itself.
+                                .animateItem(
+                                    fadeInSpec = motion.tween(MotionDurations.BASE),
+                                    placementSpec = motion.itemPlacement,
+                                    fadeOutSpec = motion.tween(MotionDurations.FAST)
+                                )
+                                .fillMaxWidth()
+                                .padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = note.displayTitle,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = note.deletedAt?.let { "删除于 ${TimeUtils.formatDateTime(it)}" } ?: "",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            IconButton(onClick = { viewModel.restore(note.id) }) {
+                                Icon(Icons.Filled.RestoreFromTrash, contentDescription = "恢复")
+                            }
+                            IconButton(onClick = { pendingDelete = note }) {
+                                Icon(Icons.Filled.DeleteForever, contentDescription = "彻底删除")
+                            }
                         }
-                        IconButton(onClick = { viewModel.restore(note.id) }) {
-                            Icon(Icons.Filled.RestoreFromTrash, contentDescription = "恢复")
-                        }
-                        IconButton(onClick = { pendingDelete = note }) {
-                            Icon(Icons.Filled.DeleteForever, contentDescription = "彻底删除")
-                        }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
                     }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
                 }
             }
         }
