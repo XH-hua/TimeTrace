@@ -59,8 +59,58 @@ data class VisualSpec(
      * of blurred surfaces instead of one per card.
      */
     val chromeBlur: Dp? = null,
+    /**
+     * Blur radius for the **top** chrome specifically. Null falls back to [chromeBlur].
+     *
+     * The two ends of the screen are not the same surface. The bottom bar has to hold a row
+     * of labels against content climbing past it, so it keeps the deepest blur the tier
+     * owns. The top bar sits over a list that is mostly empty paper, and with the scrim
+     * carrying legibility the blur there only has to soften what slides under it — a
+     * thinner radius reads as the FAB's kind of glass rather than as a slab of frost.
+     *
+     * Null rather than a copied constant so the fallback is one obvious number: a tier that
+     * has not thought about the top bar gets exactly the old behaviour.
+     */
+    val topBarBlur: Dp? = null,
+    /**
+     * The heavy end of the top bar's blur gradient: the bar is [topBarBlur] at the edge
+     * content slides in at, then deepens to this value and stays there for the rest of the
+     * panel. Null falls back to [topBarBlur] — a flat bar, i.e. the pre-gradient behaviour.
+     *
+     * Two radii rather than one because a bar has two jobs: the near edge has to let a card
+     * be recognised as it crosses (a thin blur there), while everything above the chip row
+     * has to stop reading as type at all (a heavy one). One radius can only do one of them.
+     */
+    val topBarHeavyBlur: Dp? = null,
+    /**
+     * How much of the top bar, measured from its bottom edge, the blur gradient covers.
+     * 1f spends the whole panel on the ramp (the bottom bar's behaviour); the default leaves
+     * the far half flat so only the strip the content actually enters through is graded.
+     */
+    val topBarRampFromEdge: Float = 0.5f,
     /** How strongly the frosted chrome tints the backdrop it blurs. */
     val chromeTintAlpha: Float = 0.72f,
+    /**
+     * Tint over the blurred backdrop behind the top chrome. Null falls back to
+     * [chromeTintAlpha]. Separate from the bar's own because the FAB-style panel is a flat
+     * fill: with no gradient to fade the top and bottom edges, the single alpha is the only
+     * thing standing between the title and whatever card is under it.
+     */
+    val topTintAlpha: Float? = null,
+    /**
+     * The bottom bar's own tint alpha. Null falls back to [chromeTintAlpha]; 0 removes the
+     * bottom bar's mask entirely, leaving only the blurred sample.
+     *
+     * The bar wears a full [chromeScrim] ramp rather than a flat fill, so it keeps the
+     * fade that hides content at its far edge — but the mask colour it fades to is this one.
+     */
+    val bottomTintAlpha: Float? = null,
+    /** The bottom bar's base radius. Null falls back to [chromeBlur]. */
+    val bottomBarBlur: Dp? = null,
+    /** The bottom bar's heavy end, same meaning as [topBarHeavyBlur]. Null means no gradient. */
+    val bottomBarHeavyBlur: Dp? = null,
+    /** How much of the bottom bar, from its top edge, the gradient covers. */
+    val bottomBarRampFromEdge: Float = 0.5f,
     /** Alpha of the glass lip along the top edge of frosted chrome. */
     val chromeHairlineAlpha: Float = 0f,
     /**
@@ -302,15 +352,25 @@ private val GlassSpec = VisualSpec(
     // the bar looks like an ordinary translucent panel. Letting the blur carry the texture
     // and the tint carry the opacity is what actually reads as frosted.
     //
-    // 44dp is well past the radius where a line of type is a smear, and the ramp handles
-    // the rest: the sample is faded in from the edge the content slides in at, so the
-    // gradient comes from the mask rather than from a second blur — one layer can only
-    // carry one render effect, and drawing the sample into a second layer to get a second
-    // one costs that layer its effect entirely (measured: the FAB sharing it went sharp).
+    // 44dp 是"不指定任何专用半径"时的兜底值；本轮顶栏/底栏都显式给了自己的数
+    // （35dp → 底栏重端 50dp），所以这条现在只服务于没有单独设置的表面（比如 FAB）。
     chromeBlur = 44.dp,
+    // 顶栏与底栏现在同一套做法：两段式渐变模糊。底栏 35dp → 50dp，顶栏 35dp → 35dp
+    // （用户这轮把两者模糊都定成 35，底栏的重端定成 50）。渐变带都占栏高的一半，
+    // 顶栏从下沿往上、底栏从上沿往下。
+    topBarBlur = 35.dp,
+    topBarHeavyBlur = 35.dp,
+    topBarRampFromEdge = 0.5f,
+    // 底栏同款渐变：上沿 35dp → 50dp 后恒定，渐变占上半，下半恒定。
+    bottomBarBlur = 35.dp,
+    bottomBarHeavyBlur = 50.dp,
+    bottomBarRampFromEdge = 0.5f,
     // Light enough that the Gaussian blur is what you see, solid enough that the row of
     // labels keeps its contrast against whatever is scrolling by.
     chromeTintAlpha = 0.78f,
+    // 顶栏与底栏遮罩都定为 30%（用户这一轮的指定值）；调参面板可临时改，不写入档位。
+    topTintAlpha = 0.30f,
+    bottomTintAlpha = 0.30f,
     // No lip: the bar is meant to dissolve into the page, and a hairline on top of a
     // gradient read as a seam.
     chromeHairlineAlpha = 0f,
@@ -338,10 +398,22 @@ private val LiquidGlassSpec = VisualSpec(
     panelBorderAlpha = 0.24f,
     cornerScale = 1.3f,
     chromeBlur = 56.dp,
+    // Same two-stage treatment as 毛玻璃, but a step lighter throughout: the clearer of the
+    // two tiers is supposed to stay recognisable as the clearer one.
+    topBarBlur = 35.dp,
+    topBarHeavyBlur = 35.dp,
+    topBarRampFromEdge = 0.5f,
+    // Same graded blur on this tier's bottom bar as on 毛玻璃's; the tier still separates
+    // itself with its lip, its highlight and its thinner tint.
+    bottomBarBlur = 35.dp,
+    bottomBarHeavyBlur = 50.dp,
+    bottomBarRampFromEdge = 0.5f,
     // Deliberately much clearer than 毛玻璃: the two tiers have to be told apart at a
     // glance, so this one is "clear glass" (thin scrim, strong highlight, wide blur) and
     // the other is "matte frost" (solid scrim, narrow blur).
     chromeTintAlpha = 0.62f,
+    topTintAlpha = 0.30f,
+    bottomTintAlpha = 0.30f,
     chromeHairlineAlpha = 0.34f,
     chromeHighlightAlpha = 0.30f,
     fabScrimAlpha = 0.42f

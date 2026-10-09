@@ -22,6 +22,9 @@
 | v0.6.4 | 底栏模糊参数调整（此版本仍未真正模糊，见 26 节） | ⚠️ 已被 0.6.5 取代 |
 | v0.6.5 | 模糊真正作用到内容（效果移到被记录的 layer 上） | ✅ 完成并实机验证（26 节） |
 | v0.6.6 | 录制层不透明化收尾；顶栏模糊回退待做 | ✅ 完成并实机验证（**27 节，最新**） |
+| v0.6.7 | 顶栏也糊了；「低内存」标签不再静默关掉模糊 | ✅ 完成并实机验证（28 节） |
+| v0.6.8 | 背景模糊取样层的真正根因；两栏统一渐变模糊的起点 | ✅ 完成并实机验证（29 节） |
+| v0.6.8+ | 两栏统一的两段式渐变模糊 + 开发者模式（持久化调参，**未提交**） | 🚧 工作区改动，见 **31 节** |
 | v0.6+ | 动画、自定义主题色、按分级挑默认档 | ⬜ 待做（21 节有方案） |
 | v0.5(文档)/v0.7/v1.0 | 桌面小组件 / 平板折叠屏 / 打磨 | ⬜ 未开始 |
 
@@ -1436,6 +1439,110 @@ layer.record(...) {
 - **造测试数据**（比用 UI 一条条敲快得多）：`adb shell am force-stop com.timetrace.app` → `adb push seed.sql /data/local/tmp/` → `adb shell "cat /data/local/tmp/seed.sql | run-as com.timetrace.app sqlite3 databases/timetrace.db"` → 重新启动。表结构见 `notes`（title/content/createdAt/updatedAt/isPinned/isArchived/isDeleted/color/isDirty 都是 NOT NULL）。
 - **驱动 UI 的坐标**（1080x2400）：设置齿轮 `(1007,213)` → 外观 `(86,369)` → 毛玻璃 chip `(587,1117)` → 确认「仍然使用」`(792,1540)`。
 - **判断「到底糊没糊」不要靠眼睛看截图**（这一轮就是被这个骗了三回）：在 `backdropSource` 末尾临时删掉 `drawContent()`、只留 `translate(0f, 400f) { drawLayer(layer) }`——画面若纹丝不动，说明取样层是空的（29.2 的探针）。另一个快速判据：给任意可见元素加 `Modifier.blur(20.dp)`，能糊就说明设备侧没问题。
+
+---
+
+## 31. v0.6.8+（2026-10-08/09）：两栏统一的两段式渐变模糊 + 开发者模式（**未提交，工作区有改动**）
+
+> 这一轮是**用户主导的观感试验**，从「顶栏换成 FAB 同款材质」开始，最后变成两栏同一套渐变模糊 + 一个持久化的调参入口。**代码尚未 git commit**，最后一个提交仍是 `d365a3e`，改动全在工作区。
+
+### 31.1 结论先说
+
+- **模糊管线不用怀疑**：29 节的修复是有效的。这一轮用 logcat 打点确认过 `FrostedFill` 在画、`drawRecorded` 拿到的取样层是满屏 `1080x2400`、`Modifier.blur` 在模拟器上真的生效。之前几轮反复「看起来没糊」的原因是**取样层里当时没有内容**（滚动位置在顶部，栏后面是空背景），不是管线坏了。
+- **两栏现在都是「一段渐变 + 一段恒定」**的两遍模糊，参数由 `BarTuning` 决定，默认值即出厂观感。
+- 新增 **设置 · 开发者模式**：开关（每次开启弹免责声明）+ 分组滑杆 + **持久化** + 恢复默认值。
+
+### 31.2 新增的两段式渐变模糊（`Backdrop.kt`）
+
+`FrostedFill` 多了一个 `heavyBlurRadius`，于是面板可以画**两遍**：
+
+1. **轻的那遍**：`blurRadius`，铺满整个面板、不透明 —— 保证栏整体不透明，底下的实时像素永远没有投票权。
+2. **重的那遍**：`heavyBlurRadius`，**自己的离屏层** + 自己的 `blur`，再用 `DstIn` 遮罩把 alpha 从内容钻进来的那条边（0）拉到 b 点（1），b 点之后恒为 1。
+
+关键坑：**重的那遍必须单独离屏**，否则 `DstIn` 会连下面那层轻模糊一起清掉，渐变带会变成一条透明的洞。
+
+`ChromeRamp` 增加了 `fromEdgeFraction`（渐变带占栏高的比例）：
+
+- `>= 0.99` 走老的 `RAMP_CURVE`（逐停点不变，底栏原来那条渐变行为不变）；
+- 否则把曲线压缩到 `[0, fraction]`，再补一个 `fraction → 1f` 的停点把它拉平。
+
+`rampMask(lightestAt, fromEdgeFraction)` 负责镜像（`TOP` 用于底栏：内容从上沿进来；`BOTTOM` 用于顶栏）。
+
+### 31.3 两栏的读法（**这是下次改参数前必须看懂的部分**）
+
+设内容钻进来那条边为 a，渐变结束处为 b，栏的另一头为 c：
+
+| 参数 | 管哪儿 | 单位 |
+|---|---|---|
+| `blur` | **a 点**（顶栏下沿 / 底栏上沿） | dp |
+| `heavyBlur` | **b→c 段**，恒定 | dp |
+| `tintAlpha` | 盖在模糊样本上的**染色浓度**（不是糊度） | alpha 0..1 |
+| `rampFromEdge` | **a→b 占栏高的比例** | 0..1 |
+
+一句话：**前两个是"糊多少"，第三个是"盖多实"，第四个是"糊得多快"**。`heavyBlur` 会被 `maxOf(heavy, base)` 夹住，防止两遍顺序反过来。
+
+### 31.4 出厂默认值（改这里就等于改出厂观感）
+
+在 `core-ui/.../theme/VisualTuning.kt` 的 `VisualTuningState.DEFAULTS`：
+
+| | blur | heavyBlur | tintAlpha | rampFromEdge |
+|---|---|---|---|---|
+| 顶栏 | 10dp | 80dp | 0.85 | 0.10 |
+| 底栏 | 10dp | 80dp | 0.85 | **0.40** |
+| FAB | 10dp | — | 0.85 | — |
+
+三者由 `VisualTuningState` 统一承载，**档位表（`Styles.kt`）不再自己写栏的数字**（`topBar*` / `bottomBar*` 字段仍在，作为没有 tuning 时的兜底）。`core-data` 里的 `BarTuning` 是它的持久化镜像（两侧各有一份默认值，改的时候要一起改）。
+
+### 31.5 开发者模式（`SettingsScreen.kt` + DataStore）
+
+- 入口：**设置 → 开发者模式**（在「关于」上一行）。
+- 总开关默认关；**每次开启都弹免责声明**，点「我已了解，启用」才写入 `developer_mode = true`；关闭不需要确认。
+- 未启用时只显示开关与一段说明，调节项不渲染。
+- 分组：`开关` / `顶栏` / `底栏` / `悬浮按钮（FAB）` / `全部`。每条滑杆下面有一行说明它管哪一段（就是 31.3 那张表）。
+- **持久化**：写 `SettingsRepository.setBarTuning()` → DataStore（`floatPreferencesKey`，逐个字段读、缺省回落默认）。实测：拖动 → 杀进程 → 重开，值仍在。
+- **恢复默认值**：在「全部」组里，一键写回 `BarTuning.DEFAULTS`。
+- **FAB 仍是只读**：展示「跟随顶栏 · 模糊 10 dp · 遮罩 85%」。FAB 的模糊走新函数 `fabBlurRadius()`、遮罩走 `fabTint()` 的 tuning 分支，值和顶栏一致但**没有独立滑杆**。
+
+### 31.6 顺手合并的东西
+
+- `chromeScrim()` / `chromeTopFill()` 合并成 **`chromeFill(lightestAt)`**：同一个渐变，顶栏从上沿实色往下淡、底栏从上沿淡往下实色，两条栏不再各写一套。`chromeBlurRamp()` 已删除（由 `topBarBlurRamp` / `bottomBarBlurRamp` 取代）。
+- `Styles.kt` 不再描述两条栏的半径与染色（数字搬到 31.4 那张表），避免两处默认值打架。
+
+### 31.7 验证与截图（都在 `tools/captures/`）
+
+- `dev-03-enabled.png`：开发者模式页面（滑块 + 每条说明 + 开关）。
+- `dev-05-list.png`：新默认值下两栏的实际观感。
+- `try-*` / `tune-*` / `probe-*`：这一路的中间过程（含 FAB 同款、无遮罩、12/17/24/35dp 各档、以及 29.2 探针的复现）。
+- 自动化脚本仍是 `tools/ui-drive.ps1`；这一轮另加了三个小工具（都是 ASCII，可直接用）：
+  - `tools/seed-topbar-try.sql`：30 条备忘 + 4 个文件夹，专门用来把列表撑到能滚。
+  - `tools/crop-zoom.py`：裁剪 + 放大截图（判断模糊是否真在起作用时很省事）。
+  - `tools/shot-diff.py` / `tools/edge-energy.py`：按区域算像素差 / 边缘能量。
+- APK：`C:\Example\Workspace\TimeTrace-0.6.8-dev-mode.apk`（release 签名，`versionCode 18` / `versionName 0.6.8` 未动）。
+
+### 31.8 这一轮踩到的坑（值得单独记）
+
+1. **不要用 PowerShell 的 `Get-Content` / `Set-Content` 切分带中文的 Kotlin 文件。** 这一轮这么做把 `SettingsScreen.kt` 的中文全写成了乱码（`.head`/`.tail` 拼接时编码被改写）。**已从 `TimeTrace-backup-20261008-2256` 恢复**并重做改动。改这类文件只用编辑工具做定点替换。
+2. **release 包不能用 `run-as`**（`package not debuggable`），所以灌测试数据必须用 **debug** 包；验证观感时先用 debug 灌数据，最后再装 release 冒烟。
+3. **模拟器 `-gpu host` 起的时候崩过一次**（access violation，没抓到原因），重启后数据还在。
+4. **`uiautomator dump` 的坐标与 `input tap` 是一致的**（1080x2400，状态栏不额外偏移）。但**外观/开发者页面本身可滚动**，拖动滑杆时轻微纵向移动会让页面滚动，导致"滑到隔壁滑杆"；自动化里务必先 dump 出 `android.widget.SeekBar` 的 bounds 再按中心点操作。
+5. **滑杆的 `Slider` 需要点/拖到它自己的轨道上**，点行标题不会跨到滑杆；开关是 `android.view.View` + `checkable=true`，要按 bounds 点。
+
+### 31.9 备份与安全点
+
+- 目录快照：`C:\Example\Workspace\TimeTrace-backup-20261008-2256`（源码 + keystore + tools，不含 `build/` `.gradle/`）。
+- git 安全点：分支 `pre-topbar-frost` + 标签 `v0.6.8-pre-topbar-frost`，都指向 `d1f6acb`。
+- **本轮改动未提交**；要回到干净状态：`git checkout pre-topbar-frost -- .`（或 `git stash`）。
+
+### 31.10 还没做的（下次接着做）
+
+1. **把改动提交**（或先 stash 掉再决定保留哪一部分）。目前 `HANDOFF.md`、`README.md` 之外的改动文件是：
+   `core-ui` 的 `Backdrop.kt` / `Styles.kt` / `Theme.kt` / `VisualTuning.kt`（新）/ `components/FrostedFab.kt`、
+   `core-data` 的 `settings/AppSettings.kt` / `settings/SettingsRepository.kt`、
+   `feature-note` 的 `NoteListScreen.kt`、`app` 的 `MainActivity.kt` / `SettingsScreen.kt`。
+2. **顶栏模糊推广到待办 / 专注 / 统计**（仍是 30.2 第 1 条，备忘录页就是模板）。
+3. **真机性能**：现在两条栏各跑两遍模糊（顶栏 + 底栏共 4 遍），**必须上真机量帧时间**。开发者模式里的重端模糊默认 80dp 是很大的值，如果真机掉帧，先怀疑它。
+4. **调参面板成熟后要么删掉、要么转正**：现在的定位是"试验开关"。如果这套参数定下来了，可以把 31.4 的表当成唯一出处、把开发者模式整段删掉（连同 `BarTuning` 与三处 DataStore 键）。
+5. **液态玻璃档没有跟着这一轮走完**：它仍有自己的 35/35/30% 设定，观感与毛玻璃的差距需要重新确认。
 
 
 

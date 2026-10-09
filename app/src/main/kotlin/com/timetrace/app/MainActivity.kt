@@ -53,21 +53,26 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.timetrace.core.data.di.AppContainer
 import com.timetrace.core.data.settings.AppSettings
+import com.timetrace.core.data.settings.BarTuning
 import com.timetrace.core.data.settings.ThemeMode
 import com.timetrace.core.data.settings.VisualStyle as SettingsVisualStyle
 import com.timetrace.core.data.util.TimeUtils
 import com.timetrace.core.ui.theme.ChromeEdge
 import com.timetrace.core.ui.theme.FrostedFill
 import com.timetrace.core.ui.theme.LocalBottomBarInset
-import com.timetrace.core.ui.theme.LocalVisualSpec
+import com.timetrace.core.ui.theme.LocalVisualTuning
 import com.timetrace.core.ui.theme.TimeTraceTheme
+import com.timetrace.core.ui.theme.VisualTuningState
 import com.timetrace.core.ui.theme.backdropSource
-import com.timetrace.core.ui.theme.chromeBlurRamp
+import com.timetrace.core.ui.theme.bottomBarBlurRadius
+import com.timetrace.core.ui.theme.bottomBarBlurRamp
+import com.timetrace.core.ui.theme.bottomBarHeavyBlurRadius
+import com.timetrace.core.ui.theme.chromeFill
 import com.timetrace.core.ui.theme.chromeHairlineOrNull
 import com.timetrace.core.ui.theme.chromeHighlight
-import com.timetrace.core.ui.theme.chromeScrim
 import com.timetrace.core.ui.theme.glassLip
 import com.timetrace.core.ui.theme.rememberBackdropState
+import com.timetrace.core.ui.theme.rememberVisualTuningState
 import com.timetrace.core.ui.theme.scrimColor
 import com.timetrace.core.ui.theme.tierPaper
 import com.timetrace.core.ui.theme.VisualStyle as ThemeVisualStyle
@@ -90,6 +95,11 @@ class MainActivity : ComponentActivity() {
         setContent {
             val settings by container.settings.settings
                 .collectAsStateWithLifecycle(initialValue = AppSettings())
+            // One tuning snapshot for the whole app: the bars and the FAB read it, the
+            // developer page writes through the repository. It is rebuilt from the persisted
+            // numbers, so a value survives a restart, and a slider drag travels the same path
+            // as 恢复默认值.
+            val visualTuning = rememberVisualTuningState(settings.barTuning.toThemeTuning())
 
             TimeTraceTheme(
                 darkTheme = when (settings.themeMode) {
@@ -100,9 +110,11 @@ class MainActivity : ComponentActivity() {
                 dynamicColor = settings.dynamicColor,
                 visualStyle = settings.visualStyle.toThemeStyle()
             ) {
-                Surface(modifier = Modifier.fillMaxSize(), color = Color.Transparent) {
-                    NotificationPermissionRequest()
-                    AppShell(container = container, syncRepository = syncRepository)
+                CompositionLocalProvider(LocalVisualTuning provides visualTuning) {
+                    Surface(modifier = Modifier.fillMaxSize(), color = Color.Transparent) {
+                        NotificationPermissionRequest()
+                        AppShell(container = container, syncRepository = syncRepository)
+                    }
                 }
             }
         }
@@ -123,6 +135,23 @@ internal fun SettingsVisualStyle.toThemeStyle(): ThemeVisualStyle = when (this) 
     SettingsVisualStyle.GLASS -> ThemeVisualStyle.GLASS
     SettingsVisualStyle.LIQUID_GLASS -> ThemeVisualStyle.LIQUID_GLASS
 }
+
+/**
+ * The persisted bar numbers against the theme's view of them. Same reason as the tier
+ * mapping above: core-ui cannot see core-data's settings types.
+ */
+internal fun BarTuning.toThemeTuning(): VisualTuningState = VisualTuningState(
+    topBlur = topBlur,
+    topHeavyBlur = topHeavyBlur,
+    topTintAlpha = topTintAlpha,
+    topRampFromEdge = topRampFromEdge,
+    bottomBlur = bottomBlur,
+    bottomHeavyBlur = bottomHeavyBlur,
+    bottomTintAlpha = bottomTintAlpha,
+    bottomRampFromEdge = bottomRampFromEdge,
+    fabBlur = fabBlur,
+    fabTintAlpha = fabTintAlpha
+)
 
 /** Android 13+ needs an explicit grant before reminders can be posted. */
 @Composable
@@ -184,9 +213,9 @@ private fun AppShell(container: AppContainer, syncRepository: SyncRepository) {
     // Frosted chrome. The bar is the only surface that gets a real blur: it is the one
     // piece that permanently sits over content, so one recorded backdrop and one blur
     // pass cover it, while a blur per list card would cost a pass per card.
-    val spec = LocalVisualSpec.current
     val backdrop = rememberBackdropState()
-    val blurRadius = spec.chromeBlur
+    val blurRadius = bottomBarBlurRadius()
+    val heavyBlurRadius = bottomBarHeavyBlurRadius()
     val frosted = blurRadius != null && showBottomBar
     var barOriginInRoot by remember { mutableStateOf(Offset.Zero) }
 
@@ -206,12 +235,12 @@ private fun AppShell(container: AppContainer, syncRepository: SyncRepository) {
                         state = backdrop,
                         panelOriginInRoot = barOriginInRoot,
                         blurRadius = blurRadius,
-                        scrim = chromeScrim(),
-                        highlight = chromeHighlight(),
-                        // Content climbs out from under this bar through its top edge, so
-                        // that is the end that stays legible and the blur deepens towards
-                        // the bottom of the screen.
-                        ramp = chromeBlurRamp(ChromeEdge.TOP)
+                        // 底栏同款两段式渐变：上沿 35dp → 50dp 后恒定。内容从这条边爬上
+                        // 来，所以渐变从 top 边算起；遮罩仍走渐变（15%，远端实、近端淡）。
+                        heavyBlurRadius = heavyBlurRadius,
+                        ramp = bottomBarBlurRamp(ChromeEdge.TOP),
+                        scrim = chromeFill(ChromeEdge.TOP),
+                        highlight = chromeHighlight()
                     )
                 }
                 NavigationBar(

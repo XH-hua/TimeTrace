@@ -20,8 +20,8 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.unit.dp
 import com.timetrace.core.ui.theme.BackdropState
 import com.timetrace.core.ui.theme.FrostedFill
-import com.timetrace.core.ui.theme.chromeBlurRadius
 import com.timetrace.core.ui.theme.chromeHighlight
+import com.timetrace.core.ui.theme.fabBlurRadius
 import com.timetrace.core.ui.theme.fabTint
 import com.timetrace.core.ui.theme.panelBorderColor
 
@@ -41,7 +41,7 @@ fun FrostedFab(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
-    val radius = chromeBlurRadius()
+    val radius = fabBlurRadius()
     val shape = FloatingActionButtonDefaults.shape
     val frosted = radius != null
     var originInRoot by remember { mutableStateOf(Offset.Zero) }

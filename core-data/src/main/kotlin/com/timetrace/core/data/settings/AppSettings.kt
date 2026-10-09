@@ -52,6 +52,40 @@ enum class FocusFlow {
     AUTO_ALL
 }
 
+/**
+ * The frosted bars' rendering numbers, exposed through 开发者模式.
+ *
+ * Stored as a group because they are only meaningful together, and because keeping them in
+ * one object gives a single place to describe "the shipped values" — [DEFAULTS] is what 恢复
+ * 默认值 restores. Values here are always the ones the bars draw with; 开发者模式 only gates
+ * whether they can be *edited*, so turning the switch off never silently changes the look.
+ *
+ * Units: radii are dp, alphas are 0..1, ramp fractions are the share of the bar's height the
+ * blur gradient covers (0..1).
+ */
+data class BarTuning(
+    val topBlur: Float = 10f,
+    val topHeavyBlur: Float = 80f,
+    val topTintAlpha: Float = 0.85f,
+    val topRampFromEdge: Float = 0.10f,
+    val bottomBlur: Float = 10f,
+    val bottomHeavyBlur: Float = 80f,
+    val bottomTintAlpha: Float = 0.85f,
+    val bottomRampFromEdge: Float = 0.40f,
+    /**
+     * The floating action button. Its blur and tint ride the same path as the top bar's own
+     * numbers, so a tuned top bar and its FAB stay the same material; there are no separate
+     * FAB sliders yet, which is why this pair is documented rather than exposed.
+     */
+    val fabBlur: Float = 10f,
+    val fabTintAlpha: Float = 0.85f
+) {
+    companion object {
+        /** What 恢复默认值 writes back. */
+        val DEFAULTS = BarTuning()
+    }
+}
+
 data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val dynamicColor: Boolean = true,
@@ -101,5 +135,14 @@ data class AppSettings(
     // There is deliberately no "Wi-Fi only" flag: sync never runs on its own, so the
     // only thing a gate could do is refuse a tap the user just made. The settings page
     // warns about the traffic instead.
-    val lastSyncAt: Long? = null
+    val lastSyncAt: Long? = null,
+
+    /**
+     * Whether the developer section is unlocked. Off by default and re-confirmed with a
+     * disclaimer every time it is turned on — the numbers inside ship as experiments.
+     */
+    val developerMode: Boolean = false,
+
+    /** The bars' rendering numbers. Always applied; see [BarTuning]. */
+    val barTuning: BarTuning = BarTuning()
 )
