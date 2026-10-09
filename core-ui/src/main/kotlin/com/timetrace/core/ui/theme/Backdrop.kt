@@ -74,14 +74,26 @@ private val RAMP_CURVE = listOf(
 )
 
 /** [RAMP_CURVE] as a DstIn mask, anchored at whichever edge the content emerges from. */
-private fun rampMask(lightestAt: ChromeEdge): Brush {
-    val stops = when (lightestAt) {
-        ChromeEdge.TOP -> RAMP_CURVE
+private fun rampMask(lightestAt: ChromeEdge, fromEdgeFraction: Float): Brush {
+    val fraction = fromEdgeFraction.coerceIn(0.01f, 1f)
+    val stops = when {
+        // The whole panel is the ramp: the original behaviour, kept stop for stop.
+        fraction >= 0.99f -> RAMP_CURVE
+        // Otherwise the curve is compressed into the strip nearest the light edge and then
+        // held at 1 for the rest of the panel — one extra stop, and the flat part costs
+        // nothing because it is a constant in a gradient.
+        else -> buildList {
+            addAll(RAMP_CURVE.map { (position, alpha) -> position * fraction to alpha })
+            add(1f to 1f)
+        }
+    }
+    val anchored = when (lightestAt) {
+        ChromeEdge.TOP -> stops
         // Mirrored: the fade has to start at the far edge and finish at position 0.
-        ChromeEdge.BOTTOM -> RAMP_CURVE.reversed().map { (position, alpha) -> (1f - position) to alpha }
+        ChromeEdge.BOTTOM -> stops.reversed().map { (position, alpha) -> (1f - position) to alpha }
     }
     return Brush.verticalGradient(
-        colorStops = stops.map { (position, alpha) -> position to Color.Black.copy(alpha = alpha) }
+        colorStops = anchored.map { (position, alpha) -> position to Color.Black.copy(alpha = alpha) }
             .toTypedArray()
     )
 }
@@ -95,7 +107,14 @@ private fun rampMask(lightestAt: ChromeEdge): Brush {
  */
 data class ChromeRamp(
     /** The edge the content emerges from: the end of the panel that stays clear. */
-    val lightestAt: ChromeEdge
+    val lightestAt: ChromeEdge,
+    /**
+     * How much of the panel, measured from [lightestAt], the gradient gets. Beyond it the
+     * heavy blur is flat. 1f spends the whole panel on the ramp; the top bar asks for less,
+     * so its gradient is confined to the strip a card actually crosses and the title area
+     * above it is uniformly deep.
+     */
+    val fromEdgeFraction: Float = 1f
 )
 
 @Composable
@@ -149,6 +168,11 @@ fun Modifier.backdropSource(state: BackdropState): Modifier = this
  * and win, and no amount of blur makes any difference. Given an opaque recording, [scrim]
  * is free to be as light as the tier likes: it is there for legibility, not to hide
  * anything.
+ *
+ * When [heavyBlurRadius] is set the panel is drawn twice — once at [blurRadius] over the
+ * whole panel, once at the heavier radius masked to the strip nearest [ramp]'s light edge.
+ * That is the gradient: a card crossing the edge is smeared by the light radius and then
+ * deepens into the heavy one, instead of being cut from "sharp" to "flat blur".
  */
 @Composable
 fun BoxScope.FrostedFill(
@@ -159,8 +183,15 @@ fun BoxScope.FrostedFill(
     highlight: Brush? = null,
     /** How far down the panel the specular wash reaches. */
     highlightFraction: Float = 0.45f,
-    ramp: ChromeRamp? = null
+    ramp: ChromeRamp? = null,
+    /** The far end of the gradient. Null with a [ramp] means the panel is flat. */
+    heavyBlurRadius: Dp? = null,
 ) {
+    val graded = ramp != null && heavyBlurRadius != null
+
+    // The light pass, and — when graded — the mask that holds the heavy pass to the strip
+    // nearest the light edge. Offscreen either way: the mask must reach only the sample
+    // drawn inside this layer, or it would punch a see-through band in the list itself.
     Box(
         modifier = Modifier
             .matchParentSize()
@@ -193,6 +224,27 @@ fun BoxScope.FrostedFill(
             }
     )
 
+    // The heavy pass: its own offscreen layer, its own blur, and the same mask. Drawn on
+    // top of the light pass so the two genuine radii blend where the mask climbs.
+    if (graded) {
+        val gradedRamp = ramp!!
+        val heavy = heavyBlurRadius!!
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .blur(heavy, edgeTreatment = BlurredEdgeTreatment.Rectangle)
+                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                .drawWithContent {
+                    clipRect { drawRecorded(state, panelOriginInRoot) }
+                    drawRect(
+                        brush = rampMask(gradedRamp.lightestAt, gradedRamp.fromEdgeFraction),
+                        blendMode = BlendMode.DstIn
+                    )
+                    drawContent()
+                }
+        )
+    }
+
     // The scrim and the highlight sit above the sample, unblurred: a gradient that has been
     // blurred is just a softer gradient, and the lip has to stay crisp.
     Box(
@@ -222,14 +274,18 @@ private fun DrawScope.drawRecorded(state: BackdropState, panelOriginInRoot: Offs
 }
 
 /**
- * The ramp: the light blur painted opaque across the whole panel, then the heavy one laid
- * over it in strips whose alpha climbs from the emerging edge inwards.
+ * The ramp: the light blur painted across the whole panel, then the heavy one laid over it
+ * with a mask whose alpha climbs from the emerging edge inwards and then stays at 1.
  *
- * Strips rather than a gradient mask, because two alpha-blended draws of two *blurred*
- * images would leave a ghost of the sharp content in the seam. Here strip i shows
- * `(1-a)·light + a·heavy`: the light pass underneath is opaque across the full panel, so
- * whatever the strips do on top of it, the panel as a whole stays opaque and the live
- * pixels below never get a vote.
+ * Two draws rather than one, because the point of the gradient is to blend *between two
+ * radii*: strip i shows `(1-a)·light + a·heavy`. The light pass underneath is opaque across
+ * the full panel, so the panel as a whole stays opaque and the live pixels below never get
+ * a vote — which is why a plain alpha-blended pair of blurred images is not used here (it
+ * leaves a ghost of the sharp content in the seam).
+ *
+ * The heavy pass goes through an offscreen layer so the mask reaches only its own pixels:
+ * without that, `DstIn` would also clear the opaque light pass underneath it, and the panel
+ * would develop a see-through band exactly where the gradient is.
  */
 private fun DrawScope.drawRamped(
     state: BackdropState,
@@ -239,12 +295,13 @@ private fun DrawScope.drawRamped(
     val layer = state.layer
     if (layer.size.width <= 0) return
     val offset = state.originInRoot - panelOriginInRoot
+    // The light end, the full panel, opaque.
     clipRect { translate(offset.x, offset.y) { drawLayer(layer) } }
-    // Keep the sample only where the ramp says so. Everything the mask clears is the live
-    // content, still sharp: that is the light end of the gradient, and it is why the ramp
-    // needs no second blur — a card crossing the edge is blended from sharp to frosted
-    // instead of being cut from one radius to another.
-    drawRect(brush = rampMask(ramp.lightestAt), blendMode = BlendMode.DstIn)
+    // The heavy end, faded in from the edge the content arrives through.
+    drawRect(
+        brush = rampMask(ramp.lightestAt, ramp.fromEdgeFraction),
+        blendMode = BlendMode.DstIn
+    )
 }
 
 /**

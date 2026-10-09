@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -26,6 +27,7 @@ class SettingsRepository(context: Context) {
 
     val settings: Flow<AppSettings> = store.data.map { prefs ->
         val defaults = AppSettings()
+        val barDefaults = defaults.barTuning
         AppSettings(
             themeMode = prefs[KEY_THEME]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() }
                 ?: defaults.themeMode,
@@ -61,7 +63,22 @@ class SettingsRepository(context: Context) {
             syncAccount = prefs[KEY_SYNC_ACCOUNT] ?: defaults.syncAccount,
             syncFolder = prefs[KEY_SYNC_FOLDER] ?: defaults.syncFolder,
             syncPasswordSet = prefs[KEY_SYNC_PASSWORD_SET] ?: false,
-            lastSyncAt = prefs[KEY_LAST_SYNC]
+            lastSyncAt = prefs[KEY_LAST_SYNC],
+            developerMode = prefs[KEY_DEVELOPER_MODE] ?: defaults.developerMode,
+            // Every bar number is read field by field, so a key that was never written falls
+            // back to the shipped default rather than zeroing the whole group.
+            barTuning = BarTuning(
+                topBlur = prefs[KEY_TOP_BLUR] ?: barDefaults.topBlur,
+                topHeavyBlur = prefs[KEY_TOP_HEAVY_BLUR] ?: barDefaults.topHeavyBlur,
+                topTintAlpha = prefs[KEY_TOP_TINT] ?: barDefaults.topTintAlpha,
+                topRampFromEdge = prefs[KEY_TOP_RAMP] ?: barDefaults.topRampFromEdge,
+                bottomBlur = prefs[KEY_BOTTOM_BLUR] ?: barDefaults.bottomBlur,
+                bottomHeavyBlur = prefs[KEY_BOTTOM_HEAVY_BLUR] ?: barDefaults.bottomHeavyBlur,
+                bottomTintAlpha = prefs[KEY_BOTTOM_TINT] ?: barDefaults.bottomTintAlpha,
+                bottomRampFromEdge = prefs[KEY_BOTTOM_RAMP] ?: barDefaults.bottomRampFromEdge,
+                fabBlur = prefs[KEY_FAB_BLUR] ?: barDefaults.fabBlur,
+                fabTintAlpha = prefs[KEY_FAB_TINT] ?: barDefaults.fabTintAlpha
+            )
         )
     }
 
@@ -111,6 +128,24 @@ class SettingsRepository(context: Context) {
 
     suspend fun setLastSyncAt(millis: Long) = put(KEY_LAST_SYNC, millis)
 
+    // ---- 开发者模式 ---------------------------------------------------------------
+
+    suspend fun setDeveloperMode(enabled: Boolean) = put(KEY_DEVELOPER_MODE, enabled)
+
+    /** Writes back any field the caller changed; the rest are left as they are. */
+    suspend fun setBarTuning(tuning: BarTuning) = store.edit { prefs ->
+        prefs[KEY_TOP_BLUR] = tuning.topBlur
+        prefs[KEY_TOP_HEAVY_BLUR] = tuning.topHeavyBlur
+        prefs[KEY_TOP_TINT] = tuning.topTintAlpha
+        prefs[KEY_TOP_RAMP] = tuning.topRampFromEdge
+        prefs[KEY_BOTTOM_BLUR] = tuning.bottomBlur
+        prefs[KEY_BOTTOM_HEAVY_BLUR] = tuning.bottomHeavyBlur
+        prefs[KEY_BOTTOM_TINT] = tuning.bottomTintAlpha
+        prefs[KEY_BOTTOM_RAMP] = tuning.bottomRampFromEdge
+        prefs[KEY_FAB_BLUR] = tuning.fabBlur
+        prefs[KEY_FAB_TINT] = tuning.fabTintAlpha
+    }
+
     private suspend fun <T> put(key: Preferences.Key<T>, value: T) {
         store.edit { it[key] = value }
     }
@@ -142,5 +177,18 @@ class SettingsRepository(context: Context) {
         val KEY_SYNC_PASSWORD = stringPreferencesKey("sync_password_encrypted")
         val KEY_SYNC_PASSWORD_SET = booleanPreferencesKey("sync_password_set")
         val KEY_LAST_SYNC = longPreferencesKey("last_sync_at")
+
+        // 开发者模式 · 栏调参
+        val KEY_DEVELOPER_MODE = booleanPreferencesKey("developer_mode")
+        val KEY_TOP_BLUR = floatPreferencesKey("bar_top_blur")
+        val KEY_TOP_HEAVY_BLUR = floatPreferencesKey("bar_top_heavy_blur")
+        val KEY_TOP_TINT = floatPreferencesKey("bar_top_tint_alpha")
+        val KEY_TOP_RAMP = floatPreferencesKey("bar_top_ramp")
+        val KEY_BOTTOM_BLUR = floatPreferencesKey("bar_bottom_blur")
+        val KEY_BOTTOM_HEAVY_BLUR = floatPreferencesKey("bar_bottom_heavy_blur")
+        val KEY_BOTTOM_TINT = floatPreferencesKey("bar_bottom_tint_alpha")
+        val KEY_BOTTOM_RAMP = floatPreferencesKey("bar_bottom_ramp")
+        val KEY_FAB_BLUR = floatPreferencesKey("bar_fab_blur")
+        val KEY_FAB_TINT = floatPreferencesKey("bar_fab_tint_alpha")
     }
 }

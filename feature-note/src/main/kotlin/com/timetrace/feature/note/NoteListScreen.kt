@@ -81,11 +81,13 @@ import com.timetrace.core.ui.theme.FrostedFill
 import com.timetrace.core.ui.theme.LocalBottomBarInset
 import com.timetrace.core.ui.theme.backdropSource
 import com.timetrace.core.ui.theme.chromeBlurRadius
-import com.timetrace.core.ui.theme.chromeBlurRamp
+import com.timetrace.core.ui.theme.chromeFill
 import com.timetrace.core.ui.theme.chromeHighlight
-import com.timetrace.core.ui.theme.chromeTopScrim
 import com.timetrace.core.ui.theme.rememberBackdropState
 import com.timetrace.core.ui.theme.tierPaper
+import com.timetrace.core.ui.theme.topBarBlurRamp
+import com.timetrace.core.ui.theme.topBarBlurRadius
+import com.timetrace.core.ui.theme.topBarHeavyBlurRadius
 import com.timetrace.core.ui.util.rememberViewModel
 import kotlinx.coroutines.launch
 
@@ -133,6 +135,12 @@ fun NoteListScreen(
     // screen's chrome, and a layer cannot be sampled while it is being recorded.
     val screenBackdrop = rememberBackdropState()
     val chromeBlur = chromeBlurRadius()
+    // The top bar's own radius, thinner than the bottom bar's on purpose (see Styles.kt),
+    // plus the heavy end of its gradient. Both are non-null exactly when chromeBlur is.
+    val topBarBlur = topBarBlurRadius() ?: chromeBlur ?: 0.dp
+    val topBarHeavyBlur = topBarHeavyBlurRadius()
+    // Cards enter the bar through its bottom edge, and the gradient is measured from there.
+    val topBarRamp = topBarBlurRamp(ChromeEdge.BOTTOM)
 
     val density = LocalDensity.current
     // How much room the list leaves at the top for the chrome. Seeded with the height the
@@ -282,13 +290,12 @@ fun NoteListScreen(
                     FrostedFill(
                         state = screenBackdrop,
                         panelOriginInRoot = chromeOriginInRoot,
-                        blurRadius = chromeBlur,
-                        scrim = chromeTopScrim(),
-                        highlight = chromeHighlight(),
-                        // Cards disappear under this bar through its bottom edge, so the
-                        // ramp runs the other way: barely smeared where they cross, past
-                        // reading by the middle, a wash by the time they reach the title.
-                        ramp = chromeBlurRamp(ChromeEdge.BOTTOM)
+                        // 两段式渐变模糊：下沿 35dp，往上 35dp（本档上下同值＝平），遮罩 0。
+                        blurRadius = topBarBlur,
+                        heavyBlurRadius = topBarHeavyBlur,
+                        ramp = topBarRamp,
+                        scrim = chromeFill(ChromeEdge.BOTTOM),
+                        highlight = chromeHighlight()
                     )
                 }
                 Column {
