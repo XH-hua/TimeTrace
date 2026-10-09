@@ -139,61 +139,124 @@ private fun paperModifier(spec: VisualSpec, base: ColorScheme): Modifier =
 fun chromeBlurRadius(): Dp? = LocalVisualSpec.current.chromeBlur
 
 /**
- * The chrome's blur ramp for this tier, or null when it blurs flat — or not at all.
- * [lightestAt] names the edge the content emerges from, which is the end that stays
- * legible: a bottom bar is lightest along its top edge, a top bar along its bottom one.
+ * Blur radius for the **top** chrome. Falls back to [chromeBlurRadius] on a tier that has not
+ * picked one of its own, and is null exactly when the tier does not blur at all — callers
+ * that already branch on [chromeBlurRadius] can keep doing so.
  */
 @Composable
-fun chromeBlurRamp(lightestAt: ChromeEdge): ChromeRamp? =
-    if (LocalVisualSpec.current.chromeBlur == null) null else ChromeRamp(lightestAt = lightestAt)
-
-/** Tint painted over the blurred backdrop behind frosted chrome. */
-@Composable
-fun chromeTint(): Color {
-    val base = LocalBaseColorScheme.current ?: MaterialTheme.colorScheme
-    return base.surface.copy(alpha = LocalVisualSpec.current.chromeTintAlpha)
+fun topBarBlurRadius(): Dp? {
+    val spec = LocalVisualSpec.current
+    val base = spec.topBarBlur ?: spec.chromeBlur ?: return null
+    return tuned(LocalVisualTuning.current?.topBlur ?: -1f, base.value).dp
 }
 
 /**
- * Legibility scrim for the bottom bar. Clear at the top edge — that is where the blur is
- * supposed to be visible — and solid by the row of labels, so the bar keeps reading as a
- * bar instead of as a window.
+ * Blur radius for the **bottom** chrome. Falls back to [chromeBlurRadius] on a tier that has
+ * not picked one of its own, and is null exactly when the tier does not blur at all.
  */
 @Composable
-fun chromeScrim(): Brush {
-    val tint = chromeTint()
-    return Brush.verticalGradient(
-        colorStops = arrayOf(
-            0f to Color.Transparent,
-            // Stay clear through the upper half so the blur is actually visible, then come
-            // on fast enough that the row of labels sits on something solid.
-            0.42f to tint.copy(alpha = tint.alpha * 0.45f),
-            0.70f to tint,
-            1f to tint
-        )
-    )
+fun bottomBarBlurRadius(): Dp? {
+    val spec = LocalVisualSpec.current
+    val base = spec.bottomBarBlur ?: spec.chromeBlur ?: return null
+    return tuned(LocalVisualTuning.current?.bottomBlur ?: -1f, base.value).dp
+}
+
+/** Blur radius for a frosted floating button. Null when the tier does not blur at all. */
+@Composable
+fun fabBlurRadius(): Dp? {
+    val spec = LocalVisualSpec.current
+    val base = spec.chromeBlur ?: return null
+    return tuned(LocalVisualTuning.current?.fabBlur ?: -1f, base.value).dp
 }
 
 /**
- * Legibility scrim for the top chrome: [chromeScrim] read bottom-to-top, stop for stop.
+ * The heavy end of a bar's blur gradient. Null means the tier asks for no gradient (or no
+ * blur at all), in which case the bar stays flat at its own base radius.
  *
- * The two bars are meant to be the same object seen from opposite ends of the screen, so
- * they must not drift apart — the tint is solid where the type sits (behind the title up
- * here, behind the row of labels down there) and clear at the edge the content slides in
- * at, which is where the blur is supposed to be visible. The chip row is drawn with real
- * chip surfaces, so it does not need the tint to hold it up either.
+ * Both bars are graded the same way, so the two entry points differ only in which pair of
+ * numbers they read.
  */
 @Composable
-fun chromeTopScrim(): Brush {
-    val tint = chromeTint()
-    return Brush.verticalGradient(
-        colorStops = arrayOf(
-            0f to tint,
-            0.30f to tint,
-            0.58f to tint.copy(alpha = tint.alpha * 0.45f),
-            1f to Color.Transparent
-        )
+fun topBarHeavyBlurRadius(): Dp? {
+    val spec = LocalVisualSpec.current
+    if (spec.chromeBlur == null) return null
+    val base = spec.topBarHeavyBlur ?: return null
+    val heavy = tuned(LocalVisualTuning.current?.topHeavyBlur ?: -1f, base.value)
+    return maxOf(heavy, (spec.topBarBlur ?: spec.chromeBlur).value).dp
+}
+
+@Composable
+fun bottomBarHeavyBlurRadius(): Dp? {
+    val spec = LocalVisualSpec.current
+    if (spec.chromeBlur == null) return null
+    val base = spec.bottomBarHeavyBlur ?: return null
+    val heavy = tuned(LocalVisualTuning.current?.bottomHeavyBlur ?: -1f, base.value)
+    return maxOf(heavy, (spec.bottomBarBlur ?: spec.chromeBlur).value).dp
+}
+
+/**
+ * The top bar's gradient, or null when the tier does not grade its blur. The gradient is
+ * confined to [VisualSpec.topBarRampFromEdge] of the panel measured from [lightestAt], which
+ * is what keeps the title area uniformly deep while the entry strip is graded.
+ */
+@Composable
+fun topBarBlurRamp(lightestAt: ChromeEdge): ChromeRamp? {
+    if (topBarHeavyBlurRadius() == null) return null
+    val fraction = tuned(
+        LocalVisualTuning.current?.topRampFromEdge ?: -1f,
+        LocalVisualSpec.current.topBarRampFromEdge
     )
+    return ChromeRamp(lightestAt = lightestAt, fromEdgeFraction = fraction)
+}
+
+/** The bottom bar's gradient. Same shape as the top bar's, its own numbers. */
+@Composable
+fun bottomBarBlurRamp(lightestAt: ChromeEdge): ChromeRamp? {
+    if (bottomBarHeavyBlurRadius() == null) return null
+    val fraction = tuned(
+        LocalVisualTuning.current?.bottomRampFromEdge ?: -1f,
+        LocalVisualSpec.current.bottomBarRampFromEdge
+    )
+    return ChromeRamp(lightestAt = lightestAt, fromEdgeFraction = fraction)
+}
+
+/**
+ * Tint painted over the blurred backdrop behind frosted chrome. [lightestAt] names the edge
+ * the content slides in at, and that is the end the fill is thinnest: the far end is where
+ * the type sits and where the bar has to stay legible.
+ */
+@Composable
+fun chromeFill(lightestAt: ChromeEdge): Brush {
+    val base = LocalBaseColorScheme.current ?: MaterialTheme.colorScheme
+    val spec = LocalVisualSpec.current
+    val tuning = LocalVisualTuning.current
+    val solid = when (lightestAt) {
+        ChromeEdge.BOTTOM -> tuning?.let { tuned(it.topTintAlpha, spec.topTintAlpha ?: spec.chromeTintAlpha) }
+            ?: (spec.topTintAlpha ?: spec.chromeTintAlpha)
+        ChromeEdge.TOP -> tuning?.let { tuned(it.bottomTintAlpha, spec.bottomTintAlpha ?: spec.chromeTintAlpha) }
+            ?: (spec.bottomTintAlpha ?: spec.chromeTintAlpha)
+    }
+    // 0.45 at the light edge, 1 at the far one: the same ratio the bar's ramp has always
+    // used, now expressed once for both ends of the screen.
+    val faded = solid * 0.45f
+    val stops = when (lightestAt) {
+        // Content climbs out from under the bottom bar through its top edge.
+        ChromeEdge.TOP -> arrayOf(
+            0f to base.surface.copy(alpha = faded),
+            0.42f to base.surface.copy(alpha = faded),
+            0.70f to base.surface.copy(alpha = solid),
+            1f to base.surface.copy(alpha = solid)
+        )
+        // Content emerges from under the top bar through its bottom edge; the bar's own
+        // top edge is the far end and stays solid behind the title.
+        ChromeEdge.BOTTOM -> arrayOf(
+            0f to base.surface.copy(alpha = solid),
+            0.30f to base.surface.copy(alpha = solid),
+            0.58f to base.surface.copy(alpha = faded),
+            1f to base.surface.copy(alpha = faded)
+        )
+    }
+    return Brush.verticalGradient(colorStops = stops)
 }
 
 /** The glass lip. Null when the tier asks for none — 毛玻璃 does. */
@@ -220,7 +283,11 @@ fun chromeHighlight(): Brush? {
 @Composable
 fun fabTint(): Color {
     val base = LocalBaseColorScheme.current ?: MaterialTheme.colorScheme
-    return base.surface.copy(alpha = LocalVisualSpec.current.fabScrimAlpha)
+    val alpha = tuned(
+        LocalVisualTuning.current?.fabTintAlpha ?: -1f,
+        LocalVisualSpec.current.fabScrimAlpha
+    )
+    return base.surface.copy(alpha = alpha)
 }
 
 /** The glass lip: a hairline along the top edge of frosted chrome. */
