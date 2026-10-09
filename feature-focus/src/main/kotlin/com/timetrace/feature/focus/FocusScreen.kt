@@ -1,5 +1,7 @@
 package com.timetrace.feature.focus
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -57,6 +59,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
@@ -73,6 +76,9 @@ import com.timetrace.core.data.util.TimeUtils
 import com.timetrace.core.ui.components.RingProgress
 import com.timetrace.core.ui.theme.FrostedTopChrome
 import com.timetrace.core.ui.theme.LocalBottomBarInset
+import com.timetrace.core.ui.theme.LocalMotion
+import com.timetrace.core.ui.theme.MotionDurations
+import com.timetrace.core.ui.theme.MotionEasing
 import com.timetrace.core.ui.theme.barContainerColor
 import com.timetrace.core.ui.theme.containerTopPadding
 import com.timetrace.core.ui.theme.contentTopPadding
@@ -98,6 +104,7 @@ fun FocusScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val timer = state.timer
     val context = LocalContext.current
+    val motion = LocalMotion.current
     val snackbarHostState = remember { SnackbarHostState() }
 
     // The chrome floats over the page, so it needs a recording that excludes itself.
@@ -152,6 +159,27 @@ fun FocusScreen(
 
     val selectedTodo: Todo? = state.todayTodos.firstOrNull { it.id == selectedTodoId }
 
+    // The one flourish in the app, and the only place 400ms is spent: a finished focus round
+    // makes the ring breathe once. It runs in its own effect rather than next to the
+    // snackbar below, because `showSnackbar` suspends until the snackbar goes away — an
+    // animation queued behind it would not start for ten seconds.
+    val pulse = remember { Animatable(1f) }
+    var celebratedRound by remember { mutableIntStateOf(timer.completedRounds) }
+    LaunchedEffect(timer.completedRounds) {
+        if (timer.completedRounds > celebratedRound) {
+            celebratedRound = timer.completedRounds
+            pulse.snapTo(1f)
+            pulse.animateTo(
+                targetValue = 1.04f,
+                animationSpec = motion.tween(MotionDurations.CELEBRATE / 3, MotionEasing.Decelerate)
+            )
+            pulse.animateTo(
+                targetValue = 1f,
+                animationSpec = motion.tween(MotionDurations.CELEBRATE * 2 / 3, MotionEasing.Standard)
+            )
+        }
+    }
+
     Scaffold(
         // The chrome is drawn inside the content, not handed to the topBar slot: Material 3
         // paints that slot before its content, so the page would cover the bar. See
@@ -187,7 +215,14 @@ fun FocusScreen(
 
                     RingProgress(
                         progress = timer.progress,
-                        modifier = Modifier.size(248.dp),
+                        modifier = Modifier
+                            .size(248.dp)
+                            // The celebration is a scale on the whole ring, text included:
+                            // it reads as one breath rather than as a shape changing size.
+                            .graphicsLayer {
+                                scaleX = pulse.value
+                                scaleY = pulse.value
+                            },
                         strokeWidth = 14.dp
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -195,15 +230,24 @@ fun FocusScreen(
                                 text = TimeUtils.formatCountdown(timer.remainingSeconds * 1000L),
                                 style = MaterialTheme.typography.displaySmall
                             )
-                            Text(
-                                text = when (timer.phase) {
-                                    FocusKind.FOCUS -> "专注"
-                                    FocusKind.SHORT_BREAK -> "短休息"
-                                    FocusKind.LONG_BREAK -> "长休息"
-                                },
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            // 专注 -> 短休息 is a change of what the screen means, so it is
+                            // worth a fade rather than a swap. The countdown above it is not:
+                            // it changes every second and fading each tick would be a flicker.
+                            Crossfade(
+                                targetState = timer.phase,
+                                animationSpec = motion.tween(MotionDurations.BASE),
+                                label = "focusPhase"
+                            ) { phase ->
+                                Text(
+                                    text = when (phase) {
+                                        FocusKind.FOCUS -> "专注"
+                                        FocusKind.SHORT_BREAK -> "短休息"
+                                        FocusKind.LONG_BREAK -> "长休息"
+                                    },
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                             if (timer.hasSession) {
                                 Spacer(Modifier.height(4.dp))
                                 Text(
