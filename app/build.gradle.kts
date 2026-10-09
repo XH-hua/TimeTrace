@@ -23,8 +23,8 @@ android {
         applicationId = "com.timetrace.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 20
-        versionName = "0.7.0"
+        versionCode = 21
+        versionName = "0.7.1"
 
         vectorDrawables {
             useSupportLibrary = true
@@ -141,4 +141,8 @@ dependencies {
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.room.testing)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
+
+    // Which direction a page move goes in is plain arithmetic, and getting it backwards is
+    // the kind of mistake that only shows up as "the animation feels wrong" on a device.
+    testImplementation(libs.junit)
 }

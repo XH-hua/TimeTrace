@@ -185,6 +185,7 @@ private data class TabSpec(val route: String, val label: String, val icon: Image
 @Composable
 private fun AppShell(container: AppContainer, syncRepository: SyncRepository) {
     val navController = rememberNavController()
+    val motion = LocalMotion.current
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
     val showBottomBar = Routes.tabs.any { currentRoute?.startsWith(it) == true }
@@ -296,7 +297,18 @@ private fun AppShell(container: AppContainer, syncRepository: SyncRepository) {
                 .then(Modifier.tierPaper())
                 .padding(top = padding.calculateTopPadding())
         ) {
-            NavHost(navController = navController, startDestination = Routes.NOTES) {
+            NavHost(
+                navController = navController,
+                startDestination = Routes.NOTES,
+                // Page transitions live in NavMotion, and every one of them is built from the
+                // session's Motion — so 减少动效 turns navigation into an instant swap too.
+                // This also replaces navigation-compose's own default, which is a 700ms
+                // cross-fade: long enough that switching tabs feels like waiting.
+                enterTransition = { transitionEnter(motion) },
+                exitTransition = { transitionExit(motion) },
+                popEnterTransition = { transitionPopEnter(motion) },
+                popExitTransition = { transitionPopExit(motion) }
+            ) {
                 composable(Routes.NOTES) {
                     NoteListScreen(
                         noteRepository = container.notes,
