@@ -48,6 +48,13 @@ object MotionDurations {
     /** A whole screen arriving or leaving. */
     const val SCREEN = 240
 
+    /**
+     * A screen-covering move: the theme changing, which is drawn as ink spreading from the
+     * point that was touched. Longer than [SCREEN] because the circle has to travel the whole
+     * screen and still read as one gesture.
+     */
+    const val REVEAL = 420
+
     /** The one flourish in the app: a pomodoro round finishing (HANDOFF 34.8). */
     const val CELEBRATE = 400
 }

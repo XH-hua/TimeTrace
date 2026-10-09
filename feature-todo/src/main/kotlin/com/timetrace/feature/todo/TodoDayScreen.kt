@@ -42,8 +42,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import com.timetrace.core.ui.components.AppSnackbarHost
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
@@ -136,7 +136,7 @@ fun TodoDayScreen(
                 Icon(Icons.Filled.Add, contentDescription = "新建待办")
             }
         },
-        snackbarHost = { SnackbarHost(snackbarHostState) }
+        snackbarHost = { AppSnackbarHost(snackbarHostState) }
     ) { _ ->
         Box(modifier = Modifier.fillMaxSize()) {
             FrostedTopChrome(
