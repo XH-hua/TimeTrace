@@ -10,11 +10,14 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -68,7 +71,13 @@ import com.timetrace.core.data.repository.TodoRepository
 import com.timetrace.core.data.settings.SettingsRepository
 import com.timetrace.core.data.util.TimeUtils
 import com.timetrace.core.ui.components.RingProgress
+import com.timetrace.core.ui.theme.FrostedTopChrome
 import com.timetrace.core.ui.theme.LocalBottomBarInset
+import com.timetrace.core.ui.theme.barContainerColor
+import com.timetrace.core.ui.theme.containerTopPadding
+import com.timetrace.core.ui.theme.contentTopPadding
+import com.timetrace.core.ui.theme.rememberBackdropState
+import com.timetrace.core.ui.theme.rememberTopChrome
 import com.timetrace.core.ui.components.SectionHeader
 import com.timetrace.core.ui.util.rememberViewModel
 
@@ -90,6 +99,12 @@ fun FocusScreen(
     val timer = state.timer
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
+
+    // The chrome floats over the page, so it needs a recording that excludes itself.
+    val backdrop = rememberBackdropState()
+    // Status bar + the 64dp app bar, which is all the chrome this page has.
+    val statusBarInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val chrome = rememberTopChrome(seedHeight = statusBarInset + 64.dp)
 
     var selectedTodoId by remember { mutableStateOf<String?>(preselectedTodoId) }
     var selectedMinutes by remember { mutableIntStateOf(25) }
@@ -138,188 +153,202 @@ fun FocusScreen(
     val selectedTodo: Todo? = state.todayTodos.firstOrNull { it.id == selectedTodoId }
 
     Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("专注") },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
-                )
-            )
-        },
+        // The chrome is drawn inside the content, not handed to the topBar slot: Material 3
+        // paints that slot before its content, so the page would cover the bar. See
+        // FrostedTopChrome.
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         snackbarHost = { SnackbarHost(snackbarHostState) }
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Spacer(Modifier.height(8.dp))
-
-            RingProgress(
-                progress = timer.progress,
-                modifier = Modifier.size(248.dp),
-                strokeWidth = 14.dp
+    ) { _ ->
+        Box(modifier = Modifier.fillMaxSize()) {
+            FrostedTopChrome(
+                state = chrome,
+                backdrop = backdrop,
+                bar = {
+                    TopAppBar(
+                        title = { Text("专注") },
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = chrome.barContainerColor()
+                        )
+                    )
+                }
             ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = TimeUtils.formatCountdown(timer.remainingSeconds * 1000L),
-                        style = MaterialTheme.typography.displaySmall
-                    )
-                    Text(
-                        text = when (timer.phase) {
-                            FocusKind.FOCUS -> "专注"
-                            FocusKind.SHORT_BREAK -> "短休息"
-                            FocusKind.LONG_BREAK -> "长休息"
-                        },
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    if (timer.hasSession) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        // Flat, the scroll area starts below the opaque bar. Frosted, this
+                        // is a no-op and the first spacer carries the inset instead, so the
+                        // ring slides up under the frost.
+                        .padding(top = chrome.containerTopPadding)
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Spacer(Modifier.height(chrome.contentTopPadding + 8.dp))
+
+                    RingProgress(
+                        progress = timer.progress,
+                        modifier = Modifier.size(248.dp),
+                        strokeWidth = 14.dp
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                text = TimeUtils.formatCountdown(timer.remainingSeconds * 1000L),
+                                style = MaterialTheme.typography.displaySmall
+                            )
+                            Text(
+                                text = when (timer.phase) {
+                                    FocusKind.FOCUS -> "专注"
+                                    FocusKind.SHORT_BREAK -> "短休息"
+                                    FocusKind.LONG_BREAK -> "长休息"
+                                },
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            if (timer.hasSession) {
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = timer.todoTitle?.takeIf { it.isNotBlank() } ?: "自由专注",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 24.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(20.dp))
+
+                    if (!timer.hasSession && timer.phase != FocusKind.FOCUS) {
+                        // Parked on a break: the focus round ended and this phase is waiting for
+                        // a tap. Before the fix there was no way to start it — the only button
+                        // on screen hard-coded FocusKind.FOCUS, so the break was unreachable.
+                        Text(
+                            text = if (timer.phase == FocusKind.LONG_BREAK) "该长休息了" else "该休息一下了",
+                            style = MaterialTheme.typography.titleMedium
+                        )
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = timer.todoTitle?.takeIf { it.isNotBlank() } ?: "自由专注",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 24.dp)
+                            text = "${timer.totalSeconds / 60} 分钟休息",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(20.dp))
-
-            if (!timer.hasSession && timer.phase != FocusKind.FOCUS) {
-                // Parked on a break: the focus round ended and this phase is waiting for
-                // a tap. Before the fix there was no way to start it — the only button
-                // on screen hard-coded FocusKind.FOCUS, so the break was unreachable.
-                Text(
-                    text = if (timer.phase == FocusKind.LONG_BREAK) "该长休息了" else "该休息一下了",
-                    style = MaterialTheme.typography.titleMedium
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "${timer.totalSeconds / 60} 分钟休息",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.height(16.dp))
-                Button(
-                    onClick = { viewModel.startPendingPhase(context) },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(Icons.Filled.PlayArrow, contentDescription = null)
-                    Spacer(Modifier.size(8.dp))
-                    Text("开始休息")
-                }
-                Spacer(Modifier.height(8.dp))
-                TextButton(
-                    onClick = { viewModel.start(context, selectedTodo, selectedMinutes, FocusKind.FOCUS) },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(Icons.Filled.SkipNext, contentDescription = null)
-                    Spacer(Modifier.size(8.dp))
-                    Text("跳过休息，直接开始专注")
-                }
-            } else if (!timer.hasSession) {
-                // FlowRow, not Row: five chips do not fit on a narrow screen, and a plain
-                // Row squeezed the last one until 自定义 rendered as a vertical strip.
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    durationChoices.forEach { minutes ->
-                        FilterChip(
-                            selected = selectedMinutes == minutes,
-                            onClick = { selectedMinutes = minutes },
-                            label = { Text("${minutes}分") }
-                        )
-                    }
-                    FilterChip(
-                        selected = selectedMinutes !in durationChoices,
-                        onClick = { customDialogOpen = true },
-                        label = {
-                            Text(
-                                if (selectedMinutes in durationChoices) "自定义"
-                                else "${selectedMinutes}分"
+                        Spacer(Modifier.height(16.dp))
+                        Button(
+                            onClick = { viewModel.startPendingPhase(context) },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Filled.PlayArrow, contentDescription = null)
+                            Spacer(Modifier.size(8.dp))
+                            Text("开始休息")
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        TextButton(
+                            onClick = { viewModel.start(context, selectedTodo, selectedMinutes, FocusKind.FOCUS) },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Filled.SkipNext, contentDescription = null)
+                            Spacer(Modifier.size(8.dp))
+                            Text("跳过休息，直接开始专注")
+                        }
+                    } else if (!timer.hasSession) {
+                        // FlowRow, not Row: five chips do not fit on a narrow screen, and a plain
+                        // Row squeezed the last one until 自定义 rendered as a vertical strip.
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            durationChoices.forEach { minutes ->
+                                FilterChip(
+                                    selected = selectedMinutes == minutes,
+                                    onClick = { selectedMinutes = minutes },
+                                    label = { Text("${minutes}分") }
+                                )
+                            }
+                            FilterChip(
+                                selected = selectedMinutes !in durationChoices,
+                                onClick = { customDialogOpen = true },
+                                label = {
+                                    Text(
+                                        if (selectedMinutes in durationChoices) "自定义"
+                                        else "${selectedMinutes}分"
+                                    )
+                                }
                             )
                         }
-                    )
-                }
 
-                Spacer(Modifier.height(12.dp))
+                        Spacer(Modifier.height(12.dp))
 
-                OutlinedButton(
-                    onClick = { taskPickerOpen = true },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = selectedTodo?.title?.takeIf { it.isNotBlank() } ?: "选择任务（可选）",
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+                        OutlinedButton(
+                            onClick = { taskPickerOpen = true },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = selectedTodo?.title?.takeIf { it.isNotBlank() } ?: "选择任务（可选）",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
 
-                Spacer(Modifier.height(16.dp))
+                        Spacer(Modifier.height(16.dp))
 
-                Button(
-                    onClick = {
-                        viewModel.start(context, selectedTodo, selectedMinutes, FocusKind.FOCUS)
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(Icons.Filled.PlayArrow, contentDescription = null)
-                    Spacer(Modifier.size(8.dp))
-                    Text("开始专注")
-                }
-            } else {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Button(
-                        onClick = { viewModel.toggle(context) },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(
-                            imageVector = if (timer.isRunning) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                            contentDescription = null
-                        )
-                        Spacer(Modifier.size(8.dp))
-                        Text(if (timer.isRunning) "暂停" else "继续")
+                        Button(
+                            onClick = {
+                                viewModel.start(context, selectedTodo, selectedMinutes, FocusKind.FOCUS)
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Filled.PlayArrow, contentDescription = null)
+                            Spacer(Modifier.size(8.dp))
+                            Text("开始专注")
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Button(
+                                onClick = { viewModel.toggle(context) },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = if (timer.isRunning) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                    contentDescription = null
+                                )
+                                Spacer(Modifier.size(8.dp))
+                                Text(if (timer.isRunning) "暂停" else "继续")
+                            }
+                            OutlinedButton(
+                                onClick = { viewModel.skip(context) },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.Filled.SkipNext, contentDescription = null)
+                                Spacer(Modifier.size(8.dp))
+                                Text("跳过")
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        TextButton(onClick = { confirmAbandon = true }, modifier = Modifier.fillMaxWidth()) {
+                            Icon(Icons.Filled.Stop, contentDescription = null)
+                            Spacer(Modifier.size(8.dp))
+                            Text("放弃本轮")
+                        }
                     }
-                    OutlinedButton(
-                        onClick = { viewModel.skip(context) },
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(Icons.Filled.SkipNext, contentDescription = null)
-                        Spacer(Modifier.size(8.dp))
-                        Text("跳过")
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-                TextButton(onClick = { confirmAbandon = true }, modifier = Modifier.fillMaxWidth()) {
-                    Icon(Icons.Filled.Stop, contentDescription = null)
-                    Spacer(Modifier.size(8.dp))
-                    Text("放弃本轮")
+
+                    Spacer(Modifier.height(24.dp))
+
+                    TodaySummary(
+                        minutes = state.focusMinutesToday,
+                        rounds = state.roundsToday,
+                        goal = state.dailyGoalMinutes
+                    )
+
+                    // Clear of the floating navigation bar.
+                    Spacer(Modifier.height(48.dp + LocalBottomBarInset.current))
                 }
             }
-
-            Spacer(Modifier.height(24.dp))
-
-            TodaySummary(
-                minutes = state.focusMinutesToday,
-                rounds = state.roundsToday,
-                goal = state.dailyGoalMinutes
-            )
-
-            // Clear of the floating navigation bar.
-            Spacer(Modifier.height(48.dp + LocalBottomBarInset.current))
         }
     }
 
