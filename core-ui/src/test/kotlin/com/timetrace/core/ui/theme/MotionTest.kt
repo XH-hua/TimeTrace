@@ -39,6 +39,7 @@ class MotionTest {
         assertEquals(120, MotionDurations.FAST)
         assertEquals(180, MotionDurations.BASE)
         assertEquals(240, MotionDurations.SCREEN)
+        assertEquals(420, MotionDurations.REVEAL)
         assertEquals(400, MotionDurations.CELEBRATE)
     }
 }

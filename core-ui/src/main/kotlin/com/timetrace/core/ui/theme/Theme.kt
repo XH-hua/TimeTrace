@@ -70,18 +70,8 @@ fun TimeTraceTheme(
     // a wallpaper-tinted "简约" would not be monochrome at all.
     val wallpaper = dynamicColor && spec.honoursDynamicColor &&
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-    // Remembered because a colour scheme is a large object and one is built from the
-    // wallpaper on every recomposition otherwise; the animated scheme below diffs against
-    // these values, so building them fresh is pure waste.
-    val base = remember(darkTheme, wallpaper, spec) {
-        when {
-            wallpaper && darkTheme -> dynamicDarkColorScheme(context)
-            wallpaper -> dynamicLightColorScheme(context)
-            darkTheme -> spec.dark
-            else -> spec.light
-        }
-    }
-    val scheme = animatedColorScheme(spec.transform(base))
+    val base = rememberBaseScheme(context, darkTheme, wallpaper, spec)
+    val scheme = spec.transform(base)
 
     // Paint the window from the tier itself rather than trusting the platform window
     // background: every tier then owns its own "paper", including the flat ones.
@@ -113,71 +103,45 @@ fun TimeTraceTheme(
 }
 
 /**
- * Tweens every colour role from the scheme that was in force to the one that is now.
- *
- * Switching 主题 from 浅色 to 深色 used to cut from white to near-black in a single frame,
- * which is the most violent thing this app does — worse than any missing animation. So the
- * *roles* are animated rather than the composition: crossfading two theme trees would
- * compose the app shell twice, and the second shell would own a second `NavHost`, so the
- * user's place in the back stack (and every `remember` under it) would be thrown away at the
- * end of the fade. One tree, forty-odd colours moving.
- *
- * The list below is exactly what this app's own palettes set — see `Material3Light` /
- * `Material3Dark` in Styles.kt. Material's remaining roles (`*Fixed`, `scrim`) are identical
- * in every tier and every mode, so there is nothing to tween there.
- *
- * Cost, stated plainly: this sits above the whole app, so the 240ms costs ~14 frames of
- * full-tree recomposition. That is affordable for a change a user makes once, and it is why
- * nothing shorter-lived is allowed to move colours at this level.
+ * The palette a tier would use, before its transform. Remembered: a colour scheme is a large
+ * object, and one is built from the wallpaper on every recomposition otherwise.
  */
 @Composable
-private fun animatedColorScheme(target: ColorScheme): ColorScheme = target.copy(
-    primary = animatedRole(target.primary, "primary"),
-    onPrimary = animatedRole(target.onPrimary, "onPrimary"),
-    primaryContainer = animatedRole(target.primaryContainer, "primaryContainer"),
-    onPrimaryContainer = animatedRole(target.onPrimaryContainer, "onPrimaryContainer"),
-    inversePrimary = animatedRole(target.inversePrimary, "inversePrimary"),
-    secondary = animatedRole(target.secondary, "secondary"),
-    onSecondary = animatedRole(target.onSecondary, "onSecondary"),
-    secondaryContainer = animatedRole(target.secondaryContainer, "secondaryContainer"),
-    onSecondaryContainer = animatedRole(target.onSecondaryContainer, "onSecondaryContainer"),
-    tertiary = animatedRole(target.tertiary, "tertiary"),
-    onTertiary = animatedRole(target.onTertiary, "onTertiary"),
-    tertiaryContainer = animatedRole(target.tertiaryContainer, "tertiaryContainer"),
-    onTertiaryContainer = animatedRole(target.onTertiaryContainer, "onTertiaryContainer"),
-    background = animatedRole(target.background, "background"),
-    onBackground = animatedRole(target.onBackground, "onBackground"),
-    surface = animatedRole(target.surface, "surface"),
-    onSurface = animatedRole(target.onSurface, "onSurface"),
-    surfaceVariant = animatedRole(target.surfaceVariant, "surfaceVariant"),
-    onSurfaceVariant = animatedRole(target.onSurfaceVariant, "onSurfaceVariant"),
-    surfaceTint = animatedRole(target.surfaceTint, "surfaceTint"),
-    surfaceBright = animatedRole(target.surfaceBright, "surfaceBright"),
-    surfaceDim = animatedRole(target.surfaceDim, "surfaceDim"),
-    surfaceContainerLowest = animatedRole(target.surfaceContainerLowest, "surfaceContainerLowest"),
-    surfaceContainerLow = animatedRole(target.surfaceContainerLow, "surfaceContainerLow"),
-    surfaceContainer = animatedRole(target.surfaceContainer, "surfaceContainer"),
-    surfaceContainerHigh = animatedRole(target.surfaceContainerHigh, "surfaceContainerHigh"),
-    surfaceContainerHighest = animatedRole(target.surfaceContainerHighest, "surfaceContainerHighest"),
-    inverseSurface = animatedRole(target.inverseSurface, "inverseSurface"),
-    inverseOnSurface = animatedRole(target.inverseOnSurface, "inverseOnSurface"),
-    outline = animatedRole(target.outline, "outline"),
-    outlineVariant = animatedRole(target.outlineVariant, "outlineVariant"),
-    error = animatedRole(target.error, "error"),
-    onError = animatedRole(target.onError, "onError"),
-    errorContainer = animatedRole(target.errorContainer, "errorContainer"),
-    onErrorContainer = animatedRole(target.onErrorContainer, "onErrorContainer")
-)
+private fun rememberBaseScheme(
+    context: android.content.Context,
+    darkTheme: Boolean,
+    wallpaper: Boolean,
+    spec: VisualSpec
+): ColorScheme = remember(darkTheme, wallpaper, spec) {
+    when {
+        wallpaper && darkTheme -> dynamicDarkColorScheme(context)
+        wallpaper -> dynamicLightColorScheme(context)
+        darkTheme -> spec.dark
+        else -> spec.light
+    }
+}
 
-/** One role, moving on the app's screen-length timing. Collapses to a cut under 减少动效. */
+/**
+ * The paper a theme would paint, asked for by name rather than read out of `MaterialTheme`.
+ *
+ * The ink-drop theme change (`MainActivity`) has to draw the *incoming* theme's paper while the
+ * outgoing one is still composed, so it cannot ask the current theme what colour it is — it has
+ * to build the other palette itself. Same inputs, same table, no second source of truth.
+ */
 @Composable
-private fun animatedRole(wanted: Color, label: String): Color {
-    val motion = LocalMotion.current
-    return animateColorAsState(
-        targetValue = wanted,
-        animationSpec = motion.tween(MotionDurations.SCREEN, MotionEasing.Standard),
-        label = label
-    ).value
+fun themePaperBrush(
+    darkTheme: Boolean,
+    dynamicColor: Boolean,
+    visualStyle: VisualStyle
+): Brush {
+    val context = LocalContext.current
+    val capabilities = remember(context) { VisualCapabilities.detect(context) }
+    val effective = visualStyle.effectiveFor(capabilities)
+    val spec = specFor(effective).let { if (capabilities.realBlur) it else it.copy(chromeBlur = null) }
+    val wallpaper = dynamicColor && spec.honoursDynamicColor &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+    val base = rememberBaseScheme(context, darkTheme, wallpaper, spec)
+    return spec.backdrop?.invoke(base) ?: SolidColor(base.background)
 }
 
 /** Fill for cards and panels. Whether a tier wants a tint or a hairline is its business. */@Composable

@@ -8,6 +8,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
@@ -39,6 +41,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
@@ -62,6 +67,8 @@ import com.timetrace.core.ui.theme.FrostedFill
 import com.timetrace.core.ui.theme.LocalBottomBarInset
 import com.timetrace.core.ui.theme.LocalMotion
 import com.timetrace.core.ui.theme.LocalVisualTuning
+import com.timetrace.core.ui.theme.MotionDurations
+import com.timetrace.core.ui.theme.MotionEasing
 import com.timetrace.core.ui.theme.TimeTraceTheme
 import com.timetrace.core.ui.theme.VisualTuningState
 import com.timetrace.core.ui.theme.backdropSource
@@ -76,6 +83,7 @@ import com.timetrace.core.ui.theme.rememberBackdropState
 import com.timetrace.core.ui.theme.rememberMotion
 import com.timetrace.core.ui.theme.rememberVisualTuningState
 import com.timetrace.core.ui.theme.scrimColor
+import com.timetrace.core.ui.theme.themePaperBrush
 import com.timetrace.core.ui.theme.tierPaper
 import com.timetrace.core.ui.theme.VisualStyle as ThemeVisualStyle
 import com.timetrace.feature.focus.FocusScreen
@@ -87,6 +95,7 @@ import com.timetrace.feature.stats.StatsScreen
 import com.timetrace.feature.sync.SyncRepository
 import com.timetrace.feature.todo.TodoDayScreen
 import com.timetrace.feature.todo.TodoEditorScreen
+import kotlin.math.hypot
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -107,22 +116,102 @@ class MainActivity : ComponentActivity() {
             // reads the same answer.
             val motion = rememberMotion(settings.reduceMotion)
 
-            // Motion sits *above* the theme: the theme itself moves colours when 主题 changes,
-            // and it has to be able to see 减少动效 to know whether it may.
+            val wantedDark = when (settings.themeMode) {
+                ThemeMode.SYSTEM -> isSystemInDarkTheme()
+                ThemeMode.LIGHT -> false
+                ThemeMode.DARK -> true
+            }
+
+            // ---- The theme change, drawn as ink spreading from the finger ----------------
+            //
+            // `shownDark` is the theme that is actually composed, and it trails the requested
+            // one by exactly one reveal: the circle covers the screen first, then the palette
+            // flips underneath it and the cover comes off in the same frame. Switching the
+            // theme and *then* animating it can only ever be a fade — and a fade of two theme
+            // trees is not available to us anyway (it would compose the app shell twice and the
+            // second shell would own a second NavHost).
+            //
+            // Alternatives that were tried or considered and why they lost:
+            // - animating all 35 colour roles: cost ~14 frames of full-tree recomposition, and
+            //   it still changed the status-bar strip at a different moment from the content
+            //   (measured), which is exactly the "the page changed, then the top bar did"
+            //   report this replaces;
+            // - `Crossfade` between two themes: two app shells, see above.
+            var shownDark by remember { mutableStateOf(wantedDark) }
+            var revealing by remember { mutableStateOf(false) }
+            // Null until a finger has actually gone down: a theme that differs at startup (a
+            // persisted 深色 on a light system, say) then switches without pretending someone
+            // dropped ink in the top-left corner.
+            var revealOrigin by remember { mutableStateOf<Offset?>(null) }
+            val reveal = remember { Animatable(0f) }
+
+            LaunchedEffect(wantedDark) {
+                if (wantedDark == shownDark) return@LaunchedEffect
+                if (revealOrigin == null) {
+                    shownDark = wantedDark
+                    return@LaunchedEffect
+                }
+                revealing = true
+                reveal.snapTo(0f)
+                reveal.animateTo(
+                    targetValue = 1f,
+                    animationSpec = motion.tween(MotionDurations.REVEAL, MotionEasing.Standard)
+                )
+                // One frame, two writes: the palette changes under the cover and the cover is
+                // removed in the same recomposition, so the switch itself is never on screen.
+                shownDark = wantedDark
+                revealing = false
+            }
+
             CompositionLocalProvider(LocalMotion provides motion) {
-                TimeTraceTheme(
-                    darkTheme = when (settings.themeMode) {
-                        ThemeMode.SYSTEM -> isSystemInDarkTheme()
-                        ThemeMode.LIGHT -> false
-                        ThemeMode.DARK -> true
-                    },
-                    dynamicColor = settings.dynamicColor,
-                    visualStyle = settings.visualStyle.toThemeStyle()
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        // Where the ink starts. Observed on the Initial pass and never
+                        // consumed, so it cannot swallow the tap it is reporting.
+                        .pointerInput(Unit) {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                                    if (event.type == PointerEventType.Press) {
+                                        event.changes.firstOrNull()?.let { revealOrigin = it.position }
+                                    }
+                                }
+                            }
+                        }
                 ) {
-                    CompositionLocalProvider(LocalVisualTuning provides visualTuning) {
-                        Surface(modifier = Modifier.fillMaxSize(), color = Color.Transparent) {
-                            NotificationPermissionRequest()
-                            AppShell(container = container, syncRepository = syncRepository)
+                    TimeTraceTheme(
+                        darkTheme = shownDark,
+                        dynamicColor = settings.dynamicColor,
+                        visualStyle = settings.visualStyle.toThemeStyle()
+                    ) {
+                        CompositionLocalProvider(LocalVisualTuning provides visualTuning) {
+                            Surface(modifier = Modifier.fillMaxSize(), color = Color.Transparent) {
+                                NotificationPermissionRequest()
+                                AppShell(container = container, syncRepository = syncRepository)
+                            }
+                        }
+                    }
+
+                    if (revealing) {
+                        // The incoming tier's paper, which is why this asks for it by name
+                        // instead of reading the theme that is still on screen.
+                        val ink = themePaperBrush(
+                            darkTheme = wantedDark,
+                            dynamicColor = settings.dynamicColor,
+                            visualStyle = settings.visualStyle.toThemeStyle()
+                        )
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val origin = revealOrigin ?: Offset.Zero
+                            val dx = maxOf(origin.x, size.width - origin.x)
+                            val dy = maxOf(origin.y, size.height - origin.y)
+                            // `reveal.value` is read here, in the draw phase, so a frame of the
+                            // reveal invalidates drawing only — no recomposition of the app.
+                            drawCircle(
+                                brush = ink,
+                                radius = hypot(dx, dy) * reveal.value,
+                                center = origin
+                            )
                         }
                     }
                 }
