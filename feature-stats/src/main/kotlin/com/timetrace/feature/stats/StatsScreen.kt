@@ -6,10 +6,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -34,7 +37,13 @@ import com.timetrace.core.data.repository.TodoRepository
 import com.timetrace.core.data.settings.SettingsRepository
 import com.timetrace.core.data.util.TimeUtils
 import com.timetrace.core.ui.components.SectionHeader
+import com.timetrace.core.ui.theme.FrostedTopChrome
 import com.timetrace.core.ui.theme.LocalBottomBarInset
+import com.timetrace.core.ui.theme.barContainerColor
+import com.timetrace.core.ui.theme.containerTopPadding
+import com.timetrace.core.ui.theme.contentTopPadding
+import com.timetrace.core.ui.theme.rememberBackdropState
+import com.timetrace.core.ui.theme.rememberTopChrome
 import com.timetrace.core.ui.util.rememberViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -51,87 +60,109 @@ fun StatsScreen(
     val heatmap by viewModel.heatmap.collectAsStateWithLifecycle()
     val selectedDay by viewModel.selectedDay.collectAsStateWithLifecycle()
 
+    // The chrome floats over the page, so it needs a recording that excludes itself.
+    val backdrop = rememberBackdropState()
+    // Status bar + the 64dp app bar, which is all the chrome this page has.
+    val statusBarInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val chrome = rememberTopChrome(seedHeight = statusBarInset + 64.dp)
+
     Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("统计") },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
-                )
-            )
-        }
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .verticalScroll(rememberScrollState())
-        ) {
-            SectionHeader(title = "今日概览")
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+        // The chrome is drawn inside the content, not handed to the topBar slot: Material 3
+        // paints that slot before its content, so the page would cover the bar. See
+        // FrostedTopChrome.
+        contentWindowInsets = WindowInsets(0, 0, 0, 0)
+    ) { _ ->
+        Box(modifier = Modifier.fillMaxSize()) {
+            FrostedTopChrome(
+                state = chrome,
+                backdrop = backdrop,
+                bar = {
+                    TopAppBar(
+                        title = { Text("统计") },
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = chrome.barContainerColor()
+                        )
+                    )
+                }
             ) {
-                StatCard(
-                    modifier = Modifier.weight(1f),
-                    value = "${state.doneToday}/${state.totalToday}",
-                    label = "完成待办"
-                )
-                StatCard(
-                    modifier = Modifier.weight(1f),
-                    value = "${state.focusMinutesToday}",
-                    label = "专注分钟"
-                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        // Flat, the scroll area starts below the opaque bar. Frosted, this
+                        // is a no-op and the first spacer carries the inset instead, so the
+                        // cards slide up under the frost.
+                        .padding(top = chrome.containerTopPadding)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    Spacer(Modifier.height(chrome.contentTopPadding))
+
+                    SectionHeader(title = "今日概览")
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        StatCard(
+                            modifier = Modifier.weight(1f),
+                            value = "${state.doneToday}/${state.totalToday}",
+                            label = "完成待办"
+                        )
+                        StatCard(
+                            modifier = Modifier.weight(1f),
+                            value = "${state.focusMinutesToday}",
+                            label = "专注分钟"
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        StatCard(
+                            modifier = Modifier.weight(1f),
+                            value = "${state.roundsToday}",
+                            label = "专注轮数"
+                        )
+                        StatCard(
+                            modifier = Modifier.weight(1f),
+                            value = "${state.streakDays}",
+                            label = "连续打卡（天）"
+                        )
+                    }
+
+                    Spacer(Modifier.height(8.dp))
+                    HeatmapSection(
+                        state = heatmap,
+                        onShiftPeriod = viewModel::shiftPeriod,
+                        onGoToToday = viewModel::goToToday,
+                        onSelectRange = viewModel::setRange,
+                        onSelectMetric = viewModel::setMetric,
+                        onSelectDay = viewModel::selectDay
+                    )
+
+                    SectionHeader(title = "近 7 天专注")
+                    LastSevenDaysChart(days = state.lastSevenDays)
+
+                    SectionHeader(title = "本周汇总")
+                    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                        SummaryRow("本周完成事项", "${state.weekCompletedTodos} 项")
+                        SummaryRow("本周专注总时长", "${state.weekFocusMinutes} 分钟")
+                        SummaryRow(
+                            "日均专注",
+                            "${if (state.weekFocusMinutes == 0) 0 else state.weekFocusMinutes / 7} 分钟"
+                        )
+                    }
+
+                    Spacer(Modifier.height(24.dp))
+                    Text(
+                        text = "月度报告与成就系统将在后续版本提供",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 16.dp)
+                    )
+                    // Clear of the floating navigation bar.
+                    Spacer(Modifier.height(48.dp + LocalBottomBarInset.current))
+                }
             }
-            Spacer(Modifier.height(10.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                StatCard(
-                    modifier = Modifier.weight(1f),
-                    value = "${state.roundsToday}",
-                    label = "专注轮数"
-                )
-                StatCard(
-                    modifier = Modifier.weight(1f),
-                    value = "${state.streakDays}",
-                    label = "连续打卡（天）"
-                )
-            }
-
-            Spacer(Modifier.height(8.dp))
-            HeatmapSection(
-                state = heatmap,
-                onShiftPeriod = viewModel::shiftPeriod,
-                onGoToToday = viewModel::goToToday,
-                onSelectRange = viewModel::setRange,
-                onSelectMetric = viewModel::setMetric,
-                onSelectDay = viewModel::selectDay
-            )
-
-            SectionHeader(title = "近 7 天专注")
-            LastSevenDaysChart(days = state.lastSevenDays)
-
-            SectionHeader(title = "本周汇总")
-            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                SummaryRow("本周完成事项", "${state.weekCompletedTodos} 项")
-                SummaryRow("本周专注总时长", "${state.weekFocusMinutes} 分钟")
-                SummaryRow(
-                    "日均专注",
-                    "${if (state.weekFocusMinutes == 0) 0 else state.weekFocusMinutes / 7} 分钟"
-                )
-            }
-
-            Spacer(Modifier.height(24.dp))
-            Text(
-                text = "月度报告与成就系统将在后续版本提供",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 16.dp)
-            )
-            // Clear of the floating navigation bar.
-            Spacer(Modifier.height(48.dp + LocalBottomBarInset.current))
         }
     }
 
