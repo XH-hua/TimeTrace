@@ -1,5 +1,6 @@
 package com.timetrace.feature.note
 
+import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -73,6 +74,8 @@ import com.timetrace.core.ui.components.EmptyState
 import com.timetrace.core.ui.components.FrostedFab
 import com.timetrace.core.ui.theme.FrostedTopChrome
 import com.timetrace.core.ui.theme.LocalBottomBarInset
+import com.timetrace.core.ui.theme.LocalMotion
+import com.timetrace.core.ui.theme.MotionDurations
 import com.timetrace.core.ui.theme.barContainerColor
 import com.timetrace.core.ui.theme.containerTopPadding
 import com.timetrace.core.ui.theme.contentTopPadding
@@ -103,6 +106,7 @@ fun NoteListScreen(
     val folderNames by viewModel.folderNames.collectAsStateWithLifecycle()
     val folderFilter by viewModel.filter.collectAsStateWithLifecycle()
     val listTime by viewModel.listTime.collectAsStateWithLifecycle()
+    val motion = LocalMotion.current
 
     /** 设置 · 列表显示时间 picks which timestamp a card prints. */
     fun shownTime(note: Note): Long =
@@ -229,80 +233,116 @@ fun NoteListScreen(
                     )
                 }
             ) {
-                if (notes.isEmpty()) {
-                    Box(
-                        modifier = Modifier.fillMaxSize().padding(top = chrome.height),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        EmptyState(
-                            icon = Icons.Outlined.Edit,
-                            title = "还没有备忘",
-                            subtitle = "点右下角「+」记下第一件事"
-                        )
-                    }
-                } else {
-                    when (layout) {
-                        NoteLayout.WATERFALL -> LazyVerticalStaggeredGrid(
-                            columns = StaggeredGridCells.Fixed(2),
-                            modifier = Modifier.fillMaxSize().then(scrollModifier),
-                            contentPadding = PaddingValues(
-                                start = 12.dp,
-                                // The first card starts below the chrome; every card after it
-                                // scrolls under the frost.
-                                top = listTopPadding,
-                                end = 12.dp,
-                                bottom = 12.dp + bottomInset
-                            ),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalItemSpacing = 10.dp
+                // The empty state and the list are two different screens as far as the eye is
+                // concerned, and swapping them in one frame is the one place the app visibly
+                // "reloads". This also covers the first frame after the query returns, which is
+                // when the flash actually happened.
+                Crossfade(
+                    targetState = notes.isEmpty(),
+                    animationSpec = motion.tween(MotionDurations.BASE),
+                    modifier = Modifier.fillMaxSize(),
+                    label = "notesBody"
+                ) { empty ->
+                    if (empty) {
+                        Box(
+                            modifier = Modifier.fillMaxSize().padding(top = chrome.height),
+                            contentAlignment = Alignment.Center
                         ) {
-                            items(notes, key = { it.id }) { note ->
-                                NoteCard(
-                                    note = note,
-                                    folderName = note.folderId?.let { folderNames[it] },
-                                    time = shownTime(note),
-                                    onClick = { onOpenNote(note.id) },
-                                    onLongClick = { selected = note }
-                                )
-                            }
-                        }
-
-                        NoteLayout.LIST -> LazyColumn(
-                            modifier = Modifier.fillMaxSize().then(scrollModifier),
-                            contentPadding = PaddingValues(
-                                start = 12.dp,
-                                top = listTopPadding,
-                                end = 12.dp,
-                                bottom = 12.dp + bottomInset
-                            ),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            items(notes, key = { it.id }) { note ->
-                                NoteCard(
-                                    note = note,
-                                    folderName = note.folderId?.let { folderNames[it] },
-                                    time = shownTime(note),
-                                    onClick = { onOpenNote(note.id) },
-                                    onLongClick = { selected = note }
-                                )
-                            }
-                        }
-
-                        NoteLayout.COMPACT -> LazyColumn(
-                            modifier = Modifier.fillMaxSize().then(scrollModifier),
-                            contentPadding = PaddingValues(
-                                top = listTopPadding,
-                                bottom = 12.dp + bottomInset
+                            EmptyState(
+                                icon = Icons.Outlined.Edit,
+                                title = "还没有备忘",
+                                subtitle = "点右下角「+」记下第一件事"
                             )
-                        ) {
-                            items(notes, key = { it.id }) { note ->
-                                NoteCompactRow(
-                                    note = note,
-                                    time = shownTime(note),
-                                    onClick = { onOpenNote(note.id) },
-                                    onLongClick = { selected = note }
+                        }
+                    } else {
+                        when (layout) {
+                            NoteLayout.WATERFALL -> LazyVerticalStaggeredGrid(
+                                columns = StaggeredGridCells.Fixed(2),
+                                modifier = Modifier.fillMaxSize().then(scrollModifier),
+                                contentPadding = PaddingValues(
+                                    start = 12.dp,
+                                    // The first card starts below the chrome; every card after it
+                                    // scrolls under the frost.
+                                    top = listTopPadding,
+                                    end = 12.dp,
+                                    bottom = 12.dp + bottomInset
+                                ),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalItemSpacing = 10.dp
+                            ) {
+                                items(notes, key = { it.id }) { note ->
+                                    NoteCard(
+                                        // Pinning a memo moves it to the top of the list, and
+                                        // deleting one closes the gap: both used to be a jump
+                                        // cut. Placement is the spring; appearing and leaving
+                                        // are fades, because a card that grows in from nothing
+                                        // draws more attention than the edit deserves.
+                                        modifier = Modifier.animateItem(
+                                            fadeInSpec = motion.tween(MotionDurations.BASE),
+                                            placementSpec = motion.itemPlacement,
+                                            fadeOutSpec = motion.tween(MotionDurations.FAST)
+                                        ),
+                                        note = note,
+                                        folderName = note.folderId?.let { folderNames[it] },
+                                        time = shownTime(note),
+                                        onClick = { onOpenNote(note.id) },
+                                        onLongClick = { selected = note }
+                                    )
+                                }
+                            }
+
+                            NoteLayout.LIST -> LazyColumn(
+                                modifier = Modifier.fillMaxSize().then(scrollModifier),
+                                contentPadding = PaddingValues(
+                                    start = 12.dp,
+                                    top = listTopPadding,
+                                    end = 12.dp,
+                                    bottom = 12.dp + bottomInset
+                                ),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                items(notes, key = { it.id }) { note ->
+                                    NoteCard(
+                                        // Pinning a memo moves it to the top of the list, and
+                                        // deleting one closes the gap: both used to be a jump
+                                        // cut. Placement is the spring; appearing and leaving
+                                        // are fades, because a card that grows in from nothing
+                                        // draws more attention than the edit deserves.
+                                        modifier = Modifier.animateItem(
+                                            fadeInSpec = motion.tween(MotionDurations.BASE),
+                                            placementSpec = motion.itemPlacement,
+                                            fadeOutSpec = motion.tween(MotionDurations.FAST)
+                                        ),
+                                        note = note,
+                                        folderName = note.folderId?.let { folderNames[it] },
+                                        time = shownTime(note),
+                                        onClick = { onOpenNote(note.id) },
+                                        onLongClick = { selected = note }
+                                    )
+                                }
+                            }
+
+                            NoteLayout.COMPACT -> LazyColumn(
+                                modifier = Modifier.fillMaxSize().then(scrollModifier),
+                                contentPadding = PaddingValues(
+                                    top = listTopPadding,
+                                    bottom = 12.dp + bottomInset
                                 )
-                                HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                            ) {
+                                items(notes, key = { it.id }) { note ->
+                                    NoteCompactRow(
+                                        modifier = Modifier.animateItem(
+                                            fadeInSpec = motion.tween(MotionDurations.BASE),
+                                            placementSpec = motion.itemPlacement,
+                                            fadeOutSpec = motion.tween(MotionDurations.FAST)
+                                        ),
+                                        note = note,
+                                        time = shownTime(note),
+                                        onClick = { onOpenNote(note.id) },
+                                        onLongClick = { selected = note }
+                                    )
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                                }
                             }
                         }
                     }

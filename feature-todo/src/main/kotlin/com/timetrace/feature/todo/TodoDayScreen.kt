@@ -72,6 +72,8 @@ import com.timetrace.core.ui.components.FrostedFab
 import com.timetrace.core.ui.components.TagChip
 import com.timetrace.core.ui.theme.FrostedTopChrome
 import com.timetrace.core.ui.theme.LocalBottomBarInset
+import com.timetrace.core.ui.theme.LocalMotion
+import com.timetrace.core.ui.theme.MotionDurations
 import com.timetrace.core.ui.theme.barContainerColor
 import com.timetrace.core.ui.theme.containerTopPadding
 import com.timetrace.core.ui.theme.contentTopPadding
@@ -100,6 +102,7 @@ fun TodoDayScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val message by viewModel.messages.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val motion = LocalMotion.current
     val snackbarHostState = remember { SnackbarHostState() }
     // The navigation bar floats over this list; reserve room so nothing hides behind it.
     val bottomInset = LocalBottomBarInset.current
@@ -196,6 +199,13 @@ fun TodoDayScreen(
                     ) {
                         items(state.active, key = { it.id }) { todo ->
                             SwipeableTodoRow(
+                                // Ticking a todo moves it into 已完成, so the rows around it
+                                // have to close the gap instead of jumping.
+                                modifier = Modifier.animateItem(
+                                    fadeInSpec = motion.tween(MotionDurations.BASE),
+                                    placementSpec = motion.itemPlacement,
+                                    fadeOutSpec = motion.tween(MotionDurations.FAST)
+                                ),
                                 todo = todo,
                                 onClick = { onEditTodo(todo.id) },
                                 onToggle = { viewModel.toggleDone(todo.id) },
@@ -230,6 +240,11 @@ fun TodoDayScreen(
                             if (!state.completedCollapsed) {
                                 items(state.completed, key = { it.id }) { todo ->
                                     SwipeableTodoRow(
+                                        modifier = Modifier.animateItem(
+                                            fadeInSpec = motion.tween(MotionDurations.BASE),
+                                            placementSpec = motion.itemPlacement,
+                                            fadeOutSpec = motion.tween(MotionDurations.FAST)
+                                        ),
                                         todo = todo,
                                         onClick = { onEditTodo(todo.id) },
                                         onToggle = { viewModel.toggleDone(todo.id) },
@@ -281,6 +296,15 @@ private fun DaySelector(
 @Composable
 private fun ProgressSummary(done: Int, total: Int) {
     if (total == 0) return
+    val motion = LocalMotion.current
+    // The one piece of state in this app that changes on almost every tap, and it lives in
+    // the chrome, so it is worth animating: a bar that slides reads as "one more done",
+    // while the same bar snapping reads as the page redrawing.
+    val fraction by animateFloatAsState(
+        targetValue = done.toFloat() / total,
+        animationSpec = motion.tween(MotionDurations.BASE),
+        label = "todoProgress"
+    )
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
         Text(
             text = "已完成 $done / $total",
@@ -297,7 +321,7 @@ private fun ProgressSummary(done: Int, total: Int) {
         ) {
             Box(
                 modifier = Modifier
-                    .fillMaxWidth(if (total == 0) 0f else done.toFloat() / total)
+                    .fillMaxWidth(fraction.coerceIn(0f, 1f))
                     .height(6.dp)
                     .clip(RoundedCornerShape(3.dp))
                     .background(MaterialTheme.colorScheme.primary)
@@ -311,6 +335,7 @@ private fun ProgressSummary(done: Int, total: Int) {
 @Composable
 private fun SwipeableTodoRow(
     todo: Todo,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
     onToggle: () -> Unit,
     onDelete: () -> Unit,
@@ -329,6 +354,7 @@ private fun SwipeableTodoRow(
 
     SwipeToDismissBox(
         state = dismissState,
+        modifier = modifier,
         backgroundContent = {
             // Reveal the action with the drag instead of parking it behind the row.
             //

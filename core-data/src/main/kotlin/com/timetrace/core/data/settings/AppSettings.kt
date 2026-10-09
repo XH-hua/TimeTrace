@@ -94,6 +94,15 @@ data class AppSettings(
     // impression. The other two tier up from here, and picking one says so out loud.
     val visualStyle: VisualStyle = VisualStyle.MINIMAL,
 
+    /**
+     * Collapse every animation to an instant swap.
+     *
+     * Off by default: the app is quiet enough that its motion is not a nuisance. It is
+     * OR-ed with the system's 移除动画 accessibility setting rather than replacing it, so
+     * either switch is enough to stop the app moving (see core-ui `Motion`).
+     */
+    val reduceMotion: Boolean = false,
+
     val focusMinutes: Int = 25,
     val shortBreakMinutes: Int = 5,
     val longBreakMinutes: Int = 15,

@@ -633,6 +633,25 @@ private fun ColumnScope.AppearanceSection(
         }
     )
 
+    // Not under 视觉风格: motion is not a tier, and someone who wants the frosted bars but
+    // no page transitions is asking for something coherent.
+    SettingsRow(
+        title = "减少动效",
+        subtitle = if (settings.reduceMotion) {
+            "页面切换、列表增删、空态过渡都直接切换，不做过渡"
+        } else {
+            "打开后所有动画都直接切换；系统的「移除动画」设置同样生效"
+        },
+        trailing = {
+            Switch(
+                checked = settings.reduceMotion,
+                onCheckedChange = { enabled ->
+                    scope.launch { settingsRepository.setReduceMotion(enabled) }
+                }
+            )
+        }
+    )
+
     HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
 
     SectionHeader(title = "视觉风格")

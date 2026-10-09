@@ -60,6 +60,7 @@ import com.timetrace.core.data.util.TimeUtils
 import com.timetrace.core.ui.theme.ChromeEdge
 import com.timetrace.core.ui.theme.FrostedFill
 import com.timetrace.core.ui.theme.LocalBottomBarInset
+import com.timetrace.core.ui.theme.LocalMotion
 import com.timetrace.core.ui.theme.LocalVisualTuning
 import com.timetrace.core.ui.theme.TimeTraceTheme
 import com.timetrace.core.ui.theme.VisualTuningState
@@ -72,6 +73,7 @@ import com.timetrace.core.ui.theme.chromeHairlineOrNull
 import com.timetrace.core.ui.theme.chromeHighlight
 import com.timetrace.core.ui.theme.glassLip
 import com.timetrace.core.ui.theme.rememberBackdropState
+import com.timetrace.core.ui.theme.rememberMotion
 import com.timetrace.core.ui.theme.rememberVisualTuningState
 import com.timetrace.core.ui.theme.scrimColor
 import com.timetrace.core.ui.theme.tierPaper
@@ -100,6 +102,10 @@ class MainActivity : ComponentActivity() {
             // numbers, so a value survives a restart, and a slider drag travels the same path
             // as 恢复默认值.
             val visualTuning = rememberVisualTuningState(settings.barTuning.toThemeTuning())
+            // Motion, from the in-app switch OR the system's 移除动画 setting. Provided above
+            // the whole shell so every screen — including the ones that do not exist yet —
+            // reads the same answer.
+            val motion = rememberMotion(settings.reduceMotion)
 
             TimeTraceTheme(
                 darkTheme = when (settings.themeMode) {
@@ -110,7 +116,10 @@ class MainActivity : ComponentActivity() {
                 dynamicColor = settings.dynamicColor,
                 visualStyle = settings.visualStyle.toThemeStyle()
             ) {
-                CompositionLocalProvider(LocalVisualTuning provides visualTuning) {
+                CompositionLocalProvider(
+                    LocalVisualTuning provides visualTuning,
+                    LocalMotion provides motion
+                ) {
                     Surface(modifier = Modifier.fillMaxSize(), color = Color.Transparent) {
                         NotificationPermissionRequest()
                         AppShell(container = container, syncRepository = syncRepository)

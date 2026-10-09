@@ -34,6 +34,7 @@ class SettingsRepository(context: Context) {
             dynamicColor = prefs[KEY_DYNAMIC_COLOR] ?: defaults.dynamicColor,
             visualStyle = prefs[KEY_VISUAL_STYLE]?.let { runCatching { VisualStyle.valueOf(it) }.getOrNull() }
                 ?: defaults.visualStyle,
+            reduceMotion = prefs[KEY_REDUCE_MOTION] ?: defaults.reduceMotion,
             focusMinutes = prefs[KEY_FOCUS_MIN] ?: defaults.focusMinutes,
             shortBreakMinutes = prefs[KEY_SHORT_BREAK] ?: defaults.shortBreakMinutes,
             longBreakMinutes = prefs[KEY_LONG_BREAK] ?: defaults.longBreakMinutes,
@@ -85,6 +86,7 @@ class SettingsRepository(context: Context) {
     suspend fun setThemeMode(mode: ThemeMode) = put(KEY_THEME, mode.name)
     suspend fun setDynamicColor(enabled: Boolean) = put(KEY_DYNAMIC_COLOR, enabled)
     suspend fun setVisualStyle(style: VisualStyle) = put(KEY_VISUAL_STYLE, style.name)
+    suspend fun setReduceMotion(enabled: Boolean) = put(KEY_REDUCE_MOTION, enabled)
     suspend fun setNoteListTime(value: NoteListTime) = put(KEY_NOTE_LIST_TIME, value.name)
 
     suspend fun setFocusMinutes(minutes: Int) = put(KEY_FOCUS_MIN, minutes.coerceIn(1, 180))
@@ -154,6 +156,7 @@ class SettingsRepository(context: Context) {
         val KEY_THEME = stringPreferencesKey("theme_mode")
         val KEY_DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
         val KEY_VISUAL_STYLE = stringPreferencesKey("visual_style")
+        val KEY_REDUCE_MOTION = booleanPreferencesKey("reduce_motion")
         val KEY_FOCUS_MIN = intPreferencesKey("focus_minutes")
         val KEY_SHORT_BREAK = intPreferencesKey("short_break_minutes")
         val KEY_LONG_BREAK = intPreferencesKey("long_break_minutes")

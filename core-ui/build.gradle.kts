@@ -37,4 +37,9 @@ dependencies {
     api(libs.androidx.compose.material.icons.extended)
     api(libs.androidx.compose.ui.tooling.preview)
     debugApi(libs.androidx.compose.ui.tooling)
+
+    // The motion vocabulary is the one piece of the theme with behaviour worth asserting:
+    // 减少动效 is a promise that every spec collapses, and it is checked by test rather
+    // than by eye.
+    testImplementation(libs.junit)
 }
