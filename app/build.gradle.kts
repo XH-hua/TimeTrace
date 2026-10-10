@@ -23,8 +23,8 @@ android {
         applicationId = "com.timetrace.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 28
-        versionName = "0.7.8"
+        versionCode = 29
+        versionName = "0.7.9"
 
         vectorDrawables {
             useSupportLibrary = true
