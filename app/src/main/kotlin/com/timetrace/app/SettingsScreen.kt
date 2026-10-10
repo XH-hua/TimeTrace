@@ -436,19 +436,6 @@ private fun ColumnScope.DeveloperSection(
     )
 
     HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-    SectionHeader(title = "模糊取样")
-    TuningSlider(
-        label = "取样平滑",
-        unit = "%",
-        hint = "把前几帧的取样混进这一帧再模糊（模糊是线性的，先混后模糊等价）。滚动时" +
-            "栏内可能出现的块状抖动对任何一种「每帧对变化内容重算模糊」的问题都有效，" +
-            "代价是雾会比内容慢半拍。0% 就是原来的行为。",
-        value = tuning.blurSmoothing * 100f,
-        range = 0f..90f,
-        steps = 17
-    ) { scope.launch { settingsRepository.setBarTuning(tuning.copy(blurSmoothing = it / 100f)) } }
-
-    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
     SectionHeader(title = "顶栏")
     TuningSlider(
         label = "模糊半径",
