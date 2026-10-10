@@ -235,9 +235,17 @@ fun bottomBarBlurRamp(lightestAt: ChromeEdge): ChromeRamp? {
 }
 
 /**
- * Tint painted over the blurred backdrop behind frosted chrome. [lightestAt] names the edge
- * the content slides in at, and that is the end the fill is thinnest: the far end is where
- * the type sits and where the bar has to stay legible.
+ * The flat colour a frosted panel is made of outside its dissolve band.
+ *
+ * It used to be a *gradient* — thin at the edge the content arrives through, thick at the far
+ * end — because the sample underneath covered the whole panel, and the gradient was what made
+ * the content look like it dissolved into the bar. The band does that now, and does it properly
+ * by fading the sample itself, so what is left for this fill is to be the flat colour the bar
+ * *is*: one alpha, the same everywhere. That is also what makes "the far part of the bar is a
+ * flat colour" true rather than nearly true. See HANDOFF 39.13.
+ *
+ * [lightestAt] survives because the two bars still read their own alpha from it, and because a
+ * caller that wants the entry edge thinner has somewhere to say so later.
  */
 @Composable
 fun chromeFill(lightestAt: ChromeEdge): Brush {
@@ -250,27 +258,7 @@ fun chromeFill(lightestAt: ChromeEdge): Brush {
         ChromeEdge.TOP -> tuning?.let { tuned(it.bottomTintAlpha, spec.bottomTintAlpha ?: spec.chromeTintAlpha) }
             ?: (spec.bottomTintAlpha ?: spec.chromeTintAlpha)
     }
-    // 0.45 at the light edge, 1 at the far one: the same ratio the bar's ramp has always
-    // used, now expressed once for both ends of the screen.
-    val faded = solid * 0.45f
-    val stops = when (lightestAt) {
-        // Content climbs out from under the bottom bar through its top edge.
-        ChromeEdge.TOP -> arrayOf(
-            0f to base.surface.copy(alpha = faded),
-            0.42f to base.surface.copy(alpha = faded),
-            0.70f to base.surface.copy(alpha = solid),
-            1f to base.surface.copy(alpha = solid)
-        )
-        // Content emerges from under the top bar through its bottom edge; the bar's own
-        // top edge is the far end and stays solid behind the title.
-        ChromeEdge.BOTTOM -> arrayOf(
-            0f to base.surface.copy(alpha = solid),
-            0.30f to base.surface.copy(alpha = solid),
-            0.58f to base.surface.copy(alpha = faded),
-            1f to base.surface.copy(alpha = faded)
-        )
-    }
-    return Brush.verticalGradient(colorStops = stops)
+    return SolidColor(base.surface.copy(alpha = solid))
 }
 
 /** The glass lip. Null when the tier asks for none — 毛玻璃 does. */

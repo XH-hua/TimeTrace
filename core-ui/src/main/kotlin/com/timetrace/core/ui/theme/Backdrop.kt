@@ -2,6 +2,10 @@ package com.timetrace.core.ui.theme
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -9,6 +13,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
@@ -96,6 +101,36 @@ private fun rampMask(lightestAt: ChromeEdge, fromEdgeFraction: Float): Brush {
     }
     return Brush.verticalGradient(
         colorStops = anchored.map { (position, alpha) -> position to Color.Black.copy(alpha = alpha) }
+            .toTypedArray()
+    )
+}
+
+/**
+ * How much of the sample survives at each depth of the dissolve band, from the edge the content
+ * arrives through (1) to the far edge of the band (0).
+ *
+ * Deliberately falling away faster than a straight line: the point of the band is that content
+ * dissolves as it enters, and a linear fade keeps half the sample alive at the middle of it,
+ * which reads as a smear rather than as glass. By the middle it is already below half.
+ */
+private val DISSOLVE_CURVE = listOf(
+    0.00f to 1.00f,
+    0.22f to 0.78f,
+    0.50f to 0.42f,
+    0.78f to 0.13f,
+    1.00f to 0.00f
+)
+
+/** [DISSOLVE_CURVE] as a DstIn mask, anchored at the edge the content arrives through. */
+private fun dissolveMask(lightestAt: ChromeEdge): Brush {
+    val stops = when (lightestAt) {
+        ChromeEdge.TOP -> DISSOLVE_CURVE
+        // Mirrored, exactly as [rampMask] mirrors: the curve's far end has to land on the edge
+        // the content does *not* come from.
+        ChromeEdge.BOTTOM -> DISSOLVE_CURVE.reversed().map { (position, alpha) -> (1f - position) to alpha }
+    }
+    return Brush.verticalGradient(
+        colorStops = stops.map { (position, alpha) -> position to Color.Black.copy(alpha = alpha) }
             .toTypedArray()
     )
 }
@@ -276,57 +311,91 @@ fun BoxScope.FrostedFill(
 ) {
     val graded = ramp != null && heavyBlurRadius != null
 
-    // The light pass, and — when graded — the mask that holds the heavy pass to the strip
-    // nearest the light edge. Offscreen either way: the mask must reach only the sample
-    // drawn inside this layer, or it would punch a see-through band in the list itself.
-    Box(
-        modifier = Modifier
-            .matchParentSize()
-            // The blur goes on the *panel*, not on the recording it samples.
-            //
-            // The blur goes on the panel rather than on the layer behind it. A composable's
-            // own blur applies to the node's whole output, which is exactly what the panel
-            // is; a render effect set on the recorded layer, by contrast, is not carried to
-            // the pixels by the nested RenderNode that drawLayer composites.
-            .blur(blurRadius, edgeTreatment = BlurredEdgeTreatment.Rectangle)
-            // The ramp fades the sample in over the *live* content — sharp at the edge the
-            // content slides in at, opaque by the far one — so the sample has to be
-            // composited offscreen for that fade to be a fade rather than a wash. Offscreen
-            // is also what a DstIn mask needs; without it the mask would reach past the
-            // sample and punch a hole in the list itself.
-            .then(
-                if (ramp == null) {
-                    Modifier
-                } else {
-                    Modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                }
-            )
-            .drawWithContent {
-                if (ramp == null) {
-                    drawRecorded(state, panelOriginInRoot)
-                } else {
-                    drawRamped(state, panelOriginInRoot, ramp)
-                }
-                drawContent()
-            }
-    )
-
-    // The heavy pass: its own offscreen layer, its own blur, and the same mask. Drawn on
-    // top of the light pass so the two genuine radii blend where the mask climbs.
     if (graded) {
-        val gradedRamp = ramp!!
-        val heavy = heavyBlurRadius!!
+        val band = ramp!!
+        val fraction = band.fromEdgeFraction.coerceIn(0.02f, 1f)
+        val rest = 1f - fraction
+        // The band is measured against the *panel*, and that distinction is the whole reason
+        // this is a Column of weighted children rather than one `fillMaxHeight(fraction)`.
+        // `fillMaxHeight` resolves against the incoming constraint, which for a bar inside a
+        // full-screen parent is the whole screen — so the band came out screen-tall and dragged
+        // the bar's own height up with it (the bottom bar ended up in the middle of the screen).
+        // `matchParentSize` does not feed back into the panel's size, so the panel is still its
+        // content's height, and `weight` is resolved against that.
+        Column(modifier = Modifier.matchParentSize()) {
+            if (band.lightestAt == ChromeEdge.BOTTOM && rest > 0.001f) {
+                Spacer(Modifier.fillMaxWidth().weight(rest))
+            }
+            // The sample lives in this band, at the edge the content arrives through, and
+            // nowhere else: the rest of the panel is the scrim over whatever is behind it.
+            //
+            // That is the 0.7.7 arrangement (HANDOFF 39.13), and it answers two problems at
+            // once. The look: a bar that is a flat colour with the list dissolving into its
+            // outer edge, instead of one that is frosted all the way across — which is what the
+            // 遮罩透明度 slider always implied, since a thin scrim over a frosted sample is a
+            // nearly-sharp copy of the list either way. The cost: the sample is band-height
+            // instead of panel-height, and the heavy radius is only paid for there.
+            //
+            // The dissolve is a DstIn over *both* passes: the blur that has deepened by the far
+            // end of the band is also the one that has to be gone by then, so the fade cannot
+            // live on either pass alone. Offscreen so the mask reaches only this band.
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(fraction)
+                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                    .drawWithContent {
+                        drawContent()
+                        drawRect(brush = dissolveMask(band.lightestAt), blendMode = BlendMode.DstIn)
+                    }
+            ) {
+                // Both passes are sized to the band, and both masks span the band: the sliders
+                // set the radius at the entry edge, the radius at the deep end, and how tall the
+                // whole thing is.
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        // The blur goes on the *panel*, not on the recording it samples. A
+                        // composable's own blur applies to the node's whole output, which is
+                        // exactly what the panel is; a render effect set on the recorded layer,
+                        // by contrast, is not carried to the pixels by the nested RenderNode that
+                        // drawLayer composites.
+                        .blur(blurRadius, edgeTreatment = BlurredEdgeTreatment.Rectangle)
+                        .drawWithContent {
+                            drawRecorded(state, panelOriginInRoot)
+                            drawContent()
+                        }
+                )
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .blur(heavyBlurRadius!!, edgeTreatment = BlurredEdgeTreatment.Rectangle)
+                        // Its own layer: without it the mask would also clear the opaque lighter
+                        // pass underneath, and the band would develop a see-through stripe.
+                        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                        .drawWithContent {
+                            drawRecorded(state, panelOriginInRoot)
+                            drawRect(
+                                brush = rampMask(band.lightestAt, fromEdgeFraction = 1f),
+                                blendMode = BlendMode.DstIn
+                            )
+                            drawContent()
+                        }
+                )
+            }
+            if (band.lightestAt == ChromeEdge.TOP && rest > 0.001f) {
+                Spacer(Modifier.fillMaxWidth().weight(rest))
+            }
+        }
+    } else {
+        // No ramp configured: the sample covers the panel, which is what every tier did before
+        // the band existed and what a tier with no heavy radius still wants.
         Box(
             modifier = Modifier
                 .matchParentSize()
-                .blur(heavy, edgeTreatment = BlurredEdgeTreatment.Rectangle)
-                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                .blur(blurRadius, edgeTreatment = BlurredEdgeTreatment.Rectangle)
                 .drawWithContent {
-                    clipRect { drawRecorded(state, panelOriginInRoot) }
-                    drawRect(
-                        brush = rampMask(gradedRamp.lightestAt, gradedRamp.fromEdgeFraction),
-                        blendMode = BlendMode.DstIn
-                    )
+                    drawRecorded(state, panelOriginInRoot)
                     drawContent()
                 }
         )
@@ -358,37 +427,6 @@ private fun DrawScope.drawRecorded(state: BackdropState, panelOriginInRoot: Offs
     clipRect {
         translate(offset.x, offset.y) { drawLayer(layer) }
     }
-}
-
-/**
- * The ramp: the light blur painted across the whole panel, then the heavy one laid over it
- * with a mask whose alpha climbs from the emerging edge inwards and then stays at 1.
- *
- * Two draws rather than one, because the point of the gradient is to blend *between two
- * radii*: strip i shows `(1-a)·light + a·heavy`. The light pass underneath is opaque across
- * the full panel, so the panel as a whole stays opaque and the live pixels below never get
- * a vote — which is why a plain alpha-blended pair of blurred images is not used here (it
- * leaves a ghost of the sharp content in the seam).
- *
- * The heavy pass goes through an offscreen layer so the mask reaches only its own pixels:
- * without that, `DstIn` would also clear the opaque light pass underneath it, and the panel
- * would develop a see-through band exactly where the gradient is.
- */
-private fun DrawScope.drawRamped(
-    state: BackdropState,
-    panelOriginInRoot: Offset,
-    ramp: ChromeRamp
-) {
-    val layer = state.layer
-    if (layer.size.width <= 0) return
-    val offset = state.originInRoot - panelOriginInRoot
-    // The light end, the full panel, opaque.
-    clipRect { translate(offset.x, offset.y) { drawLayer(layer) } }
-    // The heavy end, faded in from the edge the content arrives through.
-    drawRect(
-        brush = rampMask(ramp.lightestAt, ramp.fromEdgeFraction),
-        blendMode = BlendMode.DstIn
-    )
 }
 
 /**
