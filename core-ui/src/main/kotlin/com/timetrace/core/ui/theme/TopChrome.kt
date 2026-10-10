@@ -130,7 +130,8 @@ fun BoxScope.FrostedTopChrome(
                 heavyBlurRadius = topBarHeavyBlurRadius(),
                 ramp = topBarBlurRamp(ChromeEdge.BOTTOM),
                 scrim = chromeFill(ChromeEdge.BOTTOM),
-                highlight = chromeHighlight()
+                highlight = chromeHighlight(),
+                smoothing = frostSmoothing()
             )
         }
         Column(content = bar)
