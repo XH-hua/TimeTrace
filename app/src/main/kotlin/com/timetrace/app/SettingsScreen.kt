@@ -437,11 +437,11 @@ private fun ColumnScope.DeveloperSection(
 
     HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
     SectionHeader(title = "模糊取样")
-    // A diagnostic, not a look. Two switches is the whole investigation: with the sample
-    // frozen, whatever still moves in a bar is the compositor's rather than the blur's.
+    // A diagnostic, not a look. With the sample frozen the bars show nothing but the sample, so
+    // whatever still moves in one of them is the compositor's rather than the blur's.
     SettingsRow(
         title = "冻结取样",
-        subtitle = "打开后取样层不再重录：滚动时栏里的模糊就是一张静止图，内容不再跟着列表走。" +
+        subtitle = "打开后取样层不再重录：栏里就是一张静止图，内容不再跟着列表走。" +
             "用来判断闪烁是来自「每帧重算模糊」，还是来自更底层的合成 —— 后者的话，" +
             "自己写一套模糊（照样要经过合成）多半也救不了。",
         trailing = {
@@ -459,8 +459,7 @@ private fun ColumnScope.DeveloperSection(
     TuningSlider(
         label = "模糊半径",
         unit = "dp",
-        hint = "渐变带入口那一侧的模糊：内容刚露头时看到的就是它。带子之外不取样，那一带" +
-            "是纯色。",
+        hint = "内容刚滑进栏下沿时的模糊，也就是渐变带的起点 a。",
         value = tuning.topBlur,
         range = 0f..80f,
         steps = 79
@@ -468,7 +467,7 @@ private fun ColumnScope.DeveloperSection(
     TuningSlider(
         label = "重端模糊",
         unit = "dp",
-        hint = "渐变带深端的模糊。带内从「模糊半径」渐变到它，再整条淡出到纯色。",
+        hint = "渐变带终点 b 之后的恒定模糊；栏的最上面（标题那一带）就是这个值。",
         value = tuning.topHeavyBlur,
         range = 0f..80f,
         steps = 79
@@ -476,8 +475,8 @@ private fun ColumnScope.DeveloperSection(
     TuningSlider(
         label = "遮罩透明度",
         unit = "%",
-        hint = "栏底色那层纯色的不透明度，也就是列表在栏后能透出多少。越高越像一块实心" +
-            "面板；越低越能看见底下滚动的内容。",
+        hint = "盖在模糊样本上的染色浓度。越高越像一块实心面板、越看不到背后；越低越透，" +
+            "但也越压不住滑过去的字。",
         value = tuning.topTintAlpha * 100f,
         range = 0f..100f,
         steps = 19
@@ -485,8 +484,8 @@ private fun ColumnScope.DeveloperSection(
     TuningSlider(
         label = "渐变带宽度",
         unit = "%",
-        hint = "渐变带占栏高多少：只有这一条带里才看得见列表（模糊 → 淡出到纯色），带外" +
-            "就是纯色。100% = 整条栏都在渐变。",
+        hint = "从栏下沿往上，占栏高多少比例用来从「模糊半径」渐变到「重端模糊」；这段之上" +
+            "就是恒定的重端模糊。",
         value = tuning.topRampFromEdge * 100f,
         range = 5f..100f,
         steps = 18
@@ -497,7 +496,7 @@ private fun ColumnScope.DeveloperSection(
     TuningSlider(
         label = "模糊半径",
         unit = "dp",
-        hint = "渐变带入口那一侧的模糊：内容刚爬上栏上沿时看到的就是它。含义同顶栏。",
+        hint = "内容刚爬上栏上沿时的模糊，也就是渐变带的起点 a。",
         value = tuning.bottomBlur,
         range = 0f..80f,
         steps = 79
@@ -505,7 +504,7 @@ private fun ColumnScope.DeveloperSection(
     TuningSlider(
         label = "重端模糊",
         unit = "dp",
-        hint = "渐变带深端的模糊，含义同顶栏；底栏的深端在下方（四个标签那一带）。",
+        hint = "渐变带终点 b 之后的恒定模糊；栏的最下面（四个标签那一带）就是这个值。",
         value = tuning.bottomHeavyBlur,
         range = 0f..80f,
         steps = 79
@@ -513,7 +512,7 @@ private fun ColumnScope.DeveloperSection(
     TuningSlider(
         label = "遮罩透明度",
         unit = "%",
-        hint = "底栏纯色的不透明度，含义同顶栏。",
+        hint = "底栏的染色浓度，含义同顶栏；底栏的遮罩本身是上淡下实的渐变。",
         value = tuning.bottomTintAlpha * 100f,
         range = 0f..100f,
         steps = 19
@@ -521,7 +520,7 @@ private fun ColumnScope.DeveloperSection(
     TuningSlider(
         label = "渐变带宽度",
         unit = "%",
-        hint = "从栏上沿往下算，含义同顶栏。",
+        hint = "从栏上沿往下，占栏高多少比例用来从「模糊半径」渐变到「重端模糊」。",
         value = tuning.bottomRampFromEdge * 100f,
         range = 5f..100f,
         steps = 18
