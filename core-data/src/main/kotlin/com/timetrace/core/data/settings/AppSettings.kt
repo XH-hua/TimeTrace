@@ -66,18 +66,21 @@ enum class FocusFlow {
  * The top bar's four numbers are the set the app's own user settled on while tuning them on a
  * device (0.7.6, HANDOFF 39.11): a light blur with a thin scrim, which is a different look from
  * the 10/80/0.85/0.10 that shipped through 0.7.5 — that one was chosen for a bar that had to
- * stay legible over anything, and it hides what is behind the glass almost completely. The
- * bottom bar still carries the older set: its geometry is not the same (content climbs in
- * through the top edge, and its ramp is the entry zone), so its numbers have to be tuned
- * separately rather than copied.
+ * stay legible over anything, and it hides what is behind the glass almost completely.
+ *
+ * 0.7.7 turned the sample into a *band* at the edge the content arrives through (39.13), which
+ * is why the bottom bar's radii moved too: its old 80dp wanted 210px of room and its band is
+ * about 116px, so the blur had nowhere to happen and the band would have looked washed out. Its
+ * tint and ramp are unchanged — the band's height is a fraction of the bar either way, and the
+ * bottom bar carries four labels, so it wants a much more solid fill than the top one.
  */
 data class BarTuning(
     val topBlur: Float = 3f,
     val topHeavyBlur: Float = 15f,
     val topTintAlpha: Float = 0.30f,
     val topRampFromEdge: Float = 0.25f,
-    val bottomBlur: Float = 10f,
-    val bottomHeavyBlur: Float = 80f,
+    val bottomBlur: Float = 3f,
+    val bottomHeavyBlur: Float = 15f,
     val bottomTintAlpha: Float = 0.85f,
     val bottomRampFromEdge: Float = 0.40f,
     /**
