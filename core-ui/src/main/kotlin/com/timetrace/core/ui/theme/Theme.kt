@@ -261,6 +261,16 @@ fun chromeFill(lightestAt: ChromeEdge): Brush {
     return SolidColor(base.surface.copy(alpha = solid))
 }
 
+/**
+ * Whether the frosted panels are holding their sample still.
+ *
+ * A diagnostic rather than a look: with it on, a bar goes on sampling whatever it last held, so
+ * anything that still moves in one is the compositor's doing rather than the blur's. See
+ * `backdropSource` and HANDOFF 39.14.
+ */
+@Composable
+fun freezeFrostSample(): Boolean = LocalVisualTuning.current?.freezeSample ?: false
+
 /** The glass lip. Null when the tier asks for none — 毛玻璃 does. */
 @Composable
 fun chromeHairlineOrNull(): Color? {

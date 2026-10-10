@@ -82,6 +82,7 @@ import com.timetrace.core.ui.theme.capture
 import com.timetrace.core.ui.theme.chromeFill
 import com.timetrace.core.ui.theme.chromeHairlineOrNull
 import com.timetrace.core.ui.theme.chromeHighlight
+import com.timetrace.core.ui.theme.freezeFrostSample
 import com.timetrace.core.ui.theme.glassLip
 import com.timetrace.core.ui.theme.rememberBackdropState
 import com.timetrace.core.ui.theme.rememberMotion
@@ -269,7 +270,11 @@ internal fun BarTuning.toThemeTuning(): VisualTuningState = VisualTuningState(
     bottomTintAlpha = bottomTintAlpha,
     bottomRampFromEdge = bottomRampFromEdge,
     fabBlur = fabBlur,
-    fabTintAlpha = fabTintAlpha
+    fabTintAlpha = fabTintAlpha,
+    // Field-for-field, and the field that is easy to forget is the one that is not a number:
+    // leaving it out left the switch reading `true` on the developer page while the renderer
+    // went on receiving `false`, which looks exactly like a freeze that does not work.
+    freezeSample = freezeSample
 )
 
 /** Android 13+ needs an explicit grant before reminders can be posted. */
@@ -360,7 +365,8 @@ private fun AppShell(container: AppContainer, syncRepository: SyncRepository) {
                         heavyBlurRadius = heavyBlurRadius,
                         ramp = bottomBarBlurRamp(ChromeEdge.TOP),
                         scrim = chromeFill(ChromeEdge.TOP),
-                        highlight = chromeHighlight()
+                        highlight = chromeHighlight(),
+                        frozen = freezeFrostSample()
                     )
                 }
                 NavigationBar(
@@ -398,7 +404,13 @@ private fun AppShell(container: AppContainer, syncRepository: SyncRepository) {
                 // Wrapped only when something above actually blurs. The recording is a
                 // full-size offscreen pass, and paying for it to nobody's benefit would
                 // show up as jank on exactly the screens that scroll the most.
-                .then(if (frosted) Modifier.backdropSource(backdrop) else Modifier)
+                .then(
+                    if (frosted) {
+                        Modifier.backdropSource(backdrop, frozen = freezeFrostSample())
+                    } else {
+                        Modifier
+                    }
+                )
                 // The paper has to come *after* the source in the chain, which puts it
                 // inside the recorded node. Painted before, it stays outside the recording,
                 // the sample is left half transparent, and the live pixels scrolling under

@@ -57,6 +57,9 @@ class BackdropState internal constructor(internal val layer: GraphicsLayer) {
     /** Where the recorded content starts, so a consumer can align its sampling. */
     internal var originInRoot by mutableStateOf(Offset.Zero)
 
+    /** Whether [layer] has ever been recorded. [backdropSource]'s frozen mode needs to know. */
+    internal var recorded = false
+
 }
 
 /** Which edge of a frosted panel the content emerges from: the legible end of a ramp. */
@@ -166,10 +169,27 @@ fun rememberBackdropState(): BackdropState {
  * Put it only on content that actually passes under the chrome: the recording is a
  * full-size offscreen pass, so wrapping a screen with no frosted surface above it buys
  * nothing.
+ *
+ * [frozen] stops the recording where it is, so a panel sampling it goes on sampling the same
+ * content however the content moves. That is not a look, it is a *diagnostic* (HANDOFF 39.14),
+ * and it is the only way to ask its question without a device that reproduces the flicker:
+ *
+ * - if a frozen panel is perfectly still while the list scrolls, then the movement came from
+ *   re-deriving the sample every frame, and a hand-rolled blur has something to fix;
+ * - if a frozen panel still moves, then nothing is being re-derived and the movement is the
+ *   compositor's — in which case a blur made of our own draws (which composites the same way)
+ *   is unlikely to help, and the effort is better spent elsewhere.
+ *
+ * The first frame is recorded regardless, because switching it on with an empty layer would
+ * show a flat bar, which reads as broken rather than as frozen.
  */
-fun Modifier.backdropSource(state: BackdropState): Modifier = this
+fun Modifier.backdropSource(state: BackdropState, frozen: Boolean = false): Modifier = this
     .onGloballyPositioned { state.originInRoot = it.positionInRoot() }
     .drawWithContent {
+        if (frozen && state.recorded) {
+            drawContent()
+            return@drawWithContent
+        }
         val layer = state.layer
         val context = drawContext
         val screen = context.canvas
@@ -194,6 +214,7 @@ fun Modifier.backdropSource(state: BackdropState): Modifier = this
                 context.canvas = screen
             }
         }
+        state.recorded = true
         drawContent()
     }
 
@@ -308,6 +329,14 @@ fun BoxScope.FrostedFill(
     ramp: ChromeRamp? = null,
     /** The far end of the gradient. Null with a [ramp] means the panel is flat. */
     heavyBlurRadius: Dp? = null,
+    /**
+     * Diagnostic: the sample is not being re-recorded (see [backdropSource]), so make the band
+     * show nothing *but* the sample. Without this the band mixes the frozen sample with the live
+     * content underneath it — which is what the dissolve is for — and the mix is far harder to
+     * read than a still image. Opaque and stale is the point: anything still moving in there is
+     * the compositor's, not ours.
+     */
+    frozen: Boolean = false,
 ) {
     val graded = ramp != null && heavyBlurRadius != null
 
@@ -346,7 +375,9 @@ fun BoxScope.FrostedFill(
                     .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                     .drawWithContent {
                         drawContent()
-                        drawRect(brush = dissolveMask(band.lightestAt), blendMode = BlendMode.DstIn)
+                        if (!frozen) {
+                            drawRect(brush = dissolveMask(band.lightestAt), blendMode = BlendMode.DstIn)
+                        }
                     }
             ) {
                 // Both passes are sized to the band, and both masks span the band: the sliders

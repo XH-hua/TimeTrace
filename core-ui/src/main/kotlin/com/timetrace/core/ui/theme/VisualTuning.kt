@@ -28,7 +28,12 @@ data class VisualTuningState(
     val bottomTintAlpha: Float = -1f,
     val bottomRampFromEdge: Float = -1f,
     val fabBlur: Float = -1f,
-    val fabTintAlpha: Float = -1f
+    val fabTintAlpha: Float = -1f,
+    /**
+     * Diagnostic: hold the frosted bars' sample where it is instead of re-recording it every
+     * frame. See `BarTuning.freezeSample` and HANDOFF 39.14.
+     */
+    val freezeSample: Boolean = false
 ) {
     companion object {
         /**
