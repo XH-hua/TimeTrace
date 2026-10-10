@@ -24,6 +24,7 @@ $ErrorActionPreference = 'Continue'
 . (Join-Path $PSScriptRoot 'ui-drive.ps1')
 
 $script:Ranges = @(
+  @(0, 90),
   @(0, 80), @(0, 80), @(0, 100), @(5, 100),
   @(0, 80), @(0, 80), @(0, 100), @(5, 100)
 )
