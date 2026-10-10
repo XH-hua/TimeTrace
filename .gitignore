@@ -18,3 +18,6 @@ keystore/
 tools/captures/
 tools/logs/
 tools/commit-msg*.txt
+# Raw `screencap` bursts. One frame of a 1080x2400 screen is 10.4 MB, so a six-second
+# burst is a third of a gigabyte — worth keeping only until it has been decoded.
+tools/frames/

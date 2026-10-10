@@ -8,6 +8,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
@@ -18,6 +19,7 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
@@ -159,6 +161,91 @@ fun Modifier.backdropSource(state: BackdropState): Modifier = this
         }
         drawContent()
     }
+
+/**
+ * A recording that is only made when someone asks for one.
+ *
+ * [backdropSource] records on every draw, which is right for a surface that is sampled every
+ * frame and wrong for a picture that is wanted exactly once: the recording is a full-screen
+ * offscreen pass, so an app-wide one that nobody reads would be paid for by every screen of
+ * the app on every frame. This records only between [capture] arming it and the answer coming
+ * back, and costs one boolean read per frame the rest of the time.
+ *
+ * The one consumer is the theme peel (`MainActivity`), which needs the outgoing screen as a
+ * picture in order to wipe it away.
+ */
+class SnapshotState internal constructor(internal val layer: GraphicsLayer) {
+
+    /** Read in the draw phase, so arming it from a coroutine invalidates exactly one draw. */
+    internal var armed by mutableStateOf(false)
+
+    /** Written in the draw phase: "the node did draw while armed". */
+    internal var recorded = false
+}
+
+@Composable
+fun rememberSnapshotState(): SnapshotState {
+    val layer = rememberGraphicsLayer()
+    return remember(layer) { SnapshotState(layer) }
+}
+
+/**
+ * Records what this node draws into [state], but only while a [SnapshotState.capture] waits.
+ *
+ * Same canvas rebinding trick as [backdropSource], same reason: `drawContent()` follows
+ * `drawContext.canvas`, which still points at the screen while this block runs, so without the
+ * rebinding the content is painted a second time and the layer stays empty.
+ */
+fun Modifier.snapshotSource(state: SnapshotState): Modifier = this
+    .drawWithContent {
+        if (state.armed) {
+            val context = drawContext
+            val screen = context.canvas
+            state.layer.record(
+                size = IntSize(size.width.toInt(), size.height.toInt()),
+                density = this,
+                layoutDirection = this.layoutDirection
+            ) {
+                val layerCanvas = this.drawContext.canvas
+                context.canvas = layerCanvas
+                try {
+                    this@drawWithContent.drawContent()
+                } finally {
+                    context.canvas = screen
+                }
+            }
+            state.recorded = true
+        }
+        drawContent()
+    }
+
+/**
+ * The outgoing screen as a picture, or null if the node never drew while armed.
+ *
+ * The wait is a poll rather than a fixed frame count, and that is the whole subtlety. Arming the
+ * node is a state write from a coroutine, and whether the frame callback that resumes that
+ * coroutine runs before or after the frame's draw is not something a caller can know — so "arm,
+ * spend two frames, ask" is a race that fails open (no picture, so the caller switches with no
+ * animation) at a rate that depends on which side of the draw the resumption landed. Measured:
+ * with the two-frame version the peel ran for the 简约 tier and silently did not for 毛玻璃,
+ * one tap apart. Polling until the node reports having drawn costs a frame when it is quick and
+ * gives up after [maxFrames] when it is not: a picture that is not there cannot be peeled.
+ *
+ * A null return is not an error: it means there is no picture to peel, and the caller switches
+ * with no animation at all, which is the honest answer.
+ */
+suspend fun SnapshotState.capture(maxFrames: Int = 4): ImageBitmap? {
+    armed = true
+    recorded = false
+    var waited = 0
+    while (!recorded && waited < maxFrames) {
+        withFrameNanos { }
+        waited++
+    }
+    armed = false
+    if (!recorded || layer.size.width <= 0) return null
+    return layer.toImageBitmap()
+}
 
 /**
  * The frosted panel behind chrome, as a sibling that fills its parent.

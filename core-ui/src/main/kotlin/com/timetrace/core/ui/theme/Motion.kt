@@ -49,9 +49,9 @@ object MotionDurations {
     const val SCREEN = 240
 
     /**
-     * A screen-covering move: the theme changing, which is drawn as ink spreading from the
-     * point that was touched. Longer than [SCREEN] because the circle has to travel the whole
-     * screen and still read as one gesture.
+     * A screen-covering move: the theme changing, drawn as the old screen being wiped away by a
+     * circle growing out of the control that was used. Longer than [SCREEN] because the circle
+     * has to cross the whole screen and still read as one gesture rather than as a wipe.
      */
     const val REVEAL = 420
 
