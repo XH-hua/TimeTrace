@@ -1,6 +1,7 @@
 package com.timetrace.app
 
 import android.Manifest
+import android.app.Activity
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -31,6 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,9 +47,11 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -184,6 +188,23 @@ class MainActivity : ComponentActivity() {
                 LocalMotion provides motion,
                 LocalThemePeelAnchor provides reportAnchor
             ) {
+                // The window's own theme is fixed (Theme.Material.Light), and since Android 15
+                // draws the app edge to edge it is the app that owns the system bars' icon
+                // colour. Nobody was setting it, so the icons kept the window theme's light
+                // colour: measured, the top 140 rows of every light-mode capture since 0.6.9
+                // have a darkest pixel of 255 — a white clock on a white bar. Driving it from
+                // `shownDark` rather than from the requested theme also puts the icons in the
+                // same frame as the reveal, instead of arriving on their own schedule.
+                val view = LocalView.current
+                if (!view.isInEditMode) {
+                    SideEffect {
+                        val window = (view.context as? Activity)?.window ?: return@SideEffect
+                        WindowInsetsControllerCompat(window, view).apply {
+                            isAppearanceLightStatusBars = !shownDark
+                            isAppearanceLightNavigationBars = !shownDark
+                        }
+                    }
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
