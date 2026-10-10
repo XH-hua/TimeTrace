@@ -15,8 +15,23 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.TimeTrace">
 
+        <!--
+            uiMode is handled in place rather than by recreating the Activity.
+
+            The app's dark/light switch is drawn as a circular reveal (`ThemePeel`), and that
+            only exists if the Activity survives the change: a recreate re-initialises the
+            composed theme to the requested one and there is nothing left to reveal. It also
+            replaces the system's own window cross-fade — measured, it plays the outgoing and
+            incoming screens on top of each other with a ~20px offset, which reads as a double
+            exposure (`tools/captures/anim-42-system-theme-crossfade.png`).
+
+            Nothing here re-resolves on uiMode: there are no values-night resources, and the
+            window background is fully painted by the theme's own paper. If a uiMode-qualified
+            resource is ever added, remember that this line means the app has to react to it.
+        -->
         <activity
             android:name=".MainActivity"
+            android:configChanges="uiMode"
             android:exported="true"
             android:launchMode="singleTop"
             android:theme="@style/Theme.TimeTrace">
