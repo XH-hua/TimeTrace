@@ -28,12 +28,7 @@ data class VisualTuningState(
     val bottomTintAlpha: Float = -1f,
     val bottomRampFromEdge: Float = -1f,
     val fabBlur: Float = -1f,
-    val fabTintAlpha: Float = -1f,
-    /**
-     * How much of the frames before this one the frosted panels keep, 0..1. Applies to both
-     * bars, because it is a property of the sampling pipeline rather than of a bar.
-     */
-    val blurSmoothing: Float = -1f
+    val fabTintAlpha: Float = -1f
 ) {
     companion object {
         /**
@@ -41,21 +36,26 @@ data class VisualTuningState(
          * place to edit when a set of numbers is agreed** — the tier table no longer carries
          * its own copy of the bar numbers.
          *
+         * Kept in step with `BarTuning` in core-data, field for field: that one is what gets
+         * persisted, this one is what the theme falls back to. The top bar's numbers are the
+         * set the app's own user settled on (0.7.6, HANDOFF 39.11) — a light blur under a thin
+         * scrim, which shows what is behind the glass instead of hiding it. The bottom bar
+         * still carries the earlier set, because its geometry is not the same.
+         *
          * The FAB has no sliders of its own yet; its pair exists so that a frosted FAB stays
          * the same material as the top bar it sits under.
          */
         val DEFAULTS = VisualTuningState(
-            topBlur = 10f,
-            topHeavyBlur = 80f,
-            topTintAlpha = 0.85f,
-            topRampFromEdge = 0.10f,
+            topBlur = 3f,
+            topHeavyBlur = 15f,
+            topTintAlpha = 0.30f,
+            topRampFromEdge = 0.25f,
             bottomBlur = 10f,
             bottomHeavyBlur = 80f,
             bottomTintAlpha = 0.85f,
             bottomRampFromEdge = 0.40f,
             fabBlur = 10f,
-            fabTintAlpha = 0.85f,
-            blurSmoothing = 0f
+            fabTintAlpha = 0.85f
         )
     }
 }

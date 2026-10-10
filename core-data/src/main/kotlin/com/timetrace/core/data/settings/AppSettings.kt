@@ -62,24 +62,24 @@ enum class FocusFlow {
  *
  * Units: radii are dp, alphas are 0..1, ramp fractions are the share of the bar's height the
  * blur gradient covers (0..1).
+ *
+ * The top bar's four numbers are the set the app's own user settled on while tuning them on a
+ * device (0.7.6, HANDOFF 39.11): a light blur with a thin scrim, which is a different look from
+ * the 10/80/0.85/0.10 that shipped through 0.7.5 — that one was chosen for a bar that had to
+ * stay legible over anything, and it hides what is behind the glass almost completely. The
+ * bottom bar still carries the older set: its geometry is not the same (content climbs in
+ * through the top edge, and its ramp is the entry zone), so its numbers have to be tuned
+ * separately rather than copied.
  */
 data class BarTuning(
-    val topBlur: Float = 10f,
-    val topHeavyBlur: Float = 80f,
-    val topTintAlpha: Float = 0.85f,
-    val topRampFromEdge: Float = 0.10f,
+    val topBlur: Float = 3f,
+    val topHeavyBlur: Float = 15f,
+    val topTintAlpha: Float = 0.30f,
+    val topRampFromEdge: Float = 0.25f,
     val bottomBlur: Float = 10f,
     val bottomHeavyBlur: Float = 80f,
     val bottomTintAlpha: Float = 0.85f,
     val bottomRampFromEdge: Float = 0.40f,
-    /**
-     * How much of the previous frames the frosted panels keep when they sample, 0..1. 0 blurs
-     * exactly the current frame; higher values fold the last few frames in, which steadies a
-     * flicker that no radius or tint can reach (HANDOFF 39.10) at the cost of the frost
-     * trailing the content slightly. Shared by both bars: it is a property of the sampling
-     * pipeline, not of a bar.
-     */
-    val blurSmoothing: Float = 0f,
     /**
      * The floating action button. Its blur and tint ride the same path as the top bar's own
      * numbers, so a tuned top bar and its FAB stay the same material; there are no separate

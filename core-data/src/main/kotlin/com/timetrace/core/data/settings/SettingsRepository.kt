@@ -77,7 +77,6 @@ class SettingsRepository(context: Context) {
                 bottomHeavyBlur = prefs[KEY_BOTTOM_HEAVY_BLUR] ?: barDefaults.bottomHeavyBlur,
                 bottomTintAlpha = prefs[KEY_BOTTOM_TINT] ?: barDefaults.bottomTintAlpha,
                 bottomRampFromEdge = prefs[KEY_BOTTOM_RAMP] ?: barDefaults.bottomRampFromEdge,
-                blurSmoothing = prefs[KEY_BLUR_SMOOTHING] ?: barDefaults.blurSmoothing,
                 fabBlur = prefs[KEY_FAB_BLUR] ?: barDefaults.fabBlur,
                 fabTintAlpha = prefs[KEY_FAB_TINT] ?: barDefaults.fabTintAlpha
             )
@@ -145,7 +144,6 @@ class SettingsRepository(context: Context) {
         prefs[KEY_BOTTOM_HEAVY_BLUR] = tuning.bottomHeavyBlur
         prefs[KEY_BOTTOM_TINT] = tuning.bottomTintAlpha
         prefs[KEY_BOTTOM_RAMP] = tuning.bottomRampFromEdge
-        prefs[KEY_BLUR_SMOOTHING] = tuning.blurSmoothing
         prefs[KEY_FAB_BLUR] = tuning.fabBlur
         prefs[KEY_FAB_TINT] = tuning.fabTintAlpha
     }
@@ -193,7 +191,6 @@ class SettingsRepository(context: Context) {
         val KEY_BOTTOM_HEAVY_BLUR = floatPreferencesKey("bar_bottom_heavy_blur")
         val KEY_BOTTOM_TINT = floatPreferencesKey("bar_bottom_tint_alpha")
         val KEY_BOTTOM_RAMP = floatPreferencesKey("bar_bottom_ramp")
-        val KEY_BLUR_SMOOTHING = floatPreferencesKey("bar_blur_smoothing")
         val KEY_FAB_BLUR = floatPreferencesKey("bar_fab_blur")
         val KEY_FAB_TINT = floatPreferencesKey("bar_fab_tint_alpha")
     }

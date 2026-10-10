@@ -33,8 +33,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import kotlin.math.ceil
-import kotlin.math.ln
 
 /**
  * The pixels of the app content, kept aside so floating chrome can frost whatever is
@@ -53,17 +51,6 @@ class BackdropState internal constructor(internal val layer: GraphicsLayer) {
 
     /** Where the recorded content starts, so a consumer can align its sampling. */
     internal var originInRoot by mutableStateOf(Offset.Zero)
-
-    /**
-     * Bumped once per drawn frame of the recording.
-     *
-     * A panel that samples this recording is re-rendered by the compositor whenever the layer
-     * changes, but Compose only re-runs a *draw lambda* when something it read was invalidated.
-     * A panel that does more than read the layer — one that folds it into an accumulator, say —
-     * therefore has to read this to be told that there is a new frame to fold. It is written in
-     * the recording's draw block, so it ticks exactly when the content draws and stops with it.
-     */
-    internal var frameToken by mutableStateOf(0)
 
 }
 
@@ -172,7 +159,6 @@ fun Modifier.backdropSource(state: BackdropState): Modifier = this
                 context.canvas = screen
             }
         }
-        state.frameToken++
         drawContent()
     }
 
@@ -274,13 +260,6 @@ suspend fun SnapshotState.capture(maxFrames: Int = 4): ImageBitmap? {
  * whole panel, once at the heavier radius masked to the strip nearest [ramp]'s light edge.
  * That is the gradient: a card crossing the edge is smeared by the light radius and then
  * deepens into the heavy one, instead of being cut from "sharp" to "flat blur".
- *
- * [smoothing] folds the sample over time before either pass blurs it. It exists because of a
- * reported flicker that no radius or tint could touch (HANDOFF 39.10): blurring a *new* sample
- * every frame recomputes the blur over content that moved, and on at least one device that
- * lands on a coarse two-dimensional grid whose cells jump as the content crosses them — square
- * blocks flickering in the bar, worse the slower the list is scrolled. Mixing the previous
- * frames in first turns each jump into a fraction of itself; see [SmoothSample].
  */
 @Composable
 fun BoxScope.FrostedFill(
@@ -294,96 +273,8 @@ fun BoxScope.FrostedFill(
     ramp: ChromeRamp? = null,
     /** The far end of the gradient. Null with a [ramp] means the panel is flat. */
     heavyBlurRadius: Dp? = null,
-    /**
-     * How much of the frames before this one the panel keeps, 0..1. 0 blurs exactly this
-     * frame's sample, which is what the app shipped with; higher values trade a little lag
-     * for stability. Off by default.
-     */
-    smoothing: Float = 0f,
 ) {
     val graded = ramp != null && heavyBlurRadius != null
-    val smooth = remember(state) { SmoothSample() }
-    val smoothingOn = smoothing > 0f
-    val thisFrame = (1f - smoothing).coerceIn(0.05f, 1f)
-    // Long enough for the blend to actually arrive: the residual after n frames is
-    // `smoothing^n`, so a fixed tail would leave a heavy blend frozen part-way. Capped, because
-    // this is paid in extra frames drawn after every scroll.
-    val settleFrames = remember(smoothing) {
-        if (smoothing <= 0f) 0 else ceil(ln(0.02f) / ln(smoothing)).toInt().coerceIn(4, 48)
-    }
-    val slots = listOf(rememberGraphicsLayer(), rememberGraphicsLayer(), rememberGraphicsLayer())
-    val weighted = rememberGraphicsLayer()
-
-    if (smoothingOn) {
-        // Filled before the passes read it — a preceding sibling is drawn first — and it draws
-        // nothing itself: its whole job is to have the sample ready in `smooth.current`.
-        Box(
-            modifier = Modifier.matchParentSize().drawWithContent {
-                // A new frame of the recording means the content moved. The settle tail keeps
-                // folding for a few frames after it stops, so the frost converges on the final
-                // position instead of freezing part-way between two of them.
-                val token = state.frameToken
-                if (token != smooth.lastToken) {
-                    smooth.lastToken = token
-                    smooth.settle = settleFrames
-                } else if (smooth.settle > 0) {
-                    smooth.settle--
-                    // Read and written in the same lambda: this is "draw one more frame", and
-                    // it stops on its own when the tail runs out.
-                    smooth.tick += 1
-                }
-                val previous = if (smooth.frames > 0) slots[(smooth.next + 2) % 3] else null
-                val target = slots[smooth.next]
-                // The one that was the target two frames ago. Its display list still names the
-                // layer we are about to write, so leaving it alone would close a loop — see
-                // SmoothSample.
-                val stale = slots[(smooth.next + 1) % 3]
-                smooth.next = (smooth.next + 1) % 3
-                smooth.frames++
-                val context = drawContext
-                val screen = context.canvas
-                val panelSize = IntSize(size.width.toInt(), size.height.toInt())
-                // This frame's sample, with its weight baked in as alpha. A layer can be recorded
-                // and then drawn in the same frame, and the weight is a `DstIn` against the
-                // layer's own pixels — the same trick the ramp uses, and for the same reason: it
-                // reaches only what is inside this layer.
-                weighted.record(size = panelSize, density = this, layoutDirection = this.layoutDirection) {
-                    val layerCanvas = this.drawContext.canvas
-                    context.canvas = layerCanvas
-                    try {
-                        drawRecorded(state, panelOriginInRoot)
-                        if (previous != null) {
-                            drawRect(
-                                color = Color.Black.copy(alpha = thisFrame),
-                                blendMode = BlendMode.DstIn
-                            )
-                        }
-                    } finally {
-                        context.canvas = screen
-                    }
-                }
-                target.record(size = panelSize, density = this, layoutDirection = this.layoutDirection) {
-                    val layerCanvas = this.drawContext.canvas
-                    context.canvas = layerCanvas
-                    try {
-                        // Blur is linear, so folding unblurred samples and then blurring is the
-                        // same as blurring each and folding those — and the first is the cheap
-                        // one. Nothing blurred is ever fed back in, so the lag cannot show a
-                        // ghost of the content; it can only make the frost trail it.
-                        if (previous != null && previous.size.width > 0) drawLayer(previous)
-                        drawLayer(weighted)
-                    } finally {
-                        context.canvas = screen
-                    }
-                }
-                // Empty, which is what removes its edges. Cheap: begin and end a recording with
-                // nothing in it.
-                stale.record(size = panelSize, density = this, layoutDirection = this.layoutDirection) { }
-                smooth.current = target
-                drawContent()
-            }
-        )
-    }
 
     // The light pass, and — when graded — the mask that holds the heavy pass to the strip
     // nearest the light edge. Offscreen either way: the mask must reach only the sample
@@ -412,9 +303,9 @@ fun BoxScope.FrostedFill(
             )
             .drawWithContent {
                 if (ramp == null) {
-                    drawRecorded(state, panelOriginInRoot, over = smooth.current)
+                    drawRecorded(state, panelOriginInRoot)
                 } else {
-                    drawRamped(state, panelOriginInRoot, ramp, over = smooth.current)
+                    drawRamped(state, panelOriginInRoot, ramp)
                 }
                 drawContent()
             }
@@ -431,7 +322,7 @@ fun BoxScope.FrostedFill(
                 .blur(heavy, edgeTreatment = BlurredEdgeTreatment.Rectangle)
                 .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                 .drawWithContent {
-                    clipRect { drawRecorded(state, panelOriginInRoot, over = smooth.current) }
+                    clipRect { drawRecorded(state, panelOriginInRoot) }
                     drawRect(
                         brush = rampMask(gradedRamp.lightestAt, gradedRamp.fromEdgeFraction),
                         blendMode = BlendMode.DstIn
@@ -459,64 +350,14 @@ fun BoxScope.FrostedFill(
     )
 }
 
-/**
- * Samples the recording, aligned so the part under this node lands under this node.
- *
- * [over] replaces the recording with an already-aligned panel-sized layer — the accumulator —
- * in which case there is nothing to translate.
- */
-private fun DrawScope.drawRecorded(
-    state: BackdropState,
-    panelOriginInRoot: Offset,
-    over: GraphicsLayer? = null
-) {
-    val layer = over ?: state.layer
+/** Samples the recording, aligned so the part under this node lands under this node. */
+private fun DrawScope.drawRecorded(state: BackdropState, panelOriginInRoot: Offset) {
+    val layer = state.layer
     if (layer.size.width <= 0) return
-    val offset = if (over != null) Offset.Zero else state.originInRoot - panelOriginInRoot
+    val offset = state.originInRoot - panelOriginInRoot
     clipRect {
         translate(offset.x, offset.y) { drawLayer(layer) }
     }
-}
-
-/**
- * The time-smoothed sample: three panel-sized layers, rotated, holding a running blend of the
- * last few frames of content.
- *
- * **Three, not two, and the old one is emptied every frame — because two layers that draw each
- * other are a cycle in the render node graph.** `drawLayer` inside a `record` makes the drawn
- * layer a *child* of the recording node, so a ping-pong pair leaves A naming B and B naming A,
- * and the compositor walks that loop until the stack runs out: the first version of this file
- * died with `SIGSEGV, likely due to stack overflow` and a 512-deep backtrace of
- * `RenderNode::prepareTreeImpl` alternating with `prepareListAndChildren`. With a third slot the
- * chain is a path (target → source → stale) rather than a loop, and emptying the stale slot —
- * which is what still names the target, from two frames ago — keeps it that way. That empty
- * record costs one begin/end with no ops in it.
- *
- * Without the settle tail the frost freezes part-way between the last two samples — invisible
- * after a slow drag, but a fast fling can leave the last frame thirty pixels from the one before
- * it, and a frozen half-way blend of those would sit there until the next scroll.
- *
- * [current] is the only state here, and the accumulator never reads it — it reads [next] and
- * [frames], which are plain fields. That asymmetry is deliberate: a draw lambda that reads a
- * state it also writes asks Compose for another frame every frame, which on a settled screen
- * would mean the chrome redrawing at 60 Hz forever.
- */
-private class SmoothSample {
-
-    /** Read by the passes, written once per accumulated frame. */
-    var current by mutableStateOf<GraphicsLayer?>(null)
-
-    /** Which slot the next composite goes into, so slots do not name each other in a loop. */
-    var next = 0
-
-    /** The first frame has nothing behind it to fold in. */
-    var frames = 0
-
-    var lastToken = -1
-    var settle = 0
-
-    /** One more frame, please: read and written by the settle tail, bounded by [settle]. */
-    var tick by mutableStateOf(0)
 }
 
 /**
@@ -536,11 +377,13 @@ private class SmoothSample {
 private fun DrawScope.drawRamped(
     state: BackdropState,
     panelOriginInRoot: Offset,
-    ramp: ChromeRamp,
-    over: GraphicsLayer? = null
+    ramp: ChromeRamp
 ) {
+    val layer = state.layer
+    if (layer.size.width <= 0) return
+    val offset = state.originInRoot - panelOriginInRoot
     // The light end, the full panel, opaque.
-    drawRecorded(state, panelOriginInRoot, over = over)
+    clipRect { translate(offset.x, offset.y) { drawLayer(layer) } }
     // The heavy end, faded in from the edge the content arrives through.
     drawRect(
         brush = rampMask(ramp.lightestAt, ramp.fromEdgeFraction),
