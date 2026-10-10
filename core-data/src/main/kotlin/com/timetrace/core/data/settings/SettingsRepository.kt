@@ -78,7 +78,8 @@ class SettingsRepository(context: Context) {
                 bottomTintAlpha = prefs[KEY_BOTTOM_TINT] ?: barDefaults.bottomTintAlpha,
                 bottomRampFromEdge = prefs[KEY_BOTTOM_RAMP] ?: barDefaults.bottomRampFromEdge,
                 fabBlur = prefs[KEY_FAB_BLUR] ?: barDefaults.fabBlur,
-                fabTintAlpha = prefs[KEY_FAB_TINT] ?: barDefaults.fabTintAlpha
+                fabTintAlpha = prefs[KEY_FAB_TINT] ?: barDefaults.fabTintAlpha,
+                freezeSample = prefs[KEY_FREEZE_SAMPLE] ?: barDefaults.freezeSample
             )
         )
     }
@@ -146,6 +147,7 @@ class SettingsRepository(context: Context) {
         prefs[KEY_BOTTOM_RAMP] = tuning.bottomRampFromEdge
         prefs[KEY_FAB_BLUR] = tuning.fabBlur
         prefs[KEY_FAB_TINT] = tuning.fabTintAlpha
+        prefs[KEY_FREEZE_SAMPLE] = tuning.freezeSample
     }
 
     private suspend fun <T> put(key: Preferences.Key<T>, value: T) {
@@ -193,5 +195,6 @@ class SettingsRepository(context: Context) {
         val KEY_BOTTOM_RAMP = floatPreferencesKey("bar_bottom_ramp")
         val KEY_FAB_BLUR = floatPreferencesKey("bar_fab_blur")
         val KEY_FAB_TINT = floatPreferencesKey("bar_fab_tint_alpha")
+        val KEY_FREEZE_SAMPLE = booleanPreferencesKey("bar_freeze_sample")
     }
 }

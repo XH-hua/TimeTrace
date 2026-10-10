@@ -104,7 +104,13 @@ fun BoxScope.FrostedTopChrome(
             // chain means after the source. Painted before, the sample comes out half
             // transparent, the sharp live pixels win against the blur, and the bar stops
             // looking frosted at all.
-            .then(if (state.frosted) Modifier.backdropSource(backdrop) else Modifier)
+            .then(
+                if (state.frosted) {
+                    Modifier.backdropSource(backdrop, frozen = freezeFrostSample())
+                } else {
+                    Modifier
+                }
+            )
             .then(Modifier.tierPaper())
     ) {
         content()
@@ -123,6 +129,7 @@ fun BoxScope.FrostedTopChrome(
         // Composed before the bar so it is drawn behind it: the frost is the chrome's
         // background, not a wash over its text.
         if (state.frosted) {
+            val frozen = freezeFrostSample()
             FrostedFill(
                 state = backdrop,
                 panelOriginInRoot = state.originInRoot,
@@ -130,7 +137,8 @@ fun BoxScope.FrostedTopChrome(
                 heavyBlurRadius = topBarHeavyBlurRadius(),
                 ramp = topBarBlurRamp(ChromeEdge.BOTTOM),
                 scrim = chromeFill(ChromeEdge.BOTTOM),
-                highlight = chromeHighlight()
+                highlight = chromeHighlight(),
+                frozen = frozen
             )
         }
         Column(content = bar)

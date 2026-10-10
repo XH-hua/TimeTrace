@@ -436,6 +436,25 @@ private fun ColumnScope.DeveloperSection(
     )
 
     HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+    SectionHeader(title = "模糊取样")
+    // A diagnostic, not a look. Two switches is the whole investigation: with the sample
+    // frozen, whatever still moves in a bar is the compositor's rather than the blur's.
+    SettingsRow(
+        title = "冻结取样",
+        subtitle = "打开后取样层不再重录：滚动时栏里的模糊就是一张静止图，内容不再跟着列表走。" +
+            "用来判断闪烁是来自「每帧重算模糊」，还是来自更底层的合成 —— 后者的话，" +
+            "自己写一套模糊（照样要经过合成）多半也救不了。",
+        trailing = {
+            Switch(
+                checked = tuning.freezeSample,
+                onCheckedChange = { frozen ->
+                    scope.launch { settingsRepository.setBarTuning(tuning.copy(freezeSample = frozen)) }
+                }
+            )
+        }
+    )
+
+    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
     SectionHeader(title = "顶栏")
     TuningSlider(
         label = "模糊半径",
