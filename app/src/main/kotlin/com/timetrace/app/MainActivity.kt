@@ -82,7 +82,6 @@ import com.timetrace.core.ui.theme.capture
 import com.timetrace.core.ui.theme.chromeFill
 import com.timetrace.core.ui.theme.chromeHairlineOrNull
 import com.timetrace.core.ui.theme.chromeHighlight
-import com.timetrace.core.ui.theme.frostSmoothing
 import com.timetrace.core.ui.theme.glassLip
 import com.timetrace.core.ui.theme.rememberBackdropState
 import com.timetrace.core.ui.theme.rememberMotion
@@ -269,7 +268,6 @@ internal fun BarTuning.toThemeTuning(): VisualTuningState = VisualTuningState(
     bottomHeavyBlur = bottomHeavyBlur,
     bottomTintAlpha = bottomTintAlpha,
     bottomRampFromEdge = bottomRampFromEdge,
-    blurSmoothing = blurSmoothing,
     fabBlur = fabBlur,
     fabTintAlpha = fabTintAlpha
 )
@@ -362,8 +360,7 @@ private fun AppShell(container: AppContainer, syncRepository: SyncRepository) {
                         heavyBlurRadius = heavyBlurRadius,
                         ramp = bottomBarBlurRamp(ChromeEdge.TOP),
                         scrim = chromeFill(ChromeEdge.TOP),
-                        highlight = chromeHighlight(),
-                        smoothing = frostSmoothing()
+                        highlight = chromeHighlight()
                     )
                 }
                 NavigationBar(

@@ -235,17 +235,6 @@ fun bottomBarBlurRamp(lightestAt: ChromeEdge): ChromeRamp? {
 }
 
 /**
- * How much of the previous frames the frosted panels fold into their sample, 0..1.
- *
- * Shared by both bars on purpose: this is not a look, it is a property of the sampling pipeline,
- * and a top bar that flickers while the bottom one does not would be a stranger thing than
- * either.
- */
-@Composable
-fun frostSmoothing(): Float =
-    tuned(LocalVisualTuning.current?.blurSmoothing ?: -1f, 0f).coerceIn(0f, 0.95f)
-
-/**
  * Tint painted over the blurred backdrop behind frosted chrome. [lightestAt] names the edge
  * the content slides in at, and that is the end the fill is thinnest: the far end is where
  * the type sits and where the bar has to stay legible.
