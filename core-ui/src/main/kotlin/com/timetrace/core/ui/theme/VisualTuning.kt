@@ -28,7 +28,12 @@ data class VisualTuningState(
     val bottomTintAlpha: Float = -1f,
     val bottomRampFromEdge: Float = -1f,
     val fabBlur: Float = -1f,
-    val fabTintAlpha: Float = -1f
+    val fabTintAlpha: Float = -1f,
+    /**
+     * How much of the frames before this one the frosted panels keep, 0..1. Applies to both
+     * bars, because it is a property of the sampling pipeline rather than of a bar.
+     */
+    val blurSmoothing: Float = -1f
 ) {
     companion object {
         /**
@@ -49,7 +54,8 @@ data class VisualTuningState(
             bottomTintAlpha = 0.85f,
             bottomRampFromEdge = 0.40f,
             fabBlur = 10f,
-            fabTintAlpha = 0.85f
+            fabTintAlpha = 0.85f,
+            blurSmoothing = 0f
         )
     }
 }

@@ -73,6 +73,14 @@ data class BarTuning(
     val bottomTintAlpha: Float = 0.85f,
     val bottomRampFromEdge: Float = 0.40f,
     /**
+     * How much of the previous frames the frosted panels keep when they sample, 0..1. 0 blurs
+     * exactly the current frame; higher values fold the last few frames in, which steadies a
+     * flicker that no radius or tint can reach (HANDOFF 39.10) at the cost of the frost
+     * trailing the content slightly. Shared by both bars: it is a property of the sampling
+     * pipeline, not of a bar.
+     */
+    val blurSmoothing: Float = 0f,
+    /**
      * The floating action button. Its blur and tint ride the same path as the top bar's own
      * numbers, so a tuned top bar and its FAB stay the same material; there are no separate
      * FAB sliders yet, which is why this pair is documented rather than exposed.
