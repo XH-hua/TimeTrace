@@ -44,6 +44,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -605,9 +608,18 @@ private fun ColumnScope.AppearanceSection(
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         ThemeMode.entries.forEach { mode ->
+            // The circle that reveals the new theme grows out of the chip that was tapped.
+            // Measured rather than taken from the touch point: a finger reports where it
+            // landed on the chip, and the chip is the thing that changed.
+            var center by remember { mutableStateOf(Offset.Zero) }
+            val reportAnchor = LocalThemePeelAnchor.current
             FilterChip(
+                modifier = Modifier.onGloballyPositioned { center = it.boundsInRoot().center },
                 selected = settings.themeMode == mode,
-                onClick = { scope.launch { settingsRepository.setThemeMode(mode) } },
+                onClick = {
+                    reportAnchor(center)
+                    scope.launch { settingsRepository.setThemeMode(mode) }
+                },
                 label = { Text(themeLabel(mode)) }
             )
         }

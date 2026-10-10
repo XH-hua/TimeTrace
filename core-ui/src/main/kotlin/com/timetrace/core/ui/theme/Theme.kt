@@ -121,29 +121,6 @@ private fun rememberBaseScheme(
     }
 }
 
-/**
- * The paper a theme would paint, asked for by name rather than read out of `MaterialTheme`.
- *
- * The ink-drop theme change (`MainActivity`) has to draw the *incoming* theme's paper while the
- * outgoing one is still composed, so it cannot ask the current theme what colour it is — it has
- * to build the other palette itself. Same inputs, same table, no second source of truth.
- */
-@Composable
-fun themePaperBrush(
-    darkTheme: Boolean,
-    dynamicColor: Boolean,
-    visualStyle: VisualStyle
-): Brush {
-    val context = LocalContext.current
-    val capabilities = remember(context) { VisualCapabilities.detect(context) }
-    val effective = visualStyle.effectiveFor(capabilities)
-    val spec = specFor(effective).let { if (capabilities.realBlur) it else it.copy(chromeBlur = null) }
-    val wallpaper = dynamicColor && spec.honoursDynamicColor &&
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-    val base = rememberBaseScheme(context, darkTheme, wallpaper, spec)
-    return spec.backdrop?.invoke(base) ?: SolidColor(base.background)
-}
-
 /** Fill for cards and panels. Whether a tier wants a tint or a hairline is its business. */@Composable
 fun panelColor(elevated: Boolean = false): Color =
     LocalVisualSpec.current.panelFill(MaterialTheme.colorScheme, elevated)

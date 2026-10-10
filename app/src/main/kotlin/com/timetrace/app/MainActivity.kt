@@ -9,7 +9,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
@@ -40,13 +39,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.PointerEventType
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -75,15 +74,17 @@ import com.timetrace.core.ui.theme.backdropSource
 import com.timetrace.core.ui.theme.bottomBarBlurRadius
 import com.timetrace.core.ui.theme.bottomBarBlurRamp
 import com.timetrace.core.ui.theme.bottomBarHeavyBlurRadius
+import com.timetrace.core.ui.theme.capture
 import com.timetrace.core.ui.theme.chromeFill
 import com.timetrace.core.ui.theme.chromeHairlineOrNull
 import com.timetrace.core.ui.theme.chromeHighlight
 import com.timetrace.core.ui.theme.glassLip
 import com.timetrace.core.ui.theme.rememberBackdropState
 import com.timetrace.core.ui.theme.rememberMotion
+import com.timetrace.core.ui.theme.rememberSnapshotState
 import com.timetrace.core.ui.theme.rememberVisualTuningState
 import com.timetrace.core.ui.theme.scrimColor
-import com.timetrace.core.ui.theme.themePaperBrush
+import com.timetrace.core.ui.theme.snapshotSource
 import com.timetrace.core.ui.theme.tierPaper
 import com.timetrace.core.ui.theme.VisualStyle as ThemeVisualStyle
 import com.timetrace.feature.focus.FocusScreen
@@ -95,7 +96,6 @@ import com.timetrace.feature.stats.StatsScreen
 import com.timetrace.feature.sync.SyncRepository
 import com.timetrace.feature.todo.TodoDayScreen
 import com.timetrace.feature.todo.TodoEditorScreen
-import kotlin.math.hypot
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -122,98 +122,97 @@ class MainActivity : ComponentActivity() {
                 ThemeMode.DARK -> true
             }
 
-            // ---- The theme change, drawn as ink spreading from the finger ----------------
+            // ---- The theme change, drawn as the old screen being peeled away --------------
             //
-            // `shownDark` is the theme that is actually composed, and it trails the requested
-            // one by exactly one reveal: the circle covers the screen first, then the palette
-            // flips underneath it and the cover comes off in the same frame. Switching the
-            // theme and *then* animating it can only ever be a fade — and a fade of two theme
-            // trees is not available to us anyway (it would compose the app shell twice and the
-            // second shell would own a second NavHost).
+            // `shownDark` is the theme that is actually composed. It flips in the frame the
+            // sheet of the *previous* screen goes up, so the change itself is never on screen:
+            // what is watched is the circle eating the old picture, with the real new
+            // interface underneath it. The previous version drew a circle of the *incoming
+            // paper* instead, which is why the interface seemed to switch only once the circle
+            // had finished — a flat colour is not an interface, so the top bar's own surface
+            // did not exist until the real tree came back.
             //
             // Alternatives that were tried or considered and why they lost:
             // - animating all 35 colour roles: cost ~14 frames of full-tree recomposition, and
             //   it still changed the status-bar strip at a different moment from the content
             //   (measured), which is exactly the "the page changed, then the top bar did"
             //   report this replaces;
-            // - `Crossfade` between two themes: two app shells, see above.
+            // - `Crossfade` between two themes: two app shells, so a second NavHost and a
+            //   thrown-away back stack.
             var shownDark by remember { mutableStateOf(wantedDark) }
-            var revealing by remember { mutableStateOf(false) }
-            // Null until a finger has actually gone down: a theme that differs at startup (a
-            // persisted 深色 on a light system, say) then switches without pretending someone
-            // dropped ink in the top-left corner.
-            var revealOrigin by remember { mutableStateOf<Offset?>(null) }
-            val reveal = remember { Animatable(0f) }
+            val peelSnapshot = rememberSnapshotState()
+            val peelProgress = remember { Animatable(0f) }
+            var peelSheet by remember { mutableStateOf<ImageBitmap?>(null) }
+            var peelOrigin by remember { mutableStateOf(Offset.Zero) }
+            var windowSize by remember { mutableStateOf(IntSize.Zero) }
+            // Null until a control has reported one, so a change nobody touched (跟随系统
+            // switching on its own) grows from the middle of the screen instead of from
+            // wherever a finger last happened to be.
+            var reportedAnchor by remember { mutableStateOf<Offset?>(null) }
+            // Remembered without keys: a fresh lambda on every recomposition would change a
+            // static CompositionLocal's value, and a static local that changes invalidates the
+            // whole subtree below it.
+            val reportAnchor: (Offset) -> Unit = remember { { reportedAnchor = it } }
 
             LaunchedEffect(wantedDark) {
                 if (wantedDark == shownDark) return@LaunchedEffect
-                if (revealOrigin == null) {
-                    shownDark = wantedDark
-                    return@LaunchedEffect
-                }
-                revealing = true
-                reveal.snapTo(0f)
-                reveal.animateTo(
-                    targetValue = 1f,
-                    animationSpec = motion.tween(MotionDurations.REVEAL, MotionEasing.Standard)
-                )
-                // One frame, two writes: the palette changes under the cover and the cover is
-                // removed in the same recomposition, so the switch itself is never on screen.
+                // A few frames of an unchanged screen, spent before anything is drawn from
+                // the picture, so the cost of taking it is invisible.
+                val sheet = if (motion.reduced) null else peelSnapshot.capture()
+                val anchor = reportedAnchor
+                reportedAnchor = null
+                // One frame, two writes: the palette changes under the sheet and the sheet goes
+                // up in the same recomposition, so the switch itself is never visible.
                 shownDark = wantedDark
-                revealing = false
+                if (sheet == null) return@LaunchedEffect
+                peelOrigin = anchor ?: Offset(windowSize.width / 2f, windowSize.height / 2f)
+                peelSheet = sheet
+                peelProgress.snapTo(0f)
+                try {
+                    peelProgress.animateTo(
+                        targetValue = 1f,
+                        animationSpec = motion.tween(MotionDurations.REVEAL, MotionEasing.Standard)
+                    )
+                } finally {
+                    // Identity-checked: toggling again cancels this effect and starts its own
+                    // peel, and the cancelled one must not take the new sheet down with it.
+                    if (peelSheet === sheet) peelSheet = null
+                }
             }
 
-            CompositionLocalProvider(LocalMotion provides motion) {
+            CompositionLocalProvider(
+                LocalMotion provides motion,
+                LocalThemePeelAnchor provides reportAnchor
+            ) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        // Where the ink starts. Observed on the Initial pass and never
-                        // consumed, so it cannot swallow the tap it is reporting.
-                        .pointerInput(Unit) {
-                            awaitPointerEventScope {
-                                while (true) {
-                                    val event = awaitPointerEvent(PointerEventPass.Initial)
-                                    if (event.type == PointerEventType.Press) {
-                                        event.changes.firstOrNull()?.let { revealOrigin = it.position }
-                                    }
-                                }
-                            }
-                        }
+                        // Only for the fallback origin of a change nobody touched.
+                        .onSizeChanged { windowSize = it }
                 ) {
-                    TimeTraceTheme(
-                        darkTheme = shownDark,
-                        dynamicColor = settings.dynamicColor,
-                        visualStyle = settings.visualStyle.toThemeStyle()
-                    ) {
-                        CompositionLocalProvider(LocalVisualTuning provides visualTuning) {
-                            Surface(modifier = Modifier.fillMaxSize(), color = Color.Transparent) {
-                                NotificationPermissionRequest()
-                                AppShell(container = container, syncRepository = syncRepository)
+                    // The recording that the peel's circle eats. It wraps the theme, so the
+                    // picture is of the whole window — bars and paper included — and it
+                    // records only while a peel is being prepared.
+                    Box(modifier = Modifier.fillMaxSize().snapshotSource(peelSnapshot)) {
+                        TimeTraceTheme(
+                            darkTheme = shownDark,
+                            dynamicColor = settings.dynamicColor,
+                            visualStyle = settings.visualStyle.toThemeStyle()
+                        ) {
+                            CompositionLocalProvider(LocalVisualTuning provides visualTuning) {
+                                Surface(modifier = Modifier.fillMaxSize(), color = Color.Transparent) {
+                                    NotificationPermissionRequest()
+                                    AppShell(container = container, syncRepository = syncRepository)
+                                }
                             }
                         }
                     }
 
-                    if (revealing) {
-                        // The incoming tier's paper, which is why this asks for it by name
-                        // instead of reading the theme that is still on screen.
-                        val ink = themePaperBrush(
-                            darkTheme = wantedDark,
-                            dynamicColor = settings.dynamicColor,
-                            visualStyle = settings.visualStyle.toThemeStyle()
-                        )
-                        Canvas(modifier = Modifier.fillMaxSize()) {
-                            val origin = revealOrigin ?: Offset.Zero
-                            val dx = maxOf(origin.x, size.width - origin.x)
-                            val dy = maxOf(origin.y, size.height - origin.y)
-                            // `reveal.value` is read here, in the draw phase, so a frame of the
-                            // reveal invalidates drawing only — no recomposition of the app.
-                            drawCircle(
-                                brush = ink,
-                                radius = hypot(dx, dy) * reveal.value,
-                                center = origin
-                            )
-                        }
-                    }
+                    ThemePeelOverlay(
+                        sheet = peelSheet,
+                        origin = peelOrigin,
+                        revealed = { peelProgress.value }
+                    )
                 }
             }
         }
