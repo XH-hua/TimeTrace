@@ -2427,7 +2427,9 @@ targetSdk 36 默认就是 `enableOnBackInvokedCallback=true`，声明了转场�
 - 装的 debug 包 = **0.7.9（code 29）**；种子数据 **30 备忘录 / 14 待办 / 4 文件夹**；通知权限已 grant。
 - 设置现状：开发者模式**开**、毛玻璃 + 跟随系统、顶栏 **3 / 15 / 30% / 25%**、底栏 **10 / 80 / 85% / 40%**、**「冻结取样」关**；`animator_duration_scale = 1`、`night mode = no`、`debug.hwui.renderer = skiagl`（试过 Vulkan 后已复位）。
 - **跑 `:app:connectedDebugAndroidTest` 会卸载 app** → 之后要重装 debug 包并重灌 `tools/seed-topbar-try.sql`。
-- 产物（工作区根目录）：`TimeTrace-0.7.4-peel.apk` … **`TimeTrace-0.7.9-v075blur.apk`**。**0.7.7 / 0.7.8 的实现仍在历史里**（`49fc093` / `894f6ba`），要走回渐变带那条路随时可取。
+- **产物（工作区根目录，2026-10-10 清理后只剩两个）**：`TimeTrace-0.7.6-stable.apk`（外观基准）与 **`TimeTrace-0.7.9-v075blur.apk`（当前版本）**。其余历史 APK（0.6.8 ~ 0.7.5、0.7.7、0.7.8）在清理中删掉了 —— 各节里"产物 `TimeTrace-0.7.x-*.apk`"是**当时的记录**，文件已不在，需要时用对应提交重建即可（`git checkout <sha>` + `gradlew :app:assembleRelease`）。
+- 同一次清理还删掉了 8 个模块的 `build/` 与仓库 `.gradle/`（共 314 MB，纯生成物）；**`tools/captures/`（90 MB 截图）与 `tools/logs/`（294 MB 一次性日志）保留**，文档里引用的静帧还在。
+- **0.7.7 / 0.7.8 的实现仍在历史里**（`49fc093` / `894f6ba`），要走回渐变带那条路随时可取。
 
 
 
