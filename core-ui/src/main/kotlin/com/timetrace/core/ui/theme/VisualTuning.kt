@@ -44,9 +44,8 @@ data class VisualTuningState(
          * Kept in step with `BarTuning` in core-data, field for field: that one is what gets
          * persisted, this one is what the theme falls back to. The top bar's numbers are the
          * set the app's own user settled on (0.7.6, HANDOFF 39.11) — a light blur under a thin
-         * scrim, which shows what is behind the glass instead of hiding it. 0.7.7 then confined
-         * the sample to a band at the entry edge (39.13), which is why the bottom bar's radii
-         * came down as well: its band is about 116px and an 80dp blur wanted 210px of room.
+         * scrim, which shows what is behind the glass instead of hiding it. The bottom bar
+         * still carries the earlier set, because its geometry is not the same.
          *
          * The FAB has no sliders of its own yet; its pair exists so that a frosted FAB stays
          * the same material as the top bar it sits under.
@@ -56,12 +55,13 @@ data class VisualTuningState(
             topHeavyBlur = 15f,
             topTintAlpha = 0.30f,
             topRampFromEdge = 0.25f,
-            bottomBlur = 3f,
-            bottomHeavyBlur = 15f,
+            bottomBlur = 10f,
+            bottomHeavyBlur = 80f,
             bottomTintAlpha = 0.85f,
             bottomRampFromEdge = 0.40f,
             fabBlur = 10f,
-            fabTintAlpha = 0.85f
+            fabTintAlpha = 0.85f,
+            freezeSample = false
         )
     }
 }
