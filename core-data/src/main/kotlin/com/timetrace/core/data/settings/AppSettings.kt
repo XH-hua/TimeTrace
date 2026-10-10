@@ -89,7 +89,17 @@ data class BarTuning(
      * FAB sliders yet, which is why this pair is documented rather than exposed.
      */
     val fabBlur: Float = 10f,
-    val fabTintAlpha: Float = 0.85f
+    val fabTintAlpha: Float = 0.85f,
+    /**
+     * Diagnostic, not a look: stop re-recording the content the frosted bars sample, so a bar
+     * goes on sampling whatever it last held however the list moves.
+     *
+     * If a frozen bar is perfectly still while the list scrolls, then what moved it was
+     * re-deriving the sample every frame. If it still moves, nothing is being re-derived and the
+     * movement is the compositor's — which says a hand-rolled blur, composited the same way, is
+     * unlikely to be worth writing. HANDOFF 39.14 is the whole argument.
+     */
+    val freezeSample: Boolean = false
 ) {
     companion object {
         /** What 恢复默认值 writes back. */
