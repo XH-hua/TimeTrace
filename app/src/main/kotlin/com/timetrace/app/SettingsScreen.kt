@@ -445,34 +445,14 @@ private fun ColumnScope.DeveloperSection(
     )
 
     HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-    SectionHeader(title = "模糊取样")
-    // A diagnostic, not a look. With the sample frozen the bars show nothing but the sample, so
-    // whatever still moves in one of them is the compositor's rather than the blur's.
-    SettingsRow(
-        title = "冻结取样",
-        subtitle = "打开后取样层不再重录：栏里就是一张静止图，内容不再跟着列表走。" +
-            "用来判断闪烁是来自「每帧重算模糊」，还是来自更底层的合成 —— 后者的话，" +
-            "自己写一套模糊（照样要经过合成）多半也救不了。",
-        trailing = {
-            Switch(
-                checked = tuning.freezeSample,
-                onCheckedChange = { frozen ->
-                    scope.launch { settingsRepository.setBarTuning(tuning.copy(freezeSample = frozen)) }
-                }
-            )
-        }
-    )
-
-    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
     SectionHeader(title = "模糊实现")
     // The A/B switch this section exists for. Both paths produce a frosted bar; only one of
-    // them asks the platform for a Gaussian, so flipping this on the device that flickers is
-    // the difference between "the blur shader is at fault" and "the compositor is".
+    // them asks the platform for a large Gaussian, and on the device that reported the flicker
+    // it is the difference between a bar that shimmers and one that does not (HANDOFF 41.7).
     SettingsRow(
         title = "用降采样代替系统高斯",
-        subtitle = "打开后栏不再向系统要 RenderEffect，而是把取样层逐级缩小再放大回来，" +
-            "模糊来自这一路缩放本身。系统高斯在某些机型上会闪，换成这条路径就能看出闪的是" +
-            "模糊本身还是更底层的合成。关掉即回到原来的实现。",
+        subtitle = "把取样层逐级缩小再放回来，模糊来自这一路缩放，不向系统要大高斯。" +
+            "在会闪的机型上这条路径不闪。关掉即回到系统高斯。",
         trailing = {
             Switch(
                 checked = tuning.downsampleBlur,

@@ -58,9 +58,6 @@ class BackdropState internal constructor(internal val layer: GraphicsLayer) {
     /** Where the recorded content starts, so a consumer can align its sampling. */
     internal var originInRoot by mutableStateOf(Offset.Zero)
 
-    /** Whether [layer] has ever been recorded. [backdropSource]'s frozen mode needs to know. */
-    internal var recorded = false
-
 }
 
 /** Which edge of a frosted panel the content emerges from: the legible end of a ramp. */
@@ -141,26 +138,15 @@ fun rememberBackdropState(): BackdropState {
  * full-size offscreen pass, so wrapping a screen with no frosted surface above it buys
  * nothing.
  *
- * [frozen] stops the recording where it is, so a panel sampling it goes on sampling the same
- * content however the content moves. That is not a look, it is a *diagnostic* (HANDOFF 39.14),
- * and it is the only way to ask its question without a device that reproduces the flicker:
- *
- * - if a frozen panel is perfectly still while the list scrolls, then the movement came from
- *   re-deriving the sample every frame, and a hand-rolled blur has something to fix;
- * - if a frozen panel still moves, then nothing is being re-derived and the movement is the
- *   compositor's — in which case a blur made of our own draws (which composites the same way)
- *   is unlikely to help, and the effort is better spent elsewhere.
- *
- * The first frame is recorded regardless, because switching it on with an empty layer would
- * show a flat bar, which reads as broken rather than as frozen.
+ * This used to carry a `frozen` mode for judging whether the flicker came from re-deriving the
+ * sample or from compositing (HANDOFF 39.14). It is gone: the question was answered from the
+ * other end, by swapping the blur implementation itself (41.7), which is both stronger evidence
+ * and a change that might be wanted anyway. A switch that only repeats a settled question is
+ * just another thing to read a stale value from.
  */
-fun Modifier.backdropSource(state: BackdropState, frozen: Boolean = false): Modifier = this
+fun Modifier.backdropSource(state: BackdropState): Modifier = this
     .onGloballyPositioned { state.originInRoot = it.positionInRoot() }
     .drawWithContent {
-        if (frozen && state.recorded) {
-            drawContent()
-            return@drawWithContent
-        }
         val layer = state.layer
         val context = drawContext
         val screen = context.canvas
@@ -185,7 +171,6 @@ fun Modifier.backdropSource(state: BackdropState, frozen: Boolean = false): Modi
                 context.canvas = screen
             }
         }
-        state.recorded = true
         drawContent()
     }
 
@@ -300,21 +285,12 @@ fun BoxScope.FrostedFill(
     ramp: ChromeRamp? = null,
     /** The far end of the gradient. Null with a [ramp] means the panel is flat. */
     heavyBlurRadius: Dp? = null,
-    /**
-     * Diagnostic: the sample is not being re-recorded (see [backdropSource]), so show nothing
-     * *but* the sample — drop the masks that let the live content through. The ramps exist to
-     * blend the sample into what is scrolling underneath, which is precisely what makes a
-     * frozen panel hard to read; unmasked, the whole panel becomes one still image, and
-     * anything still moving in it is the compositor's rather than ours. Stale and opaque is the
-     * point. HANDOFF 39.14 has the argument.
-     */
-    frozen: Boolean = false,
 ) {
     val graded = ramp != null && heavyBlurRadius != null
 
     // The layers the pyramid records through, one per halving, remembered unconditionally so
-    // that flipping the diagnostic on and off cannot change the shape of this composition (a
-    // `remember` inside a branch is discarded and re-created whenever the branch flips).
+    // that flipping [downsampledFrost] on and off cannot change the shape of this composition
+    // (a `remember` inside a branch is discarded and re-created whenever the branch flips).
     //
     // One layer *per pass* rather than two layers ping-ponged, and that is not a matter of
     // taste. Reusing two is a render-node cycle: after `p1 ← sample`, `p2 ← p1`, recording
@@ -326,16 +302,17 @@ fun BoxScope.FrostedFill(
     val p2 = rememberGraphicsLayer()
     val p3 = rememberGraphicsLayer()
     val p4 = rememberGraphicsLayer()
-    val pyramid = remember(p1, p2, p3, p4) { listOf(p1, p2, p3, p4) }
+    val p5 = rememberGraphicsLayer()
+    val p6 = rememberGraphicsLayer()
+    val pyramid = remember(p1, p2, p3, p4, p5, p6) { listOf(p1, p2, p3, p4, p5, p6) }
 
     /**
      * Which way this panel blurs.
      *
-     * The platform path is `Modifier.blur`, i.e. `RenderEffect` — a real Gaussian, and the one
-     * to use unless it misbehaves. [downsampledFrost] swaps in a blur made of our own draws,
-     * which is the experiment described in HANDOFF 40.4: the flicker survived every parameter,
-     * both renderers and the sample history, so the remaining suspect is the platform blur
-     * path itself, and this is the one implementation that does not ask it for a Gaussian.
+     * The platform path is `Modifier.blur`, i.e. `RenderEffect` — a real Gaussian. [downsampledFrost]
+     * swaps in a blur made of our own draws: measured on the device that flickered, the platform
+     * Gaussian flickers and this does not (HANDOFF 41.7). It is still behind a switch rather than
+     * the default while its cost on a phone has not been measured.
      */
     val downsample = downsampledFrost()
 
@@ -378,12 +355,10 @@ fun BoxScope.FrostedFill(
                 }
             )
             .drawWithContent {
-                val mask = ramp.takeIf { !frozen }
                 when {
+                    ramp == null -> drawRecorded(state, panelOriginInRoot)
                     downsample ->
-                        drawPyramidSample(state, panelOriginInRoot, blurRadius.toPx(), pyramid, mask)
-
-                    ramp == null || frozen -> drawRecorded(state, panelOriginInRoot)
+                        drawPyramidSample(state, panelOriginInRoot, blurRadius.toPx(), pyramid, ramp)
                     else -> drawRamped(state, panelOriginInRoot, ramp)
                 }
                 drawContent()
@@ -409,17 +384,14 @@ fun BoxScope.FrostedFill(
                 .drawWithContent {
                     if (downsample) {
                         drawPyramidSample(
-                            state, panelOriginInRoot, heavy.toPx(), pyramid,
-                            gradedRamp.takeIf { !frozen }
+                            state, panelOriginInRoot, heavy.toPx(), pyramid, gradedRamp
                         )
                     } else {
                         clipRect { drawRecorded(state, panelOriginInRoot) }
-                        if (!frozen) {
-                            drawRect(
-                                brush = rampMask(gradedRamp.lightestAt, gradedRamp.fromEdgeFraction),
-                                blendMode = BlendMode.DstIn
-                            )
-                        }
+                        drawRect(
+                            brush = rampMask(gradedRamp.lightestAt, gradedRamp.fromEdgeFraction),
+                            blendMode = BlendMode.DstIn
+                        )
                     }
                     drawContent()
                 }
@@ -585,7 +557,7 @@ private fun pyramidPasses(radiusPx: Float, width: Float, height: Float): Int {
 }
 
 /** How many layers the panel remembers; also the deepest pyramid it can build. */
-private const val MAX_PYRAMID_PASSES = 4
+private const val MAX_PYRAMID_PASSES = 6
 
 /**
  * The smallest Gaussian that still makes a layer rasterise at *its own* size.
