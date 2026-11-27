@@ -79,7 +79,8 @@ class SettingsRepository(context: Context) {
                 bottomRampFromEdge = prefs[KEY_BOTTOM_RAMP] ?: barDefaults.bottomRampFromEdge,
                 fabBlur = prefs[KEY_FAB_BLUR] ?: barDefaults.fabBlur,
                 fabTintAlpha = prefs[KEY_FAB_TINT] ?: barDefaults.fabTintAlpha,
-                freezeSample = prefs[KEY_FREEZE_SAMPLE] ?: barDefaults.freezeSample
+                freezeSample = prefs[KEY_FREEZE_SAMPLE] ?: barDefaults.freezeSample,
+                downsampleBlur = prefs[KEY_DOWNSAMPLE_BLUR] ?: barDefaults.downsampleBlur
             )
         )
     }
@@ -148,6 +149,7 @@ class SettingsRepository(context: Context) {
         prefs[KEY_FAB_BLUR] = tuning.fabBlur
         prefs[KEY_FAB_TINT] = tuning.fabTintAlpha
         prefs[KEY_FREEZE_SAMPLE] = tuning.freezeSample
+        prefs[KEY_DOWNSAMPLE_BLUR] = tuning.downsampleBlur
     }
 
     private suspend fun <T> put(key: Preferences.Key<T>, value: T) {
@@ -196,5 +198,7 @@ class SettingsRepository(context: Context) {
         val KEY_FAB_BLUR = floatPreferencesKey("bar_fab_blur")
         val KEY_FAB_TINT = floatPreferencesKey("bar_fab_tint_alpha")
         val KEY_FREEZE_SAMPLE = booleanPreferencesKey("bar_freeze_sample")
+        /** 0.7.9+ diagnostic: draw the blur ourselves instead of a `RenderEffect`. */
+        val KEY_DOWNSAMPLE_BLUR = booleanPreferencesKey("bar_downsample_blur")
     }
 }

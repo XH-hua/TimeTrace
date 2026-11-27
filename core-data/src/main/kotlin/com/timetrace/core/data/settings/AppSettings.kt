@@ -96,7 +96,19 @@ data class BarTuning(
      * movement is the compositor's — which says a hand-rolled blur, composited the same way, is
      * unlikely to be worth writing. HANDOFF 39.14 is the whole argument.
      */
-    val freezeSample: Boolean = false
+    val freezeSample: Boolean = false,
+    /**
+     * Render the frosted bars with a hand-drawn blur instead of the platform's `RenderEffect`.
+     *
+     * Not a look, an experiment (HANDOFF 39.14 / 40.4): the flicker reported on one device has
+     * survived every parameter, the sample history and both GL and Vulkan, which leaves the
+     * platform blur path itself. A downsample pyramid touches no `RenderEffect` at all — it
+     * records the sample at half size, halves it again, and draws the result back up — so if the
+     * flicker is the platform's tile-based blur, this makes it go away, and if it is the
+     * compositor's, this changes nothing. Off by default: the platform blur is the better one
+     * when it does not flicker.
+     */
+    val downsampleBlur: Boolean = false
 ) {
     companion object {
         /** What 恢复默认值 writes back. */

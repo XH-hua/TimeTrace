@@ -1,5 +1,7 @@
 package com.timetrace.core.ui.theme
 
+import android.os.Build
+import androidx.annotation.RequiresApi
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.runtime.Composable
@@ -16,12 +18,15 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
@@ -33,6 +38,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import kotlin.math.log2
 
 /**
  * The pixels of the app content, kept aside so floating chrome can frost whatever is
@@ -306,6 +312,40 @@ fun BoxScope.FrostedFill(
 ) {
     val graded = ramp != null && heavyBlurRadius != null
 
+    // The layers the pyramid records through, one per halving, remembered unconditionally so
+    // that flipping the diagnostic on and off cannot change the shape of this composition (a
+    // `remember` inside a branch is discarded and re-created whenever the branch flips).
+    //
+    // One layer *per pass* rather than two layers ping-ponged, and that is not a matter of
+    // taste. Reusing two is a render-node cycle: after `p1 ← sample`, `p2 ← p1`, recording
+    // `p1 ← p2` leaves p2 still referencing p1, so HWUI's prepareTree recurses
+    // p1 → p2 → p1 → … until the stack dies (512 frames, `SIGSEGV (SEGV_ACCERR)` on the
+    // RenderThread). Measured; it is the same failure mode as HANDOFF 40.3's lesson 1.
+    // Strictly increasing targets cannot cycle.
+    val p1 = rememberGraphicsLayer()
+    val p2 = rememberGraphicsLayer()
+    val p3 = rememberGraphicsLayer()
+    val p4 = rememberGraphicsLayer()
+    val pyramid = remember(p1, p2, p3, p4) { listOf(p1, p2, p3, p4) }
+
+    /**
+     * Which way this panel blurs.
+     *
+     * The platform path is `Modifier.blur`, i.e. `RenderEffect` — a real Gaussian, and the one
+     * to use unless it misbehaves. [downsampledFrost] swaps in a blur made of our own draws,
+     * which is the experiment described in HANDOFF 40.4: the flicker survived every parameter,
+     * both renderers and the sample history, so the remaining suspect is the platform blur
+     * path itself, and this is the one implementation that does not ask it for a Gaussian.
+     */
+    val downsample = downsampledFrost()
+
+    // The pyramid only softens anything if each layer is rasterised at its own size; see
+    // [forceRaster]. Done once per composition rather than per frame: it is a property of the
+    // layer, not of the frame.
+    if (downsample && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        SideEffect { pyramid.forEach { it.forceRaster() } }
+    }
+
     // The light pass, and — when graded — the mask that holds the heavy pass to the strip
     // nearest the light edge. Offscreen either way: the mask must reach only the sample
     // drawn inside this layer, or it would punch a see-through band in the list itself.
@@ -318,7 +358,13 @@ fun BoxScope.FrostedFill(
             // own blur applies to the node's whole output, which is exactly what the panel
             // is; a render effect set on the recorded layer, by contrast, is not carried to
             // the pixels by the nested RenderNode that drawLayer composites.
-            .blur(blurRadius, edgeTreatment = BlurredEdgeTreatment.Rectangle)
+            .then(
+                if (downsample) {
+                    Modifier
+                } else {
+                    Modifier.blur(blurRadius, edgeTreatment = BlurredEdgeTreatment.Rectangle)
+                }
+            )
             // The ramp fades the sample in over the *live* content — sharp at the edge the
             // content slides in at, opaque by the far one — so the sample has to be
             // composited offscreen for that fade to be a fade rather than a wash. Offscreen
@@ -332,10 +378,13 @@ fun BoxScope.FrostedFill(
                 }
             )
             .drawWithContent {
-                if (ramp == null || frozen) {
-                    drawRecorded(state, panelOriginInRoot)
-                } else {
-                    drawRamped(state, panelOriginInRoot, ramp)
+                val mask = ramp.takeIf { !frozen }
+                when {
+                    downsample ->
+                        drawPyramidSample(state, panelOriginInRoot, blurRadius.toPx(), pyramid, mask)
+
+                    ramp == null || frozen -> drawRecorded(state, panelOriginInRoot)
+                    else -> drawRamped(state, panelOriginInRoot, ramp)
                 }
                 drawContent()
             }
@@ -349,15 +398,28 @@ fun BoxScope.FrostedFill(
         Box(
             modifier = Modifier
                 .matchParentSize()
-                .blur(heavy, edgeTreatment = BlurredEdgeTreatment.Rectangle)
+                .then(
+                    if (downsample) {
+                        Modifier
+                    } else {
+                        Modifier.blur(heavy, edgeTreatment = BlurredEdgeTreatment.Rectangle)
+                    }
+                )
                 .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                 .drawWithContent {
-                    clipRect { drawRecorded(state, panelOriginInRoot) }
-                    if (!frozen) {
-                        drawRect(
-                            brush = rampMask(gradedRamp.lightestAt, gradedRamp.fromEdgeFraction),
-                            blendMode = BlendMode.DstIn
+                    if (downsample) {
+                        drawPyramidSample(
+                            state, panelOriginInRoot, heavy.toPx(), pyramid,
+                            gradedRamp.takeIf { !frozen }
                         )
+                    } else {
+                        clipRect { drawRecorded(state, panelOriginInRoot) }
+                        if (!frozen) {
+                            drawRect(
+                                brush = rampMask(gradedRamp.lightestAt, gradedRamp.fromEdgeFraction),
+                                blendMode = BlendMode.DstIn
+                            )
+                        }
                     }
                     drawContent()
                 }
@@ -422,6 +484,133 @@ private fun DrawScope.drawRamped(
         blendMode = BlendMode.DstIn
     )
 }
+
+/**
+ * The sample, blurred by halving it over a few passes and drawing the smallest one back up.
+ *
+ * This is the alternative to asking the platform for a Gaussian (`Modifier.blur`), and it exists
+ * for one reason: to be able to tell, on the device that flickers, whether the flicker belongs
+ * to the blur or to the compositing underneath it. HANDOFF 40.4 has the argument; the short
+ * version is that every parameter, both renderers and the sample's history have been ruled out,
+ * which leaves the platform blur path, and this is an implementation that does not ask for a
+ * Gaussian.
+ *
+ * [layers] are handed in rather than created here because creating them needs the composition,
+ * and they must be distinct: each pass records into the next layer while drawing the previous
+ * one, so a single pair reused would make the two reference each other and HWUI would recurse
+ * until the stack dies. See the note at the call site.
+ */
+private fun DrawScope.drawPyramidSample(
+    state: BackdropState,
+    panelOriginInRoot: Offset,
+    radiusPx: Float,
+    layers: List<GraphicsLayer>,
+    ramp: ChromeRamp?
+) {
+    val sample = state.layer
+    if (sample.size.width <= 0 || size.width < 4f || size.height < 4f) return
+    val offset = state.originInRoot - panelOriginInRoot
+
+    val passes = pyramidPasses(radiusPx, size.width, size.height)
+    if (passes <= 0) {
+        // Nothing to blur: the live sample, aligned and clipped, is the honest answer.
+        clipRect { translate(offset.x, offset.y) { drawLayer(sample) } }
+        if (ramp != null) {
+            drawRect(
+                brush = rampMask(ramp.lightestAt, ramp.fromEdgeFraction),
+                blendMode = BlendMode.DstIn
+            )
+        }
+        return
+    }
+
+    var carrying: GraphicsLayer = sample
+    var width = size.width.toInt()
+    var height = size.height.toInt()
+    for (pass in 0 until passes) {
+        width = (width / 2).coerceAtLeast(1)
+        height = (height / 2).coerceAtLeast(1)
+        val from = carrying
+        val into = layers[pass]
+        val first = pass == 0
+        into.record(
+            size = IntSize(width, height),
+            density = this,
+            layoutDirection = this.layoutDirection
+        ) {
+            // Scaling about the origin, not the centre: the layer's (0,0) has to stay the
+            // panel's (0,0), or every pass drifts by a fraction of the panel's size.
+            scale(0.5f, 0.5f, pivot = Offset.Zero) {
+                if (first) {
+                    // Only the first pass needs the sample's own offset; after that the
+                    // previous layer is already aligned with the panel.
+                    translate(offset.x, offset.y) { drawLayer(from) }
+                } else {
+                    drawLayer(from)
+                }
+            }
+        }
+        carrying = into
+    }
+
+    val restore = (1 shl passes).toFloat()
+    clipRect {
+        scale(restore, restore, pivot = Offset.Zero) { drawLayer(carrying) }
+    }
+    if (ramp != null) {
+        drawRect(
+            brush = rampMask(ramp.lightestAt, ramp.fromEdgeFraction),
+            blendMode = BlendMode.DstIn
+        )
+    }
+}
+
+/**
+ * How many halvings a radius asks for.
+ *
+ * Each halving roughly doubles the blur's standard deviation, so aiming at "sigma ≈ radius"
+ * means "passes ≈ log2(radius)". Three clamps keep it honest: [MAX_PYRAMID_PASSES] (which is
+ * how many layers the panel remembers), the panel's own size — a working layer below a few
+ * pixels on its short side is not a blur, it is a colour field — and a floor of zero, which
+ * means "draw the sample as it is".
+ */
+private fun pyramidPasses(radiusPx: Float, width: Float, height: Float): Int {
+    if (radiusPx <= 1f) return 0
+    val wanted = (log2(radiusPx.toDouble()) + 0.5).toInt()
+    val room = minOf(
+        log2((width / 4f).toDouble()).toInt(),
+        log2((height / 4f).toDouble()).toInt()
+    )
+    return wanted.coerceAtMost(room).coerceIn(0, MAX_PYRAMID_PASSES)
+}
+
+/** How many layers the panel remembers; also the deepest pyramid it can build. */
+private const val MAX_PYRAMID_PASSES = 4
+
+/**
+ * The smallest Gaussian that still makes a layer rasterise at *its own* size.
+ *
+ * Without this the pyramid is not a blur at all, and that is measured rather than assumed: a
+ * RenderNode holds a display list, and drawing one scaled makes HWUI **replay** it with the new
+ * matrix — text and vectors come out re-rendered, crisp, at the larger size. Screenshots of the
+ * pure-draw version put the list behind the bar at very nearly full legibility while the
+ * `RenderEffect` version washed it out completely. So the downscaling only becomes a filter once
+ * each step is forced through an offscreen raster, and a render effect is the only handle the
+ * platform gives for that.
+ *
+ * One pixel, because that is the smallest radius that is still an effect: the pyramid's halvings
+ * supply the rest of the blur, and this pass contributes `2^passes` px after the final upscale.
+ * Which is the whole argument for this path — the Gaussian is a small one at a small size
+ * instead of a large one across the bar. Whether that is what stops the flicker is the question
+ * only the device that flickers can answer (HANDOFF 40.4).
+ */
+@RequiresApi(Build.VERSION_CODES.S)
+private fun GraphicsLayer.forceRaster() {
+    renderEffect = BlurEffect(RASTER_SIGMA_PX, RASTER_SIGMA_PX, TileMode.Clamp)
+}
+
+/** The forced raster's radius, in the layer's own pixels. */
+private const val RASTER_SIGMA_PX = 1f
 
 /**
  * Hairline along the top edge of a frosted panel: the glass lip. Drawn over the parent's
