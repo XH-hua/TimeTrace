@@ -1,5 +1,9 @@
 package com.timetrace.app
 
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -38,6 +42,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,6 +57,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.timetrace.core.data.backup.BackupExporter
 import com.timetrace.core.data.backup.BackupImporter
@@ -70,6 +78,7 @@ import com.timetrace.core.ui.theme.LocalVisualCapabilities
 import com.timetrace.core.ui.theme.VisualCapabilities
 import com.timetrace.core.ui.theme.isDegradedOn
 import com.timetrace.core.ui.theme.isHeavy
+import com.timetrace.feature.focus.FocusNotifications
 import com.timetrace.feature.sync.SyncRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -449,6 +458,26 @@ private fun ColumnScope.DeveloperSection(
                 checked = tuning.freezeSample,
                 onCheckedChange = { frozen ->
                     scope.launch { settingsRepository.setBarTuning(tuning.copy(freezeSample = frozen)) }
+                }
+            )
+        }
+    )
+
+    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+    SectionHeader(title = "模糊实现")
+    // The A/B switch this section exists for. Both paths produce a frosted bar; only one of
+    // them asks the platform for a Gaussian, so flipping this on the device that flickers is
+    // the difference between "the blur shader is at fault" and "the compositor is".
+    SettingsRow(
+        title = "用降采样代替系统高斯",
+        subtitle = "打开后栏不再向系统要 RenderEffect，而是把取样层逐级缩小再放大回来，" +
+            "模糊来自这一路缩放本身。系统高斯在某些机型上会闪，换成这条路径就能看出闪的是" +
+            "模糊本身还是更底层的合成。关掉即回到原来的实现。",
+        trailing = {
+            Switch(
+                checked = tuning.downsampleBlur,
+                onCheckedChange = { on ->
+                    scope.launch { settingsRepository.setBarTuning(tuning.copy(downsampleBlur = on)) }
                 }
             )
         }
@@ -890,6 +919,12 @@ private fun ColumnScope.FocusSection(
 
     HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
 
+    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
+    NotificationSection()
+
+    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
     SectionHeader(title = "阶段流转")
     SettingsRow(
         title = "休息怎么进入",
@@ -919,6 +954,76 @@ private fun ColumnScope.FocusSection(
             label = { Text("全程自动") }
         )
     }
+}
+
+/**
+ * Whether a finished timer can actually reach the user, and the screen that can fix it.
+ *
+ * The bug this exists for: the countdown notification has to be silent — it updates every
+ * second — and while the "time is up" alert shared its channel, the alert inherited that
+ * silence. The timer ended, the shade quietly gained a line, and nothing happened on screen or
+ * in the speaker. The alert now owns [FocusNotifications.CHANNEL_ALERT], created at HIGH
+ * importance; that part is fixed and cannot be made configurable from here.
+ *
+ * What remains outside the app's control is reported rather than repaired: the runtime
+ * permission (Android 13+), the per-app notification switch, the channel being muted, and — on
+ * MIUI / HyperOS — the battery policy that can kill the process mid-countdown, which no
+ * notification setting can survive. `startActivity` may find no handler on a stripped build, so
+ * it is wrapped: a settings page that crashes on a missing intent is worse than one that does
+ * nothing.
+ */
+@Composable
+private fun ColumnScope.NotificationSection() {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var blocked by remember { mutableStateOf(FocusNotifications.notificationsBlocked(context)) }
+    var muted by remember { mutableStateOf(FocusNotifications.alertChannelMuted(context)) }
+
+    // Both switches live outside the app. Re-read on resume, otherwise the row goes on showing
+    // whatever it read when the page first composed and a user who just fixed it sees no change.
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                blocked = FocusNotifications.notificationsBlocked(context)
+                muted = FocusNotifications.alertChannelMuted(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    SectionHeader(title = "通知")
+    SettingsRow(
+        title = "计时结束的提醒",
+        subtitle = when {
+            blocked -> "系统通知是关着的 —— 计时结束时不会响，也不会有横幅。点这里去打开。"
+            muted -> "「计时结束提醒」被调成了静音。点这里去恢复它的声音和横幅。"
+            else -> "正常：一轮结束会响铃、震动并弹出横幅。"
+        },
+        onClick = {
+            val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            runCatching { context.startActivity(intent) }
+        }
+    )
+    if (isMiui()) {
+        Text(
+            text = "小米 / Redmi / POCO 上还有一层：系统的「省电策略」可能把应用限制成智能省电，" +
+                "后台一被清掉，计时就整个停了，到点自然什么都不发生。把时迹的省电策略改成" +
+                "「无限制」，顺手允许「自启动」，这一项才靠得住。",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+        )
+    }
+}
+
+/** MIUI / HyperOS: Xiaomi, Redmi and POCO all report these brands. */
+private fun isMiui(): Boolean {
+    val brand = Build.BRAND.lowercase()
+    val manufacturer = Build.MANUFACTURER.lowercase()
+    return manufacturer == "xiaomi" || brand == "xiaomi" || brand == "redmi" || brand == "poco"
 }
 
 @Composable
