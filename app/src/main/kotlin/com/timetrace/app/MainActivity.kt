@@ -82,7 +82,6 @@ import com.timetrace.core.ui.theme.capture
 import com.timetrace.core.ui.theme.chromeFill
 import com.timetrace.core.ui.theme.chromeHairlineOrNull
 import com.timetrace.core.ui.theme.chromeHighlight
-import com.timetrace.core.ui.theme.freezeFrostSample
 import com.timetrace.core.ui.theme.glassLip
 import com.timetrace.core.ui.theme.rememberBackdropState
 import com.timetrace.core.ui.theme.rememberMotion
@@ -271,10 +270,6 @@ internal fun BarTuning.toThemeTuning(): VisualTuningState = VisualTuningState(
     bottomRampFromEdge = bottomRampFromEdge,
     fabBlur = fabBlur,
     fabTintAlpha = fabTintAlpha,
-    // Field-for-field, and the field that is easy to forget is the one that is not a number:
-    // leaving it out left the switch reading `true` on the developer page while the renderer
-    // went on receiving `false`, which looks exactly like a freeze that does not work.
-    freezeSample = freezeSample,
     downsampleBlur = downsampleBlur
 )
 
@@ -366,8 +361,7 @@ private fun AppShell(container: AppContainer, syncRepository: SyncRepository) {
                         heavyBlurRadius = heavyBlurRadius,
                         ramp = bottomBarBlurRamp(ChromeEdge.TOP),
                         scrim = chromeFill(ChromeEdge.TOP),
-                        highlight = chromeHighlight(),
-                        frozen = freezeFrostSample()
+                        highlight = chromeHighlight()
                     )
                 }
                 NavigationBar(
@@ -407,7 +401,7 @@ private fun AppShell(container: AppContainer, syncRepository: SyncRepository) {
                 // show up as jank on exactly the screens that scroll the most.
                 .then(
                     if (frosted) {
-                        Modifier.backdropSource(backdrop, frozen = freezeFrostSample())
+                        Modifier.backdropSource(backdrop)
                     } else {
                         Modifier
                     }
