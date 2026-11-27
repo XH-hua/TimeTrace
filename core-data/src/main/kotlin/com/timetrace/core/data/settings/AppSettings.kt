@@ -88,25 +88,16 @@ data class BarTuning(
     val fabBlur: Float = 10f,
     val fabTintAlpha: Float = 0.85f,
     /**
-     * Diagnostic, not a look: stop re-recording the content the frosted bars sample, so a bar
-     * goes on sampling whatever it last held however the list moves.
-     *
-     * If a frozen bar is perfectly still while the list scrolls, then what moved it was
-     * re-deriving the sample every frame. If it still moves, nothing is being re-derived and the
-     * movement is the compositor's — which says a hand-rolled blur, composited the same way, is
-     * unlikely to be worth writing. HANDOFF 39.14 is the whole argument.
-     */
-    val freezeSample: Boolean = false,
-    /**
      * Render the frosted bars with a hand-drawn blur instead of the platform's `RenderEffect`.
      *
-     * Not a look, an experiment (HANDOFF 39.14 / 40.4): the flicker reported on one device has
-     * survived every parameter, the sample history and both GL and Vulkan, which leaves the
-     * platform blur path itself. A downsample pyramid touches no `RenderEffect` at all — it
-     * records the sample at half size, halves it again, and draws the result back up — so if the
-     * flicker is the platform's tile-based blur, this makes it go away, and if it is the
-     * compositor's, this changes nothing. Off by default: the platform blur is the better one
-     * when it does not flicker.
+     * The experiment the flicker situation was waiting on (HANDOFF 40.4): the artefact had
+     * survived every parameter, the sample history and both GL and Vulkan, which left the
+     * platform blur path itself. A downsample pyramid asks for no large Gaussian — it records the
+     * sample at half size, halves it again, and draws the smallest copy back up — and on the
+     * device that flickered it does not flicker, while the platform path still does (41.7).
+     *
+     * Still off by default: that verdict is from one device, and the pyramid's cost per frame
+     * has not been measured on a phone yet.
      */
     val downsampleBlur: Boolean = false
 ) {

@@ -13,6 +13,10 @@ keystore/
 *.jks
 *.keystore
 .kotlin/
+
+# Release APKs live at the repository root as deliverables and have never been tracked.
+# Listed explicitly so `git add -A` cannot pick one up by accident.
+*.apk
 # Tool output: screenshots and build logs are evidence, not source. They are large
 # (27 MB of captures, 290 MB of logs) and regenerate on every run.
 tools/captures/

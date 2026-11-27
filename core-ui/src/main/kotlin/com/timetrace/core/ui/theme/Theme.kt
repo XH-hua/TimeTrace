@@ -274,16 +274,6 @@ fun chromeFill(lightestAt: ChromeEdge): Brush {
 }
 
 /**
- * Whether the frosted panels are holding their sample still.
- *
- * A diagnostic rather than a look: with it on, a bar goes on sampling whatever it last held, so
- * anything that still moves in one is the compositor's doing rather than the blur's. See
- * `backdropSource` and HANDOFF 39.14.
- */
-@Composable
-fun freezeFrostSample(): Boolean = LocalVisualTuning.current?.freezeSample ?: false
-
-/**
  * Whether the frosted panels should blur with a hand-drawn downsample pyramid rather than the
  * platform's `RenderEffect`.
  *
