@@ -33,7 +33,12 @@ data class VisualTuningState(
      * Diagnostic: hold the frosted bars' sample where it is instead of re-recording it every
      * frame. See `BarTuning.freezeSample` and HANDOFF 39.14.
      */
-    val freezeSample: Boolean = false
+    val freezeSample: Boolean = false,
+    /**
+     * Diagnostic: blur the bars by drawing a downsampled copy of the sample instead of asking
+     * the platform for a `RenderEffect`. See `BarTuning.downsampleBlur` and HANDOFF 40.4.
+     */
+    val downsampleBlur: Boolean = false
 ) {
     companion object {
         /**
@@ -61,7 +66,8 @@ data class VisualTuningState(
             bottomRampFromEdge = 0.40f,
             fabBlur = 10f,
             fabTintAlpha = 0.85f,
-            freezeSample = false
+            freezeSample = false,
+            downsampleBlur = false
         )
     }
 }

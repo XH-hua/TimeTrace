@@ -283,6 +283,17 @@ fun chromeFill(lightestAt: ChromeEdge): Brush {
 @Composable
 fun freezeFrostSample(): Boolean = LocalVisualTuning.current?.freezeSample ?: false
 
+/**
+ * Whether the frosted panels should blur with a hand-drawn downsample pyramid rather than the
+ * platform's `RenderEffect`.
+ *
+ * A diagnostic with an A/B switch, not a look: the point is to be able to flip between the two
+ * implementations on the device that flickers and see which one is still moving. See
+ * `Backdrop.kt` and HANDOFF 40.4.
+ */
+@Composable
+fun downsampledFrost(): Boolean = LocalVisualTuning.current?.downsampleBlur ?: false
+
 /** The glass lip. Null when the tier asks for none — 毛玻璃 does. */
 @Composable
 fun chromeHairlineOrNull(): Color? {

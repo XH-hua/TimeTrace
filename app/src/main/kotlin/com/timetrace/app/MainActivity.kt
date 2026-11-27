@@ -274,7 +274,8 @@ internal fun BarTuning.toThemeTuning(): VisualTuningState = VisualTuningState(
     // Field-for-field, and the field that is easy to forget is the one that is not a number:
     // leaving it out left the switch reading `true` on the developer page while the renderer
     // went on receiving `false`, which looks exactly like a freeze that does not work.
-    freezeSample = freezeSample
+    freezeSample = freezeSample,
+    downsampleBlur = downsampleBlur
 )
 
 /** Android 13+ needs an explicit grant before reminders can be posted. */
