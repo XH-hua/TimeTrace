@@ -9,10 +9,14 @@ import com.timetrace.core.data.model.Note
 import com.timetrace.core.data.model.NoteColor
 import com.timetrace.core.data.model.NoteSort
 import com.timetrace.core.data.util.Ids
+import com.timetrace.core.data.util.PinyinIndex
 import com.timetrace.core.data.util.SearchTerms
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+
+/** Same cap the SQL search applies; the in-memory path must not return more. */
+private const val SEARCH_LIMIT = 200
 
 /** Single source of truth for memos. Mirrors the 备忘录 section of the design doc. */
 class NoteRepository(
@@ -57,12 +61,50 @@ class NoteRepository(
      *
      * A blank query returns nothing on purpose: handing back the whole library from a
      * search call is exactly what once made the search screen flash every memo.
+     *
+     * Hanzi-only queries keep the SQL path. Anything containing ASCII letters goes through
+     * [observeSearchable] instead, because the SQL `LIKE` cannot see `hyjl` in 「会议记录」;
+     * that matcher checks the literal text and [Pinyin] for each word.
      */
     fun search(query: String, tag: String? = null): Flow<List<Note>> {
-        if (SearchTerms.words(query).isEmpty()) return flowOf(emptyList())
-        val slots = SearchTerms.slots(query)
-        return noteDao.search(slots[0], slots[1], slots[2], slots[3], tag.orEmpty()).map { rows ->
-            rows.map { it.note.toDomain(it.tags.map { tagRow -> tagRow.toDomain() }) }
+        val words = SearchTerms.words(query)
+        if (words.isEmpty()) return flowOf(emptyList())
+        if (!SearchTerms.hasLetters(query)) {
+            val slots = SearchTerms.slots(query)
+            return noteDao.search(slots[0], slots[1], slots[2], slots[3], tag.orEmpty()).map { rows ->
+                rows.map { it.note.toDomain(it.tags.map { tagRow -> tagRow.toDomain() }) }
+            }
+        }
+        return noteDao.observeSearchable().map { rows ->
+            rows.asSequence()
+                .map { it.note.toDomain(it.tags.map { tagRow -> tagRow.toDomain() }) }
+                .filter { note ->
+                    (tag.isNullOrEmpty() || note.tags.any { it.name == tag }) &&
+                        matchesPinyinAware(note, words)
+                }
+                .take(SEARCH_LIMIT)
+                .toList()
+        }
+    }
+
+    /**
+     * One word matches when it appears literally, or when it is a substring of the memo's
+     * pinyin initials / full pinyin. The pinyin entry is built lazily and cached, so a
+     * library of Chinese memos only pays for the conversion when a letter query arrives.
+     */
+    private fun matchesPinyinAware(note: Note, words: List<String>): Boolean {
+        var pinyin: PinyinIndex.Entry? = null
+        return words.all { word ->
+            if (note.title.contains(word, ignoreCase = true) ||
+                note.content.contains(word, ignoreCase = true)
+            ) {
+                true
+            } else {
+                val entry = pinyin ?: PinyinIndex.of(
+                    note.id, note.updatedAt, note.title, note.content
+                ).also { pinyin = it }
+                entry.matches(word.lowercase())
+            }
         }
     }
 

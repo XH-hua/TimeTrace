@@ -10,11 +10,15 @@ import com.timetrace.core.data.model.Priority
 import com.timetrace.core.data.model.RepeatRule
 import com.timetrace.core.data.model.Todo
 import com.timetrace.core.data.util.Ids
+import com.timetrace.core.data.util.PinyinIndex
 import com.timetrace.core.data.util.SearchTerms
 import com.timetrace.core.data.util.TimeUtils
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+
+/** Same cap the SQL search applies; the in-memory path must not return more. */
+private const val SEARCH_LIMIT = 200
 
 /**
  * Single source of truth for todos, reminders and the note → todo hand-off.
@@ -60,13 +64,43 @@ class TodoRepository(
 
     /**
      * Multi-word search over the title and the note, optionally restricted to one [tag].
-     * See NoteRepository.search for why a blank query returns nothing.
+     * See NoteRepository.search for why a blank query returns nothing and why a query with
+     * ASCII letters is matched in memory (pinyin) instead of by SQL.
      */
     fun search(query: String, tag: String? = null): Flow<List<Todo>> {
-        if (SearchTerms.words(query).isEmpty()) return flowOf(emptyList())
-        val slots = SearchTerms.slots(query)
-        return todoDao.search(slots[0], slots[1], slots[2], slots[3], tag.orEmpty())
-            .map { rows -> rows.map { it.asDomain() } }
+        val words = SearchTerms.words(query)
+        if (words.isEmpty()) return flowOf(emptyList())
+        if (!SearchTerms.hasLetters(query)) {
+            val slots = SearchTerms.slots(query)
+            return todoDao.search(slots[0], slots[1], slots[2], slots[3], tag.orEmpty())
+                .map { rows -> rows.map { it.asDomain() } }
+        }
+        return todoDao.observeSearchable().map { rows ->
+            rows.asSequence()
+                .map { it.asDomain() }
+                .filter { todo ->
+                    (tag.isNullOrEmpty() || todo.tags.any { it.name == tag }) &&
+                        matchesPinyinAware(todo, words)
+                }
+                .take(SEARCH_LIMIT)
+                .toList()
+        }
+    }
+
+    private fun matchesPinyinAware(todo: Todo, words: List<String>): Boolean {
+        var pinyin: PinyinIndex.Entry? = null
+        return words.all { word ->
+            if (todo.title.contains(word, ignoreCase = true) ||
+                todo.note.contains(word, ignoreCase = true)
+            ) {
+                true
+            } else {
+                val entry = pinyin ?: PinyinIndex.of(
+                    todo.id, todo.updatedAt, todo.title, todo.note
+                ).also { pinyin = it }
+                entry.matches(word.lowercase())
+            }
+        }
     }
 
     suspend fun create(

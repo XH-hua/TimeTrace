@@ -1,6 +1,8 @@
 package com.timetrace.core.data.util
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SearchTermsTest {
@@ -21,5 +23,14 @@ class SearchTermsTest {
     fun padsUnusedSlotsWithEmptyStrings() {
         assertEquals(listOf("会议", "", "", ""), SearchTerms.slots("会议"))
         assertEquals(listOf("", "", "", ""), SearchTerms.slots("   "))
+    }
+
+    @Test
+    fun onlyQueriesWithLatinLettersNeedThePinyinMatcher() {
+        assertTrue(SearchTerms.hasLetters("hyjl"))
+        assertTrue(SearchTerms.hasLetters("会议 hy"))
+        assertFalse(SearchTerms.hasLetters("会议记录"))
+        assertFalse(SearchTerms.hasLetters("2024 记录"))
+        assertFalse(SearchTerms.hasLetters("   "))
     }
 }
