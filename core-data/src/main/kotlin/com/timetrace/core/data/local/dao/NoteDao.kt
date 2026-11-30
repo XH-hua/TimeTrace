@@ -102,6 +102,15 @@ interface NoteDao {
     )
     fun search(t1: String, t2: String, t3: String, t4: String, tag: String): Flow<List<NoteWithTags>>
 
+    /**
+     * Every live memo, for the in-memory pinyin search. The SQL `search` above cannot see
+     * pinyin, so a query containing letters has to filter here instead; the ordering is
+     * the same as that query's so the two paths return comparable lists.
+     */
+    @Transaction
+    @Query("SELECT * FROM notes WHERE isDeleted = 0 ORDER BY isPinned DESC, updatedAt DESC")
+    fun observeSearchable(): Flow<List<NoteWithTags>>
+
     @Query("SELECT * FROM notes WHERE isDirty = 1")
     suspend fun dirtyNotes(): List<NoteEntity>
 

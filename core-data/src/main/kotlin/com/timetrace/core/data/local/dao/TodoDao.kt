@@ -86,6 +86,14 @@ interface TodoDao {
     )
     fun search(t1: String, t2: String, t3: String, t4: String, tag: String): Flow<List<TodoWithTags>>
 
+    /**
+     * Every live todo, for the in-memory pinyin search. See NoteDao.observeSearchable for
+     * why letters cannot go through the SQL `search`.
+     */
+    @Transaction
+    @Query("SELECT * FROM todos WHERE isDeleted = 0 ORDER BY date DESC, isDone ASC")
+    fun observeSearchable(): Flow<List<TodoWithTags>>
+
     /** Todos that still owe the user a notification, used to rebuild alarms after boot. */
     @Query("SELECT * FROM todos WHERE reminderEnabled = 1 AND reminderAt IS NOT NULL AND isDone = 0 AND isDeleted = 0 ORDER BY reminderAt ASC")
     suspend fun pendingReminders(): List<TodoEntity>
