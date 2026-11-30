@@ -129,6 +129,17 @@ class NoteListViewModel(
 
     fun togglePin(id: String) = viewModelScope.launch { noteRepository.togglePin(id) }
 
+    /**
+     * 移动到文件夹 straight from the list's long-press menu, with the same semantics as
+     * the editor: null means 未分类. Without this entry point a memo could only be moved
+     * from inside the editor, which made the whole folder model look read-only.
+     */
+    fun setFolder(id: String, folderId: String?) = viewModelScope.launch {
+        noteRepository.setFolder(id, folderId)
+        val name = folderId?.let { target -> folders.value.firstOrNull { it.id == target }?.name }
+        _messages.tryEmit(if (name != null) "已移动到「$name」" else "已移到未分类")
+    }
+
     fun moveToTrash(id: String) = viewModelScope.launch {
         noteRepository.moveToTrash(id)
         _messages.tryEmit("已移入回收站")

@@ -29,7 +29,14 @@ class NoteEditorViewModel(
     private val todoRepository: TodoRepository,
     private val tagRepository: TagRepository,
     folderRepository: FolderRepository,
-    noteId: String?
+    noteId: String?,
+    /**
+     * Folder a brand-new memo should be filed under. The memo list passes the folder
+     * chip that was selected when 「+」was tapped, so "I am looking at 工作 → new memo"
+     * no longer drops the memo into 未分类. Ignored for an existing memo: its home is
+     * read from the database.
+     */
+    initialFolderId: String? = null
 ) : ViewModel() {
 
     /**
@@ -64,7 +71,7 @@ class NoteEditorViewModel(
     private val _folders = MutableStateFlow<List<Folder>>(emptyList())
     val folders: StateFlow<List<Folder>> = _folders.asStateFlow()
 
-    private val _folderId = MutableStateFlow<String?>(null)
+    private val _folderId = MutableStateFlow(initialFolderId)
     val folderId: StateFlow<String?> = _folderId.asStateFlow()
 
     /** Fallback for a brand-new note; the live value is [_createdAt]. */
@@ -79,7 +86,7 @@ class NoteEditorViewModel(
      * fresh edit: every memo got rewritten (and its updatedAt bumped) about 600ms after
      * being opened, which also shuffled the 按更新时间 list for no reason.
      */
-    private var baseline: Draft = Draft("", "", NoteColor.NONE, emptyList())
+    private var baseline: Draft = Draft("", "", NoteColor.NONE, emptyList(), initialFolderId)
 
     init {
         viewModelScope.launch {
@@ -99,7 +106,7 @@ class NoteEditorViewModel(
                     _color.value = note.color
                     _folderId.value = note.folderId
                     _tags.value = note.tags
-                    baseline = Draft(note.title, note.content, note.color, note.tags)
+                    baseline = Draft(note.title, note.content, note.color, note.tags, note.folderId)
                 }
                 loadedExisting = true
             }
@@ -107,9 +114,14 @@ class NoteEditorViewModel(
             loadedExisting = true
         }
 
-        // 自动保存：stop typing for 600 ms and the memo is persisted.
+        // 自动保存：stop typing for 600 ms and the memo is persisted. The folder is part of
+        // the draft on purpose: the previous version wrote 移动到文件夹 straight to the
+        // database and then rebuilt the row from a Draft that did not carry folderId, so
+        // the very next autosave put the memo back into 未分类.
         viewModelScope.launch {
-            combine(_title, _content, _color, _tags) { t, c, col, tg -> Draft(t, c, col, tg) }
+            combine(_title, _content, _color, _tags, _folderId) { t, c, col, tg, folder ->
+                Draft(t, c, col, tg, folder)
+            }
                 .distinctUntilChanged()
                 .debounce(600)
                 .filter { it.title.isNotBlank() || it.content.isNotBlank() }
@@ -129,7 +141,14 @@ class NoteEditorViewModel(
         viewModelScope.launch { noteRepository.togglePin(id) }
     }
 
-    /** Moves this memo into a folder, or to 未分类 when [folderId] is null. */
+    /**
+     * Moves this memo into a folder, or to 未分类 when [folderId] is null.
+     *
+     * The write is immediate so closing the editor right after the choice still keeps it.
+     * For a memo that has not been persisted yet (a brand-new editor writes nothing until
+     * its first non-empty autosave) the update hits zero rows on purpose: the pending
+     * draft already carries the folder and the first autosave creates the row with it.
+     */
     fun setFolder(folderId: String?) {
         _folderId.value = folderId
         viewModelScope.launch { noteRepository.setFolder(id, folderId) }
@@ -172,7 +191,7 @@ class NoteEditorViewModel(
 
     private suspend fun ensurePersisted() {
         if (_title.value.isBlank() && _content.value.isBlank()) return
-        persist(Draft(_title.value, _content.value, _color.value, _tags.value))
+        persist(Draft(_title.value, _content.value, _color.value, _tags.value, _folderId.value))
     }
 
     private suspend fun persist(draft: Draft) {
@@ -189,6 +208,7 @@ class NoteEditorViewModel(
                 isPinned = _isPinned.value,
                 isArchived = _isArchived.value,
                 color = draft.color,
+                folderId = draft.folderId,
                 tags = draft.tags
             )
         )
@@ -202,7 +222,9 @@ class NoteEditorViewModel(
         val title: String,
         val content: String,
         val color: NoteColor,
-        val tags: List<Tag>
+        val tags: List<Tag>,
+        /** Part of the draft so a folder move is saved by the same autosave as the text. */
+        val folderId: String?
     )
 
     enum class SaveState { IDLE, SAVING, SAVED }
