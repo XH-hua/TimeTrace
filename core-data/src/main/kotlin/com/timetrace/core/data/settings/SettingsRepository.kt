@@ -65,7 +65,7 @@ class SettingsRepository(context: Context) {
             syncFolder = prefs[KEY_SYNC_FOLDER] ?: defaults.syncFolder,
             syncPasswordSet = prefs[KEY_SYNC_PASSWORD_SET] ?: false,
             lastSyncAt = prefs[KEY_LAST_SYNC],
-            developerMode = prefs[KEY_DEVELOPER_MODE] ?: defaults.developerMode,
+            developerMode = prefs[KEY_DEBUG_OPTIONS] ?: defaults.developerMode,
             // Every bar number is read field by field, so a key that was never written falls
             // back to the shipped default rather than zeroing the whole group.
             barTuning = BarTuning(
@@ -131,9 +131,9 @@ class SettingsRepository(context: Context) {
 
     suspend fun setLastSyncAt(millis: Long) = put(KEY_LAST_SYNC, millis)
 
-    // ---- 开发者模式 ---------------------------------------------------------------
+    // ---- 调试选项 -----------------------------------------------------------------
 
-    suspend fun setDeveloperMode(enabled: Boolean) = put(KEY_DEVELOPER_MODE, enabled)
+    suspend fun setDeveloperMode(enabled: Boolean) = put(KEY_DEBUG_OPTIONS, enabled)
 
     /** Writes back any field the caller changed; the rest are left as they are. */
     suspend fun setBarTuning(tuning: BarTuning) = store.edit { prefs ->
@@ -183,8 +183,12 @@ class SettingsRepository(context: Context) {
         val KEY_SYNC_PASSWORD_SET = booleanPreferencesKey("sync_password_set")
         val KEY_LAST_SYNC = longPreferencesKey("last_sync_at")
 
-        // 开发者模式 · 栏调参
-        val KEY_DEVELOPER_MODE = booleanPreferencesKey("developer_mode")
+        // 调试选项 · 栏参数
+        /**
+         * A new key (0.8.4), so upgrading from a build where 开发者模式 was left on starts
+         * with 调试选项 off. The old `developer_mode` key is intentionally orphaned.
+         */
+        val KEY_DEBUG_OPTIONS = booleanPreferencesKey("debug_options_enabled")
         val KEY_TOP_BLUR = floatPreferencesKey("bar_top_blur")
         val KEY_TOP_HEAVY_BLUR = floatPreferencesKey("bar_top_heavy_blur")
         val KEY_TOP_TINT = floatPreferencesKey("bar_top_tint_alpha")
