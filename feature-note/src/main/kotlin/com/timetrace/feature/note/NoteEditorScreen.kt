@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -22,7 +23,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Folder
@@ -84,11 +84,19 @@ fun NoteEditorScreen(
     folderRepository: FolderRepository,
     settingsRepository: SettingsRepository,
     noteId: String?,
+    initialFolderId: String? = null,
     onBack: () -> Unit,
     onTodoCreated: (String) -> Unit
 ) {
     val viewModel = rememberViewModel(key = noteId ?: "new-note") {
-        NoteEditorViewModel(noteRepository, todoRepository, tagRepository, folderRepository, noteId)
+        NoteEditorViewModel(
+            noteRepository,
+            todoRepository,
+            tagRepository,
+            folderRepository,
+            noteId,
+            initialFolderId
+        )
     }
     val title by viewModel.title.collectAsStateWithLifecycle()
     val content by viewModel.content.collectAsStateWithLifecycle()
@@ -106,6 +114,7 @@ fun NoteEditorScreen(
 
     val colorMark = NoteColorMarks.getOrElse(color.ordinal) { NoteColorMarks.first() }
     val hasColor = color != NoteColor.NONE
+    val currentFolderName = folders.firstOrNull { it.id == folderId }?.name
     // 设置 · 编辑页显示颜色标记. Off means the colour only shows on the list card.
     val showColorMark = hasColor && settings.showNoteColorInEditor
 
@@ -283,6 +292,32 @@ fun NoteEditorScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
+            // 所属文件夹 is editable right here rather than only inside 「更多」. The old
+            // overflow entry was easy to miss *and* broken, which together read as "this
+            // app has no way to change a memo's folder".
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable { showFolderPicker = true }
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    Icons.Filled.Folder,
+                    contentDescription = null,
+                    modifier = Modifier.size(14.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = currentFolderName?.let { "文件夹：$it" } ?: "未分类 · 点击选择文件夹",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
             Spacer(Modifier.height(12.dp))
 
             BasicTextField(
@@ -336,36 +371,11 @@ fun NoteEditorScreen(
     }
 
     if (showFolderPicker) {
-        AlertDialog(
-            onDismissRequest = { showFolderPicker = false },
-            title = { Text("移动到文件夹") },
-            text = {
-                Column {
-                    FolderOptionRow(
-                        label = "未分类",
-                        selected = folderId == null,
-                        onClick = { viewModel.setFolder(null); showFolderPicker = false }
-                    )
-                    folders.forEach { folder ->
-                        FolderOptionRow(
-                            label = folder.name,
-                            selected = folderId == folder.id,
-                            onClick = { viewModel.setFolder(folder.id); showFolderPicker = false }
-                        )
-                    }
-                    if (folders.isEmpty()) {
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            text = "还没有文件夹。到备忘录列表顶部点「新建」创建一个。",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showFolderPicker = false }) { Text("关闭") }
-            }
+        FolderPickerDialog(
+            folders = folders,
+            currentFolderId = folderId,
+            onPick = { viewModel.setFolder(it); showFolderPicker = false },
+            onDismiss = { showFolderPicker = false }
         )
     }
 
@@ -381,23 +391,6 @@ fun NoteEditorScreen(
             },
             onDismiss = { confirmDelete = false }
         )
-    }
-}
-
-/** One row of the 移动到文件夹 picker. */
-@Composable
-private fun FolderOptionRow(label: String, selected: Boolean, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(vertical = 12.dp, horizontal = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(text = label, modifier = Modifier.weight(1f))
-        if (selected) {
-            Icon(Icons.Filled.Check, contentDescription = "当前", modifier = Modifier.size(16.dp))
-        }
     }
 }
 

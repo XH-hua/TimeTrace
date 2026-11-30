@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -92,7 +93,8 @@ fun NoteListScreen(
     settingsRepository: SettingsRepository,
     folderRepository: FolderRepository,
     onOpenNote: (String) -> Unit,
-    onCreateNote: () -> Unit,
+    /** The folder chip currently selected, or null for 全部/未分类. */
+    onCreateNote: (folderId: String?) -> Unit,
     onOpenSearch: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
@@ -116,6 +118,7 @@ fun NoteListScreen(
     val scope = rememberCoroutineScope()
     var optionsOpen by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<Note?>(null) }
+    var movingNote by remember { mutableStateOf<Note?>(null) }
     var pendingDelete by remember { mutableStateOf<Note?>(null) }
     var folderPrompt by remember { mutableStateOf<FolderPrompt?>(null) }
     var pendingFolderDelete by remember { mutableStateOf<Folder?>(null) }
@@ -154,7 +157,10 @@ fun NoteListScreen(
         floatingActionButton = {
             FrostedFab(
                 state = screenBackdrop,
-                onClick = onCreateNote,
+                // Creating a memo while a folder chip is selected files it there. The
+                // previous callback dropped the filter and the memo always landed in
+                // 未分类, which made a folder look like a viewing mode rather than a home.
+                onClick = { onCreateNote((folderFilter as? FolderFilter.In)?.folderId) },
                 modifier = Modifier.padding(bottom = bottomInset)
             ) {
                 Icon(Icons.Filled.Add, contentDescription = "新建笔记")
@@ -363,6 +369,9 @@ fun NoteListScreen(
                     ActionRow(if (note.isArchived) "取消归档" else "归档", if (note.isArchived) Icons.Filled.Unarchive else Icons.Filled.Archive) {
                         viewModel.setArchived(note.id, !note.isArchived); selected = null
                     }
+                    ActionRow("移动到文件夹", Icons.Filled.Folder) {
+                        movingNote = note; selected = null
+                    }
                     ActionRow("转为待办", Icons.Filled.Add) {
                         scope.launch {
                             todoRepository.createFromNote(note)
@@ -390,6 +399,18 @@ fun NoteListScreen(
                 pendingDelete = null
             },
             onDismiss = { pendingDelete = null }
+        )
+    }
+
+    movingNote?.let { note ->
+        FolderPickerDialog(
+            folders = folders,
+            currentFolderId = note.folderId,
+            onPick = { folderId ->
+                viewModel.setFolder(note.id, folderId)
+                movingNote = null
+            },
+            onDismiss = { movingNote = null }
         )
     }
 
