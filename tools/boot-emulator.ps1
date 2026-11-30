@@ -13,7 +13,8 @@ $AvdName  = 'timetrace36'
 
 "[{0}] starting $AvdName ..." -f (Get-Date -Format 'HH:mm:ss')
 
-# Software GL keeps headless rendering deterministic; AEHD supplies CPU acceleration.
-& $Emulator -avd $AvdName -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader_indirect
+# Host GL, not swiftshader: software rendering crashes the whole emulator the moment the
+# frosted bars are drawn (HANDOFF 41.5 / 43.3). Headless still works with -gpu host.
+& $Emulator -avd $AvdName -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu host
 
 "[{0}] emulator exited with $LASTEXITCODE" -f (Get-Date -Format 'HH:mm:ss')
