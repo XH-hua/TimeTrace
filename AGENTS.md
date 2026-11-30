@@ -1,17 +1,17 @@
 # AGENTS.md — 时迹 TimeTrace 接手须知
 
 > **唯一入口**：当前版本、命令、坑、待办、发布流程都只在这里维护。历史与"为什么"去 [HANDOFF.md](HANDOFF.md)（只追加、不重写旧节）；使用者视角看 [README.md](README.md)；原始需求快照在 [docs/时迹-开发文档.md](docs/时迹-开发文档.md)。
-> 最后核对：2026-11-30（v0.8.4）。
+> 最后核对：2026-12-01（v0.8.5）。
 
 ## 1. 项目一句话
 
 「时迹 TimeTrace」：本地优先的个人效率 Android App（备忘录 + 待办 + 专注番茄钟 + 统计热力图 + 坚果云手动同步），Kotlin + Jetpack Compose，8 个 Gradle 模块，minSdk 26 / compileSdk & targetSdk 36。
 
-## 2. 当前状态（核对 2026-11-30）
+## 2. 当前状态（核对 2026-12-01）
 
 | 项 | 值 |
 |---|---|
-| 版本 | **v0.8.4**（versionCode 34），产物 `TimeTrace-0.8.4-debug-panel.apk`，**2,169,339 B（2.07 MiB）** |
+| 版本 | **v0.8.5**（versionCode 35），产物 `TimeTrace-0.8.5-tab-frost.apk`，**2,169,339 B（2.07 MiB）** |
 | 工具链 | Gradle 9.4.1 / AGP 9.2.1 / Kotlin 2.2.10 / KSP 2.2.10-2.0.2 / Compose BOM 2026.02.01 / JDK 25 |
 | 代码规模 | 主源码 89 个 `.kt` / 约 13,360 行；测试 19 文件 / 约 1,144 行；共 8 个模块 |
 | 测试 | **75 个 JVM 单测 + 12 条设备端测试**（`app` / `core-data` / `core-ui` / `feature-sync`） |
@@ -23,7 +23,13 @@
 - 原「开发者模式」更名 **调试选项**，默认关闭；升级时也会重置为关闭（DataStore key 从 `developer_mode` 换成 `debug_options_enabled`，旧 key 故意留成孤儿）。
 - 关闭时页面内容仍然**可见**，但被蒙版覆盖且全部只读；打开需确认，确认/取消按钮**3 秒后才可点**。
 - 只保留三项：**用降采样代替系统高斯**（**默认开**）、**渐变带宽度**（顶栏 / 底栏两条滑杆）、**恢复默认值**。
-- 其余模糊半径 / 染色/ FAB 参数滑杆已撤掉；旧版本调过的数值仍会渲染，`恢复默认值` 可清回 25% / 40%。
+- 其余模糊半径 / 染色/ FAB 参数滑杆已撤掉；`恢复默认值` 写回的是内置数值（0.8.5 起：顶栏 3/15/30%/80%，底栏 10/45/55%/70%）。
+
+**v0.8.5 的新行为**（用户可感知）：
+
+- 渐变带默认宽度：**顶栏 80%、底栏 70%**（原是 25% / 40%）。
+- 底栏不再像一块实心板：重端 80→**45 dp**、染色 0.85→**0.55**（`BarTuning` 与 `VisualTuningState.DEFAULTS` 两处已同步）。
+- **旧版本残留的半径/染色 DataStore 值不再读取**，也不再写入：`SettingsRepository` 现在只认 `bar_top_ramp`、`bar_bottom_ramp`、`bar_downsample_blur` 三个 key，其余 key 成孤儿。这是"底栏模糊没有"这一类问题的根因级修复——滑杆撤掉之后，旧值会永远覆盖内置值且无从改回。
 
 ## 3. 模块地图（8 个）
 
@@ -61,7 +67,7 @@ $aapt2 = 'C:\Users\Xietao\Documents\AndroidSDK\build-tools\36.0.0\aapt2.exe'
 & $adb shell appops set com.timetrace.app SCHEDULE_EXACT_ALARM allow
 
 # 发版前核对产物版本
-& $aapt2 dump badging .\TimeTrace-0.8.4-debug-panel.apk | Select-String 'versionName|versionCode'
+& $aapt2 dump badging .\TimeTrace-0.8.5-tab-frost.apk | Select-String 'versionName|versionCode'
 ```
 
 模拟器（**必须 `-gpu host`**；`tools/boot-emulator.ps1` 已改成这个）：
@@ -89,7 +95,7 @@ $aapt2 = 'C:\Users\Xietao\Documents\AndroidSDK\build-tools\36.0.0\aapt2.exe'
 8. **毛玻璃 = 真实背景模糊**：先把内容录进 `GraphicsLayer` 作为取样层，再模糊回画（`core-ui/theme/Backdrop.kt`）。0.8.1 起默认走**降采样金字塔 + 1px `BlurEffect` 强制光栅化**（`BarTuning.downsampleBlur = true`），因为平台大高斯在报告设备上会闪。
 9. **图层引用必须是一棵树**：图层不能在录制自己的同时被取样；两层互绘会让 `RenderThread` 直接崩、Java 日志全空。乒乓方案要三层轮转。
 10. **模糊只给栏与 FAB，绝不给卡片**（每帧每卡一次离屏+模糊，文档 10.3 要求控制实例数）。
-11. **栏参数有两份，改动要同步**：`BarTuning`（core-data，持久化）与 `VisualTuningState.DEFAULTS`（core-ui，无 tuning 时兜底）。顶栏 3/15/30%/25%，底栏 10/80/85%/40%。
+11. **栏参数有两份，改动要同步**：`BarTuning`（core-data）与 `VisualTuningState.DEFAULTS`（core-ui，无 tuning 时兜底）。当前值：顶栏 3/15/30%/80%，底栏 10/45/55%/70%（半径 dp / 染色 α / 渐变带占栏高比例）。**只有 ramps 与 downsample 会持久化**，半径与染色是内置数值，DataStore 里的旧 key 不再读取。
 12. **主题切换 = 擦掉旧界面快照**（`app/ThemePeel.kt`，`DstOut` + 径向渐变，圆心=被点 chip 中心）；系统切深色走同一条路。加 `values-night` 资源前先读 HANDOFF 39.5。
 13. **动效只有一处出处**（`core-ui/theme/Motion.kt`）；「减少动效」与系统「移除动画」是**或**关系。
 14. **热力图分级**：`level = ceil(value * 4 / maxValue)`，0 单独表示无数据。
@@ -116,6 +122,7 @@ $aapt2 = 'C:\Users\Xietao\Documents\AndroidSDK\build-tools\36.0.0\aapt2.exe'
 - `adb install -r` 输出被管道过滤 → 以为装上了，其实对着旧包调半天。必须看到 `Success`，或先 `adb uninstall`（可能报 `DELETE_FAILED_INTERNAL_ERROR`，但包已删）。
 - release 包 → debug 包会 `INSTALL_FAILED_UPDATE_INCOMPATIBLE`；`connectedDebugAndroidTest` 会卸载 app；release 包不能 `run-as`。
 - `adb root` + `date -s` 造历史数据后要 `force-stop` 再启动，让"今天"重算。
+- **release 包灌库要 `chcon`**：`chown` + `restorecon` 不够，文件必须带到应用自己的 SELinux 类别（如 `u:object_r:app_data_file:s0:c3,c257,c512,c768`，从 `/data/data/<pkg>` 目录的标签抄），否则 SQLite 报 `SQLITE_CANTOPEN (code 14) Permission denied`、App 直接崩。debug 包有时碰巧同类别，所以这条以前没显形。
 - 从屏幕右边缘起手 `input swipe` 会触发系统返回手势；滑杆用 `input tap`。
 
 ### 6.3 模拟器 / 渲染
@@ -142,15 +149,30 @@ $aapt2 = 'C:\Users\Xietao\Documents\AndroidSDK\build-tools\36.0.0\aapt2.exe'
 |---|---|---|
 | `AGENTS.md` | 唯一入口（本文件） | 每次开工 |
 | `README.md` | 使用者视角：功能、安装、与需求文档的差异 | 第二次 |
-| `HANDOFF.md` | 历史 + 决策记录（只追加，2,700+ 行） | 按需：先读最新 §46，再 §45/§44，以及 §5/§6/§39–§45 |
+| `HANDOFF.md` | 历史 + 决策记录（只追加，2,700+ 行） | 按需：先读最新 §47，再 §46/§45/§44，以及 §5/§6/§39–§45 |
 | `docs/时迹-开发文档.md` | 2026-09 原始需求快照（含已暂缓项） | 只在追产品意图时 |
+| `docs/时迹-隐私加密方案.md` | 隐私备忘录加密方案（**设计稿，未实现**） | 做隐私/加密前必读；开场就是待拍板的三个选择 |
 | `tools/` | 环境安装、构建、模拟器、UI 驱动、帧测量 | 要复现实机验证时 |
 
-HANDOFF 关键节：§5 设计决定｜§6 坑｜§18 设备端测试｜§26/§29 模糊根因｜§31.3–31.4 栏参数读法｜§33.2 两个参数出处｜§39.4/39.10–39.15 闪烁五轮｜§41–42 结案｜§43 计划盘点｜§44 文件夹归属｜§45 拼音 + 调试选项前身｜§46 调试选项改造 + 文档整理。
+HANDOFF 关键节：§5 设计决定｜§6 坑｜§18 设备端测试｜§26/§29 模糊根因｜§31.3–31.4 栏参数读法｜§33.2 两个参数出处｜§39.4/39.10–39.15 闪烁五轮｜§41–42 结案｜§43 计划盘点｜§44 文件夹归属｜§45 拼音 + 调试选项前身｜§46 调试选项改造 + 文档整理｜§47 渐变带 80/70 + 底栏可见性 + 旧参数 key 作废。
 
 ## 8. 待办 / 暂缓（别当欠账去补）
 
-- **讨论中**：隐私备忘录（L1 应用锁 / L2 真加密）与日记（独立表 + 日历 vs 备忘扩展），见 HANDOFF §45.5；隐私部分用户明确"先不动"。
+- **隐私备忘录**：用户已定"做真加密"，方案稿在 `docs/时迹-隐私加密方案.md`（推荐字段级加密 + 口令派生密钥；备份默认密文、明文导出要口令）。**实现前必须先答三个问题**（口令/生物识别主次、忘记口令怎么办、导出默认密文还是明文），没有拍板不要动 `notes` 表和备份格式。
+- **日记**：与隐私一起讨论，未定表结构（独立表 + 日历 vs 备忘扩展）。
+
+### 8.1 功能评估候选（2026-12-01 盘点，按"够不够用"排序，未开工）
+
+1. **归档没有入口（bug 级）**：编辑页/长按能归档，但全 App 没有地方列出归档的备忘，`NoteRepository.observeArchived()` 无人调用——归档等于人间蒸发。修法：设置·数据与备份下加"归档"页（或列表页菜单）。
+2. **备忘提醒是死字段**：`Note.reminderAt` 有列、有 DAO、有备份字段，但没有设置入口也没有调度器（待办提醒是完整的）。要么补（复用 `TodoReminderScheduler` 的形状），要么删。
+3. **标签只能搜不能筛**：列表页没有按标签过滤的入口；搜索页的标签 chip 是搜索专用。
+4. **文件夹不能排序**：`sortOrder` 有列，`create()` 永远写 0；文件夹多了之后顺序只能在"创建序"里忍着。
+5. **备份全靠手动**：没有"上次备份于 N 天前"的提示，也没有自动备份。`MaintenanceWorker` 里加一个每日检查即可，成本很低。
+6. **回收站只有备忘**：待办软删除后既看不见也恢复不了（专注记录同理）。要么补，要么在 README 写明"待办删除即永久"。
+7. **专注没有历史明细**：结束的会话只能在统计里看聚合，没有"最近 20 条专注记录"列表页。
+8. **搜索历史不落地**：只在内存里，重启即空。
+9. **跨天待办只能一天天翻**：只有日视图，没有"未来/全部未完成"总览。
+10. **统计只有热力图**：没有账本式的"每个文件夹/标签多少条"这类轻量洞察（可选）。
 - 待用户拍板：转场加模糊（HANDOFF 36.7）；专注完成 400ms 呼吸是否保留（37.6 第 2 条）。
 - 待真机结论：不同 GPU 是否更适合平台高斯（调试选项的 A/B 就是给它留的）。
 - **已暂缓（2026-11-27）**：桌面小组件、平板/折叠屏、P2 组（子任务、数据安全增强等）。
