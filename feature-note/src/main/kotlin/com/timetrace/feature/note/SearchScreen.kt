@@ -92,7 +92,7 @@ fun SearchScreen(
                     TextField(
                         value = query,
                         onValueChange = viewModel::onQueryChange,
-                        placeholder = { Text("搜索备忘和待办") },
+                        placeholder = { Text("搜索备忘和待办，可输拼音") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(onSearch = { viewModel.commitQuery() }),
@@ -179,7 +179,7 @@ fun SearchScreen(
                             EmptyState(
                                 icon = Icons.Filled.Search,
                                 title = "搜索标题和正文",
-                                subtitle = "输入关键词开始查找"
+                                subtitle = "关键词或拼音首字母，如 hyjl"
                             )
                         }
                     } else {

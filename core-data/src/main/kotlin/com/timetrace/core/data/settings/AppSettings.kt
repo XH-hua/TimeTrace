@@ -53,12 +53,12 @@ enum class FocusFlow {
 }
 
 /**
- * The frosted bars' rendering numbers, exposed through 开发者模式.
+ * The frosted bars' rendering numbers.
  *
- * Stored as a group because they are only meaningful together, and because keeping them in
- * one object gives a single place to describe "the shipped values" — [DEFAULTS] is what 恢复
- * 默认值 restores. Values here are always the ones the bars draw with; 开发者模式 only gates
- * whether they can be *edited*, so turning the switch off never silently changes the look.
+ * The developer page no longer exposes these as sliders (0.8.3): they were tuned to settle
+ * the flicker, and the values are now fixed. Persisted values from older builds still drive
+ * rendering, which is why the type and its DataStore keys stay; 恢复默认值 writes
+ * [DEFAULTS] back.
  *
  * Units: radii are dp, alphas are 0..1, ramp fractions are the share of the bar's height the
  * blur gradient covers (0..1).

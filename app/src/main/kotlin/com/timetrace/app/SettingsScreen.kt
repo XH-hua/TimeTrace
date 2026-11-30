@@ -33,7 +33,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHostState
 import com.timetrace.core.ui.components.AppSnackbarHost
 import androidx.compose.material3.Switch
@@ -352,7 +351,7 @@ private fun ColumnScope.RootSection(
     )
     SettingsRow(
         title = "开发者模式",
-        subtitle = "试验性开关与实时模糊参数，可能随时变化",
+        subtitle = "试验性开关（模糊渲染实现），可能随时变化",
         onClick = { onOpenSection(SettingsSection.DEVELOPER) },
         trailing = { Icon(Icons.Filled.ChevronRight, contentDescription = null) }
     )
@@ -376,15 +375,15 @@ private fun ColumnScope.RootSection(
 // ---- 开发者模式 ---------------------------------------------------------------------
 
 /**
- * The developer page: one experimental switch plus the frosted bars' rendering numbers.
+ * The developer page: one experimental switch, plus a way back to the shipped numbers.
  *
- * Grouped by what each number moves — 顶栏 / 底栏 / 悬浮按钮 / 全部 — because a radius or an
- * alpha is meaningless without saying which end of which bar it governs. The FAB has no
- * sliders of its own yet, but its pair is shown so the link to the top bar stays visible.
- *
- * Every value is written straight to DataStore through [SettingsRepository]: a change survives
- * a restart, and 恢复默认值 is just another write of [BarTuning.DEFAULTS]. The disclaimer is
- * re-confirmed on every enable.
+ * The numeric sliders that used to live here are deliberately gone. They existed to hunt
+ * down the frosted-bar flicker (HANDOFF 39.4 / 42) and that question is answered: the
+ * values are settled, the top bar already carries the user's own set, and exposing eight
+ * radii/alphas only invited breaking a look that is otherwise fixed. Stored values keep
+ * rendering, so anyone who tuned an older build sees no change; 恢复默认值 still clears
+ * them. The one experiment that remains is the blur *implementation*, which is still an
+ * open A/B (41.7 / 42.3).
  */
 @Composable
 private fun ColumnScope.DeveloperSection(
@@ -398,9 +397,9 @@ private fun ColumnScope.DeveloperSection(
     SettingsRow(
         title = "启用开发者模式",
         subtitle = if (settings.developerMode) {
-            "已启用：下面的参数立即作用到界面，并保存下来"
+            "已启用：下面的试验开关立即作用到界面，并保存下来"
         } else {
-            "未启用：下面的调节项不显示"
+            "未启用：下面的试验开关不显示"
         },
         trailing = {
             Switch(
@@ -416,8 +415,8 @@ private fun ColumnScope.DeveloperSection(
 
     if (!settings.developerMode) {
         Text(
-            text = "这里面的功能是试验品：参数不稳定、可能随时被修改或删除，改动直接作用于实时" +
-                "渲染。启用后才会显示下面的调节项。",
+            text = "这里面的功能是试验品：开关不稳定、可能随时被修改或删除，改动直接作用于实时" +
+                "渲染。启用后才会显示下面的开关。",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
@@ -437,8 +436,8 @@ private fun ColumnScope.DeveloperSection(
     val tuning = settings.barTuning
 
     Text(
-        text = "拖动即时生效，返回列表即可看到。数值保存在设置里，重启不会重置；最下面的" +
-            "「恢复默认值」可以整体回到出厂参数。",
+        text = "模糊的半径、染色等数值已经定稿，这里不再提供滑杆；旧版本调过的数值仍会按原样渲染，" +
+            "最下面的「恢复默认值」可以清回出厂参数。",
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
@@ -461,88 +460,6 @@ private fun ColumnScope.DeveloperSection(
                 }
             )
         }
-    )
-
-    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-    SectionHeader(title = "顶栏")
-    TuningSlider(
-        label = "模糊半径",
-        unit = "dp",
-        hint = "内容刚滑进栏下沿时的模糊，也就是渐变带的起点 a。",
-        value = tuning.topBlur,
-        range = 0f..80f,
-        steps = 79
-    ) { scope.launch { settingsRepository.setBarTuning(tuning.copy(topBlur = it)) } }
-    TuningSlider(
-        label = "重端模糊",
-        unit = "dp",
-        hint = "渐变带终点 b 之后的恒定模糊；栏的最上面（标题那一带）就是这个值。",
-        value = tuning.topHeavyBlur,
-        range = 0f..80f,
-        steps = 79
-    ) { scope.launch { settingsRepository.setBarTuning(tuning.copy(topHeavyBlur = it)) } }
-    TuningSlider(
-        label = "遮罩透明度",
-        unit = "%",
-        hint = "盖在模糊样本上的染色浓度。越高越像一块实心面板、越看不到背后；越低越透，" +
-            "但也越压不住滑过去的字。",
-        value = tuning.topTintAlpha * 100f,
-        range = 0f..100f,
-        steps = 19
-    ) { scope.launch { settingsRepository.setBarTuning(tuning.copy(topTintAlpha = it / 100f)) } }
-    TuningSlider(
-        label = "渐变带宽度",
-        unit = "%",
-        hint = "从栏下沿往上，占栏高多少比例用来从「模糊半径」渐变到「重端模糊」；这段之上" +
-            "就是恒定的重端模糊。",
-        value = tuning.topRampFromEdge * 100f,
-        range = 5f..100f,
-        steps = 18
-    ) { scope.launch { settingsRepository.setBarTuning(tuning.copy(topRampFromEdge = it / 100f)) } }
-
-    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-    SectionHeader(title = "底栏")
-    TuningSlider(
-        label = "模糊半径",
-        unit = "dp",
-        hint = "内容刚爬上栏上沿时的模糊，也就是渐变带的起点 a。",
-        value = tuning.bottomBlur,
-        range = 0f..80f,
-        steps = 79
-    ) { scope.launch { settingsRepository.setBarTuning(tuning.copy(bottomBlur = it)) } }
-    TuningSlider(
-        label = "重端模糊",
-        unit = "dp",
-        hint = "渐变带终点 b 之后的恒定模糊；栏的最下面（四个标签那一带）就是这个值。",
-        value = tuning.bottomHeavyBlur,
-        range = 0f..80f,
-        steps = 79
-    ) { scope.launch { settingsRepository.setBarTuning(tuning.copy(bottomHeavyBlur = it)) } }
-    TuningSlider(
-        label = "遮罩透明度",
-        unit = "%",
-        hint = "底栏的染色浓度，含义同顶栏；底栏的遮罩本身是上淡下实的渐变。",
-        value = tuning.bottomTintAlpha * 100f,
-        range = 0f..100f,
-        steps = 19
-    ) { scope.launch { settingsRepository.setBarTuning(tuning.copy(bottomTintAlpha = it / 100f)) } }
-    TuningSlider(
-        label = "渐变带宽度",
-        unit = "%",
-        hint = "从栏上沿往下，占栏高多少比例用来从「模糊半径」渐变到「重端模糊」。",
-        value = tuning.bottomRampFromEdge * 100f,
-        range = 5f..100f,
-        steps = 18
-    ) { scope.launch { settingsRepository.setBarTuning(tuning.copy(bottomRampFromEdge = it / 100f)) } }
-
-    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-    SectionHeader(title = "悬浮按钮（FAB）")
-    // No sliders yet: the FAB cannot be tuned on its own. The pair exists so that a frosted
-    // FAB stays the same material as the top bar it floats under.
-    SettingsRow(
-        title = "跟随顶栏",
-        subtitle = "模糊 " + tuning.fabBlur.toInt() + " dp · 遮罩 " +
-            (tuning.fabTintAlpha * 100f).toInt() + "%（暂不可单独调节）"
     )
 
     HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
@@ -576,7 +493,7 @@ private fun DeveloperDisclaimer(onConfirm: () -> Unit, onDismiss: () -> Unit) {
             Text(
                 "这里面的功能都是试验性的，不稳定：参数和选项可能随时被修改、重命名或删除，" +
                     "也可能在后续版本里表现不同。\n\n" +
-                    "改动会立即作用于界面渲染（实时模糊、染色等），可能带来掉帧、发热或耗电" +
+                    "改动会立即作用于界面渲染（实时模糊等），可能带来掉帧、发热或耗电" +
                     "增加，也可能出现显示异常。\n\n" +
                     "请只把它当作试验开关，不要依赖它的稳定性。"
             )
@@ -584,40 +501,6 @@ private fun DeveloperDisclaimer(onConfirm: () -> Unit, onDismiss: () -> Unit) {
         confirmButton = { TextButton(onClick = onConfirm) { Text("我已了解，启用") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } }
     )
-}
-
-/**
- * One labelled slider with its value spelled out and a line saying what it moves.
- */
-@Composable
-private fun TuningSlider(
-    label: String,
-    unit: String,
-    hint: String,
-    value: Float,
-    range: ClosedFloatingPointRange<Float>,
-    steps: Int,
-    onValue: (Float) -> Unit
-) {
-    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(text = label, style = MaterialTheme.typography.bodyMedium)
-            Text(
-                text = value.toInt().toString() + if (unit == "%") "%" else " " + unit,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.primary
-            )
-        }
-        Slider(value = value, onValueChange = onValue, valueRange = range, steps = steps)
-        Text(
-            text = hint,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
