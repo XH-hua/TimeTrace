@@ -70,16 +70,22 @@ enum class FocusFlow {
  * bottom bar still carries the older set: its geometry is not the same (content climbs in
  * through the top edge, and its ramp is the entry zone), so its numbers have to be tuned
  * separately rather than copied.
+ *
+ * The ramp fractions were widened in 0.8.5 (top 25%→80%, bottom 40%→70%) after the user
+ * reported the tab bar reading as a flat panel: with the gradient squeezed into the lower
+ * third, everything below it is one constant heavy blur under a 0.85 scrim, and a flat blur
+ * is indistinguishable from a flat fill. Widening the ramp puts the light→heavy dissolve
+ * across most of the bar, which is what makes the frost visible at all.
  */
 data class BarTuning(
     val topBlur: Float = 3f,
     val topHeavyBlur: Float = 15f,
     val topTintAlpha: Float = 0.30f,
-    val topRampFromEdge: Float = 0.25f,
+    val topRampFromEdge: Float = 0.80f,
     val bottomBlur: Float = 10f,
-    val bottomHeavyBlur: Float = 80f,
-    val bottomTintAlpha: Float = 0.85f,
-    val bottomRampFromEdge: Float = 0.40f,
+    val bottomHeavyBlur: Float = 45f,
+    val bottomTintAlpha: Float = 0.55f,
+    val bottomRampFromEdge: Float = 0.70f,
     /**
      * The floating action button. Its blur and tint ride the same path as the top bar's own
      * numbers, so a tuned top bar and its FAB stay the same material; there are no separate

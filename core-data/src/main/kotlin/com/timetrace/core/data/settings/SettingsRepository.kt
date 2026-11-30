@@ -66,19 +66,17 @@ class SettingsRepository(context: Context) {
             syncPasswordSet = prefs[KEY_SYNC_PASSWORD_SET] ?: false,
             lastSyncAt = prefs[KEY_LAST_SYNC],
             developerMode = prefs[KEY_DEBUG_OPTIONS] ?: defaults.developerMode,
-            // Every bar number is read field by field, so a key that was never written falls
-            // back to the shipped default rather than zeroing the whole group.
+            // Only the three knobs 调试选项 still exposes are read back. The radii, the tint
+            // alphas and the FAB numbers used to be persisted too, when they had sliders;
+            // once the sliders went away those keys became write-once ghosts — a value tuned
+            // in an older build would keep overriding the shipped number with no way left in
+            // the UI to change it. That is exactly how the tab bar ended up looking flat on a
+            // device whose stored bottom radius was tiny: a blur radius near zero draws the
+            // sample sharp, which reads as "there is no blur". The keys themselves stay
+            // orphaned (nothing deletes user data), they are simply no longer consulted.
             barTuning = BarTuning(
-                topBlur = prefs[KEY_TOP_BLUR] ?: barDefaults.topBlur,
-                topHeavyBlur = prefs[KEY_TOP_HEAVY_BLUR] ?: barDefaults.topHeavyBlur,
-                topTintAlpha = prefs[KEY_TOP_TINT] ?: barDefaults.topTintAlpha,
                 topRampFromEdge = prefs[KEY_TOP_RAMP] ?: barDefaults.topRampFromEdge,
-                bottomBlur = prefs[KEY_BOTTOM_BLUR] ?: barDefaults.bottomBlur,
-                bottomHeavyBlur = prefs[KEY_BOTTOM_HEAVY_BLUR] ?: barDefaults.bottomHeavyBlur,
-                bottomTintAlpha = prefs[KEY_BOTTOM_TINT] ?: barDefaults.bottomTintAlpha,
                 bottomRampFromEdge = prefs[KEY_BOTTOM_RAMP] ?: barDefaults.bottomRampFromEdge,
-                fabBlur = prefs[KEY_FAB_BLUR] ?: barDefaults.fabBlur,
-                fabTintAlpha = prefs[KEY_FAB_TINT] ?: barDefaults.fabTintAlpha,
                 downsampleBlur = prefs[KEY_DOWNSAMPLE_BLUR] ?: barDefaults.downsampleBlur
             )
         )
@@ -135,18 +133,14 @@ class SettingsRepository(context: Context) {
 
     suspend fun setDeveloperMode(enabled: Boolean) = put(KEY_DEBUG_OPTIONS, enabled)
 
-    /** Writes back any field the caller changed; the rest are left as they are. */
+    /**
+     * Writes the three knobs 调试选项 still owns: the two ramp widths and the blur
+     * implementation. The radii/tints are shipped numbers now, so they are not written —
+     * see the note where they are read.
+     */
     suspend fun setBarTuning(tuning: BarTuning) = store.edit { prefs ->
-        prefs[KEY_TOP_BLUR] = tuning.topBlur
-        prefs[KEY_TOP_HEAVY_BLUR] = tuning.topHeavyBlur
-        prefs[KEY_TOP_TINT] = tuning.topTintAlpha
         prefs[KEY_TOP_RAMP] = tuning.topRampFromEdge
-        prefs[KEY_BOTTOM_BLUR] = tuning.bottomBlur
-        prefs[KEY_BOTTOM_HEAVY_BLUR] = tuning.bottomHeavyBlur
-        prefs[KEY_BOTTOM_TINT] = tuning.bottomTintAlpha
         prefs[KEY_BOTTOM_RAMP] = tuning.bottomRampFromEdge
-        prefs[KEY_FAB_BLUR] = tuning.fabBlur
-        prefs[KEY_FAB_TINT] = tuning.fabTintAlpha
         prefs[KEY_DOWNSAMPLE_BLUR] = tuning.downsampleBlur
     }
 
@@ -189,17 +183,16 @@ class SettingsRepository(context: Context) {
          * with 调试选项 off. The old `developer_mode` key is intentionally orphaned.
          */
         val KEY_DEBUG_OPTIONS = booleanPreferencesKey("debug_options_enabled")
-        val KEY_TOP_BLUR = floatPreferencesKey("bar_top_blur")
-        val KEY_TOP_HEAVY_BLUR = floatPreferencesKey("bar_top_heavy_blur")
-        val KEY_TOP_TINT = floatPreferencesKey("bar_top_tint_alpha")
         val KEY_TOP_RAMP = floatPreferencesKey("bar_top_ramp")
-        val KEY_BOTTOM_BLUR = floatPreferencesKey("bar_bottom_blur")
-        val KEY_BOTTOM_HEAVY_BLUR = floatPreferencesKey("bar_bottom_heavy_blur")
-        val KEY_BOTTOM_TINT = floatPreferencesKey("bar_bottom_tint_alpha")
         val KEY_BOTTOM_RAMP = floatPreferencesKey("bar_bottom_ramp")
-        val KEY_FAB_BLUR = floatPreferencesKey("bar_fab_blur")
-        val KEY_FAB_TINT = floatPreferencesKey("bar_fab_tint_alpha")
         /** 0.8.0 experimental: draw the blur ourselves instead of a large `RenderEffect`. */
         val KEY_DOWNSAMPLE_BLUR = booleanPreferencesKey("bar_downsample_blur")
+
+        // Orphaned on purpose (0.8.5): the radii and tints had sliders until 0.8.3, and the
+        // keys they wrote were still being honoured — a number tuned there could override the
+        // shipped value forever, with no control left to change it back. The keys are:
+        // bar_top_blur, bar_top_heavy_blur, bar_top_tint_alpha, bar_bottom_blur,
+        // bar_bottom_heavy_blur, bar_bottom_tint_alpha, bar_fab_blur, bar_fab_tint_alpha.
+        // They are no longer read or written; whatever is in DataStore is left alone.
     }
 }
