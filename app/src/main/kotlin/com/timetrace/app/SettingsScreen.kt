@@ -6,7 +6,10 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -18,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -33,6 +37,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHostState
 import com.timetrace.core.ui.components.AppSnackbarHost
 import androidx.compose.material3.Switch
@@ -42,17 +47,21 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
@@ -80,6 +89,7 @@ import com.timetrace.core.ui.theme.isHeavy
 import com.timetrace.feature.focus.FocusNotifications
 import com.timetrace.feature.sync.SyncRepository
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -95,7 +105,7 @@ enum class SettingsSection(val route: String, val title: String) {
     FOCUS("settings_focus", "专注"),
     DATA("settings_data", "数据与备份"),
     SYNC("settings_sync", "坚果云同步"),
-    DEVELOPER("settings_developer", "开发者模式")
+    DEBUG("settings_developer", "调试选项")
 }
 
 private val focusPresets = listOf(15, 25, 30, 45, 60, 90)
@@ -200,8 +210,8 @@ fun SettingsScreen(
                 SettingsSection.APPEARANCE ->
                     AppearanceSection(settings, settingsRepository, scope)
 
-                SettingsSection.DEVELOPER ->
-                    DeveloperSection(settings, settingsRepository, scope)
+                SettingsSection.DEBUG ->
+                    DebugSection(settings, settingsRepository, scope)
 
                 SettingsSection.FOCUS ->
                     FocusSection(settings, settingsRepository, scope) { presetDialog = it }
@@ -350,9 +360,9 @@ private fun ColumnScope.RootSection(
         trailing = { Icon(Icons.Filled.ChevronRight, contentDescription = null) }
     )
     SettingsRow(
-        title = "开发者模式",
-        subtitle = "试验性开关（模糊渲染实现），可能随时变化",
-        onClick = { onOpenSection(SettingsSection.DEVELOPER) },
+        title = "调试选项",
+        subtitle = "模糊实现与渐变带宽度，可能随时变化",
+        onClick = { onOpenSection(SettingsSection.DEBUG) },
         trailing = { Icon(Icons.Filled.ChevronRight, contentDescription = null) }
     )
 
@@ -372,38 +382,39 @@ private fun ColumnScope.RootSection(
     )
 }
 
-// ---- 开发者模式 ---------------------------------------------------------------------
+// ---- 调试选项 -----------------------------------------------------------------------
 
 /**
- * The developer page: one experimental switch, plus a way back to the shipped numbers.
+ * 调试选项: visible at all times, editable only while the switch above is on.
  *
- * The numeric sliders that used to live here are deliberately gone. They existed to hunt
- * down the frosted-bar flicker (HANDOFF 39.4 / 42) and that question is answered: the
- * values are settled, the top bar already carries the user's own set, and exposing eight
- * radii/alphas only invited breaking a look that is otherwise fixed. Stored values keep
- * rendering, so anyone who tuned an older build sees no change; 恢复默认值 still clears
- * them. The one experiment that remains is the blur *implementation*, which is still an
- * open A/B (41.7 / 42.3).
+ * Two things are deliberately different from the old 开发者模式 page:
+ * - the values are not hidden when the switch is off; a mask covers them so the user can see
+ *   what exists without enabling anything;
+ * - only two knobs remain: the blur implementation (now on by default, since the platform
+ *   Gaussian is what flickered on the reporting device) and the 渐变带宽度 of each bar. The
+ *   other radii/alphas were an investigation aid and are settled.
  */
 @Composable
-private fun ColumnScope.DeveloperSection(
+private fun ColumnScope.DebugSection(
     settings: AppSettings,
     settingsRepository: SettingsRepository,
     scope: CoroutineScope
 ) {
     var showDisclaimer by remember { mutableStateOf(false) }
+    val tuning = settings.barTuning
+    val editable = settings.developerMode
 
     SectionHeader(title = "开关")
     SettingsRow(
-        title = "启用开发者模式",
-        subtitle = if (settings.developerMode) {
-            "已启用：下面的试验开关立即作用到界面，并保存下来"
+        title = "启用调试选项",
+        subtitle = if (editable) {
+            "已启用：下面的选项可以修改，改动立即生效"
         } else {
-            "未启用：下面的试验开关不显示"
+            "未启用：下面的选项只读，打开开关后才能修改"
         },
         trailing = {
             Switch(
-                checked = settings.developerMode,
+                checked = editable,
                 onCheckedChange = { enabled ->
                     // Turning it on always asks first; turning it off needs no ceremony.
                     if (enabled) showDisclaimer = true
@@ -413,67 +424,101 @@ private fun ColumnScope.DeveloperSection(
         }
     )
 
-    if (!settings.developerMode) {
-        Text(
-            text = "这里面的功能是试验品：开关不稳定、可能随时被修改或删除，改动直接作用于实时" +
-                "渲染。启用后才会显示下面的开关。",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-        )
-        if (showDisclaimer) {
-            DeveloperDisclaimer(
-                onConfirm = {
-                    showDisclaimer = false
-                    scope.launch { settingsRepository.setDeveloperMode(true) }
-                },
-                onDismiss = { showDisclaimer = false }
-            )
-        }
-        return
-    }
-
-    val tuning = settings.barTuning
-
     Text(
-        text = "模糊的半径、染色等数值已经定稿，这里不再提供滑杆；旧版本调过的数值仍会按原样渲染，" +
-            "最下面的「恢复默认值」可以清回出厂参数。",
+        text = "调试选项是试验性的，可能随时被修改或删除。关闭时下面的内容仍然可见，" +
+            "但被蒙版盖住、不能操作。",
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
     )
 
-    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-    SectionHeader(title = "模糊实现")
-    // The A/B switch this section exists for. Both paths produce a frosted bar; only one of
-    // them asks the platform for a large Gaussian, and on the device that reported the flicker
-    // it is the difference between a bar that shimmers and one that does not (HANDOFF 41.7).
-    SettingsRow(
-        title = "用降采样代替系统高斯",
-        subtitle = "把取样层逐级缩小再放回来，模糊来自这一路缩放，不向系统要大高斯。" +
-            "在会闪的机型上这条路径不闪。关掉即回到系统高斯。",
-        trailing = {
-            Switch(
-                checked = tuning.downsampleBlur,
-                onCheckedChange = { on ->
-                    scope.launch { settingsRepository.setBarTuning(tuning.copy(downsampleBlur = on)) }
+    Box(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+            SectionHeader(title = "模糊实现")
+            SettingsRow(
+                title = "用降采样代替系统高斯",
+                subtitle = "把取样层逐级缩小再放回来，模糊来自这一路缩放，不向系统要大高斯。" +
+                    "在会闪的机型上这条路径不闪。关掉即回到系统高斯。",
+                trailing = {
+                    Switch(
+                        checked = tuning.downsampleBlur,
+                        enabled = editable,
+                        onCheckedChange = { on ->
+                            scope.launch {
+                                settingsRepository.setBarTuning(tuning.copy(downsampleBlur = on))
+                            }
+                        }
+                    )
                 }
             )
-        }
-    )
 
-    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-    SectionHeader(title = "全部")
-    TextButton(
-        onClick = { scope.launch { settingsRepository.setBarTuning(BarTuning.DEFAULTS) } },
-        modifier = Modifier.padding(start = 8.dp)
-    ) {
-        Icon(Icons.Filled.RestartAlt, contentDescription = null)
-        Text(text = "恢复默认值", modifier = Modifier.padding(start = 8.dp))
+            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+            SectionHeader(title = "渐变带宽度")
+            TuningSlider(
+                label = "顶栏",
+                unit = "%",
+                hint = "从栏下沿往上，占栏高多少比例用来从薄模糊渐变到重端模糊；这段之上" +
+                    "就是恒定的重端模糊。",
+                value = tuning.topRampFromEdge * 100f,
+                range = 5f..100f,
+                steps = 18,
+                enabled = editable
+            ) { scope.launch { settingsRepository.setBarTuning(tuning.copy(topRampFromEdge = it / 100f)) } }
+            TuningSlider(
+                label = "底栏",
+                unit = "%",
+                hint = "从栏上沿往下，占栏高多少比例用来从薄模糊渐变到重端模糊。",
+                value = tuning.bottomRampFromEdge * 100f,
+                range = 5f..100f,
+                steps = 18,
+                enabled = editable
+            ) { scope.launch { settingsRepository.setBarTuning(tuning.copy(bottomRampFromEdge = it / 100f)) } }
+
+            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+            SectionHeader(title = "全部")
+            TextButton(
+                onClick = { scope.launch { settingsRepository.setBarTuning(BarTuning.DEFAULTS) } },
+                enabled = editable,
+                modifier = Modifier.padding(start = 8.dp)
+            ) {
+                Icon(Icons.Filled.RestartAlt, contentDescription = null)
+                Text(text = "恢复默认值", modifier = Modifier.padding(start = 8.dp))
+            }
+            Spacer(Modifier.height(8.dp))
+        }
+
+        if (!editable) {
+            // A scrim rather than an early return: the whole point of this page is that the
+            // user can look at what is inside before deciding to unlock it.
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(MaterialTheme.colorScheme.background.copy(alpha = 0.78f))
+                    // Consume taps so the mask cannot be clicked through. Individual controls
+                    // are also disabled, but this is the guarantee for anything added later.
+                    .pointerInput(Unit) { detectTapGestures { } },
+                contentAlignment = Alignment.TopCenter
+            ) {
+                Text(
+                    text = "调试选项未开启\n打开上面的开关后才能修改",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .padding(top = 24.dp)
+                        .background(
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                        .padding(horizontal = 20.dp, vertical = 12.dp)
+                )
+            }
+        }
     }
 
     if (showDisclaimer) {
-        DeveloperDisclaimer(
+        DebugDisclaimer(
             onConfirm = {
                 showDisclaimer = false
                 scope.launch { settingsRepository.setDeveloperMode(true) }
@@ -483,24 +528,83 @@ private fun ColumnScope.DeveloperSection(
     }
 }
 
-/** The warning shown every time 开发者模式 is switched on. */
+/**
+ * The warning shown every time 调试选项 is switched on. Both actions stay disabled for three
+ * seconds: the disclaimer is short enough to be read in that time, and a confirmation that
+ * can be dismissed instantly is a confirmation nobody reads.
+ */
 @Composable
-private fun DeveloperDisclaimer(onConfirm: () -> Unit, onDismiss: () -> Unit) {
+private fun DebugDisclaimer(onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    var secondsLeft by remember { mutableStateOf(3) }
+    LaunchedEffect(Unit) {
+        while (secondsLeft > 0) {
+            delay(1_000)
+            secondsLeft -= 1
+        }
+    }
+    val ready = secondsLeft == 0
     AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("启用开发者模式？") },
+        onDismissRequest = { if (ready) onDismiss() },
+        title = { Text("启用调试选项？") },
         text = {
             Text(
-                "这里面的功能都是试验性的，不稳定：参数和选项可能随时被修改、重命名或删除，" +
+                "这里面的选项是试验性的，不稳定：可能随时被修改、重命名或删除，" +
                     "也可能在后续版本里表现不同。\n\n" +
                     "改动会立即作用于界面渲染（实时模糊等），可能带来掉帧、发热或耗电" +
                     "增加，也可能出现显示异常。\n\n" +
                     "请只把它当作试验开关，不要依赖它的稳定性。"
             )
         },
-        confirmButton = { TextButton(onClick = onConfirm) { Text("我已了解，启用") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } }
+        confirmButton = {
+            TextButton(onClick = onConfirm, enabled = ready) {
+                Text(if (ready) "我已了解，启用" else "请阅读（" + secondsLeft + "s）")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = ready) {
+                Text(if (ready) "取消" else "取消（" + secondsLeft + "s）")
+            }
+        }
     )
+}
+
+/** One labelled slider; [enabled] follows the 调试选项 switch. */
+@Composable
+private fun TuningSlider(
+    label: String,
+    unit: String,
+    hint: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    steps: Int,
+    enabled: Boolean,
+    onValue: (Float) -> Unit
+) {
+    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(text = label, style = MaterialTheme.typography.bodyMedium)
+            Text(
+                text = value.toInt().toString() + if (unit == "%") "%" else " " + unit,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
+        Slider(
+            value = value,
+            onValueChange = onValue,
+            valueRange = range,
+            steps = steps,
+            enabled = enabled
+        )
+        Text(
+            text = hint,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)

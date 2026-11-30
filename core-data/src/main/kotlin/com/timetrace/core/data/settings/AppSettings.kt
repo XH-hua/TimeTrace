@@ -90,16 +90,13 @@ data class BarTuning(
     /**
      * Render the frosted bars with a hand-drawn blur instead of the platform's `RenderEffect`.
      *
-     * The experiment the flicker situation was waiting on (HANDOFF 40.4): the artefact had
-     * survived every parameter, the sample history and both GL and Vulkan, which left the
-     * platform blur path itself. A downsample pyramid asks for no large Gaussian — it records the
-     * sample at half size, halves it again, and draws the smallest copy back up — and on the
-     * device that flickered it does not flicker, while the platform path still does (41.7).
-     *
-     * Still off by default: that verdict is from one device, and the pyramid's cost per frame
-     * has not been measured on a phone yet.
+     * On by default since 0.8.4. The experiment it was added for (HANDOFF 41.7) ended with
+     * the reporting device still flickering on the platform Gaussian and not flickering on
+     * the downsample path, so the path that does not shimmer is the default. It stays a
+     * switch in 调试选项: another GPU may prefer the platform path, and turning it off is a
+     * one-tap rollback.
      */
-    val downsampleBlur: Boolean = false
+    val downsampleBlur: Boolean = true
 ) {
     companion object {
         /** What 恢复默认值 writes back. */
@@ -168,8 +165,10 @@ data class AppSettings(
     val lastSyncAt: Long? = null,
 
     /**
-     * Whether the developer section is unlocked. Off by default and re-confirmed with a
-     * disclaimer every time it is turned on — the numbers inside ship as experiments.
+     * Whether 调试选项 is unlocked. Off by default and re-confirmed with a disclaimer every
+     * time it is turned on. The page's contents are always visible; this flag only gates
+     * whether they can be edited. The DataStore key was renamed in 0.8.4, so an upgrade
+     * starts locked even if the old 开发者模式 switch had been left on.
      */
     val developerMode: Boolean = false,
 

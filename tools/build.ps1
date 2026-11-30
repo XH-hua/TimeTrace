@@ -17,4 +17,8 @@ if ($Extra -ne '') {
 } else {
   & .\gradlew.bat @Tasks --console=plain
 }
-"GRADLE_EXIT=$LASTEXITCODE"
+$code = $LASTEXITCODE
+"GRADLE_EXIT=$code"
+# Propagate the failure: printing it while exiting 0 makes every caller believe the build
+# succeeded (HANDOFF 39.10 has the incident this caused).
+exit $code

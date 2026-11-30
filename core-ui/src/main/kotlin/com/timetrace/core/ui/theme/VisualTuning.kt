@@ -9,11 +9,11 @@ import androidx.compose.runtime.staticCompositionLocalOf
  *
  * This mirrors `core-data`'s persisted `BarTuning` — core-ui must not depend on core-data —
  * and exists so the bars never have to reach for a settings snapshot to draw. The app shell
- * keeps one of these in step with DataStore; the developer page writes through the repository
+ * keeps one of these in step with DataStore; 调试选项 writes through the repository
  * and the change flows back in, so a slider drag and a restored default travel the same path.
  *
- * These are the values the bars actually draw with. 开发者模式 only gates *editing* them, so
- * switching developer mode off never silently changes the look.
+ * These are the values the bars actually draw with. 调试选项 only gates *editing* them, so
+ * switching it off never silently changes the look.
  *
  * Units: radii are dp, alphas are 0..1, ramp fractions are the share of the bar's height that
  * the blur gradient covers (0..1). Negative values mean "not configured" and are ignored.
@@ -31,9 +31,10 @@ data class VisualTuningState(
     val fabTintAlpha: Float = -1f,
     /**
      * Blur the bars by drawing a downsampled copy of the sample instead of asking the platform
-     * for a large `RenderEffect` Gaussian. See `BarTuning.downsampleBlur` and HANDOFF 41.7.
+     * for a large `RenderEffect` Gaussian. On by default since 0.8.4; see
+     * `BarTuning.downsampleBlur` and HANDOFF 41.7.
      */
-    val downsampleBlur: Boolean = false
+    val downsampleBlur: Boolean = true
 ) {
     companion object {
         /**
@@ -61,7 +62,7 @@ data class VisualTuningState(
             bottomRampFromEdge = 0.40f,
             fabBlur = 10f,
             fabTintAlpha = 0.85f,
-            downsampleBlur = false
+            downsampleBlur = true
         )
     }
 }
