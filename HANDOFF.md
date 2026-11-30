@@ -1,8 +1,8 @@
 # 时迹 TimeTrace — 交接说明
 
-> 给下一次接手（人或 AI）看的速查文档。重点记录**环境怎么搭、坑在哪、决定为什么这么定**。
+> 给下一次接手（人或 AI）看的**历史与决策记录**，按版本追加、只补不重写。
 >
-> **刚接手的话先看第 40 节**（最近一次会话的一页索引：这一轮做了什么、值钱的五条教训、毛玻璃闪烁的证据状态、下次从哪儿开始），细节在 39 节。38 节是再上一次的索引，仍有参考价值。
+> **开工先读根目录 [AGENTS.md](AGENTS.md)**（当前版本、命令、坑、待办只在那里维护）；需要追溯"为什么这么定"时再回这里。最新一节是 **§46（v0.8.4）**，§45（拼音 / 调试选项）与 §44（文件夹）是前两次的结论；§38/§40 只是历史索引。
 
 ---
 
@@ -42,15 +42,14 @@
 | v0.8.0 | 计时结束提醒改用独立高重要度渠道（到点必响）；设置·专注新增通知一节；开发者页新增「用降采样代替系统高斯」A/B | ✅ 完成并模拟器验证（**41 节**） |
 | v0.8.1 | **毛玻璃闪烁结案**（用户实测：换降采样即不闪）；删掉「冻结取样」；金字塔层深 4 → 6 | ✅ 用户真机确认不闪（**42 节**） |
 | v0.8.2 | 新建备忘继承当前文件夹；修好「移动到文件夹」被下一次自动保存重置；列表长按也能移 | ✅ 完成并模拟器验证（**44 节**） |
-| v0.8.3 | **拼音搜索**（首字母 + 全拼 + 多音字，无迁移）；开发者模式收掉 8 条模糊滑杆 | ✅ 完成并模拟器验证（**45 节，最新**） |
-| v0.7.7+ | 毛玻璃闪烁的其它参数默认值（试参手册与推荐见 39.4） | ⬜ 待用户拍板 |
-| v0.7.10? | 若「冻结取样」显示闪来自重算：自研模糊（降采样 + 小 sigma，纯绘制） | ⬜ 待判据结论（39.14） |
+| v0.8.3 | **拼音搜索**（首字母 + 全拼 + 多音字，无迁移）；开发者模式收掉 8 条模糊滑杆 | ✅ 完成并模拟器验证（**45 节**） |
+| v0.8.4 | 开发者模式改为 **「调试选项」**（默认关、内容常显 + 蒙版、3 秒确认）；保留渐变带宽度；降采样默认开启；文档新增 `AGENTS.md` | ✅ 完成并模拟器验证（**46 节，最新**） |
 | v0.7.5? | 转场加模糊（用户提议，方案与代价见 36.7） | ⬜ 待用户拍板 |
 | v0.7.5? | 专注完成那 400ms 呼吸是否保留（37.6 第 2 条） | ⬜ 待用户拍板 |
 | v0.6+ | 自定义主题色、按分级挑默认档 | ⬜ 待做（21 节有方案） |
-| v0.5(文档)/v0.7/v1.0 | 桌面小组件 / 平板折叠屏 / 打磨 | ⬜ 未开始 |
+| — | 桌面小组件 / 平板折叠屏 / P2 组（子任务、数据安全增强） | ⏸ 暂缓（2026-11-27 决定） |
 
-- 代码规模（2026-10-10 数出来的）：Kotlin 主源码 **86 个文件 / 12 741 行**，测试 16 文件 / 971 行，合计 102 文件 / 13 712 行；8 个模块
+- 代码规模：**以 [AGENTS.md](AGENTS.md) 的"当前状态"为准**（2026-11-30 核对：主源码 89 个 .kt / 约 1.34 万行；75 个 JVM 单测 + 12 条设备端）。旧版本节里的 86 文件/60 测试/2.04 MB 等数字是当时快照，不要当现状。
 - Debug APK 20.8 MB，**Release APK 2.04 MB**（R8 + 资源压缩，已签名）
 - **60 个 JVM 单元测试 + 10 条设备端测试全绿**；Android Lint 剩 9 条无关警告（依赖有新版本 / targetSdk / 过时的 mipmap 限定符）
 - 2026-10-01 起纳入 git（20.6 节；`git` 装在 `C:\usedata\Git\cmd\git.exe`，不在 PATH 里）
@@ -114,6 +113,7 @@ feature-note     备忘录：列表（瀑布流/列表/紧凑）、编辑器（�
 feature-todo     待办：日视图、左右滑手势、优先级、提醒（AlarmManager + 通知动作）、重复规则
 feature-focus    专注：FocusTimer 状态机 + FocusService 前台服务 + 通知
 feature-stats    统计：今日概览、热力图（月/年）、近 7 天、本周汇总、连续打卡
+feature-sync     坚果云 WebDAV 手动同步（SyncRepository + WebDavClient）
 ```
 
 数据流：Compose UI → ViewModel → Repository → Room / DataStore / AlarmManager / WorkManager。
@@ -131,14 +131,14 @@ UI 只读 ViewModel 暴露的 StateFlow。
 
 1. **UUID 主键**：跨设备/同步时身份稳定；同步文件名直接用 id。
 2. **统一软删除**：所有表都有 `isDeleted` / `deletedAt`，为同步墓碑和回收站清理服务。
-3. **搜索用 `LIKE` 而不是 FTS**：FTS4/FTS5 默认分词器把整段中文当一个 token，搜「购物」匹配不到「购物清单」；能中文子串匹配的只有 FTS5 `trigram`，而 Room 不暴露 FTS5 自定义分词器。中文场景下 FTS 是错的，别改回去。
+3. **搜索 = `LIKE` + 拼音内存匹配，不是 FTS**：FTS4/FTS5 默认分词器把整段中文当一个 token，搜「购物」匹配不到「购物清单」；能中文子串匹配的只有 FTS5 `trigram`，而 Room 不暴露，且 minSdk 26 的系统 SQLite 也到不了 3.34。中文场景下 FTS 是错的，别改回去。拼音走 `PinyinTable`（GB2312 6763 字，构建期生成）+ `PinyinIndex` 缓存：含 ASCII 字母的查询在内存里做「原文 OR 拼音」，纯中文仍走 SQL（v0.8.3，§45.2）。
 4. **番茄钟用前台服务 + 结束时间戳**：`foregroundServiceType="specialUse"`，通知带暂停/放弃两个动作。
 5. **提醒由仓库统一调度**：`TodoReminderScheduler` 接口定义在 core-data，Android 实现在 feature-todo，由 `AppContainer` 注入。这样「新建/保存/完成/删除/恢复/改时间」六条写路径都不会漏掉闹钟。
 6. **不用 Hilt**：规模不大，`AppContainer` + 构造函数注入更简单。
-7. **毛玻璃 = 渐变底 + 半透明面板，不是真实背景模糊**：Compose 的 `Modifier.blur` 只能模糊自身内容，真实背景模糊要 `RenderEffect`/`SurfaceControl`（属 P3）。实现见 `core-ui/theme/Theme.kt` 的 `glassSurfaces()` + `glassBackdrop()`：把 `background` / `surface` / `surfaceVariant` 三个角色的 alpha 调低，Scaffold、Surface、AppBar 就整体自动透出底色，不必逐屏改。**注意 `panelColor()` 曾经零调用点，等于这个设置项是个空开关。**
+7. **毛玻璃 = 真实背景模糊**（早期"渐变底 + 半透明面板"的实现已在 0.6.x 被推翻）：把内容先录进一个 `GraphicsLayer` 作为取样层，再用 `RenderEffect`（0.8.1 起默认改用降采样金字塔 + 1px `BlurEffect`）糊回来。实现见 `core-ui/theme/Backdrop.kt` / `Theme.kt`。⚠️ 旧版这里写"不是真实背景模糊、属 P3"是 0.6.0 之前的结论，已过时。
 8. **热力图配色公式**：`level = ceil(value * 4 / maxValue)`，0 单独表示无数据，最大 4 级。
 9. **默认视觉风格是简约**：不挑设备、不耗电、第一印象最稳。毛玻璃 / 液态玻璃由用户主动选，且选之前弹一次耗电提示；用户选过就不再覆盖。
-10. **真模糊只给底栏**：一次离屏录制 + 一次模糊覆盖整条底栏。卡片模糊等于每帧每张一次离屏+模糊，文档 10.3 明确要求控制实例数量，别顺手加。
+10. **模糊只给栏与 FAB，绝不给卡片**：顶部栏、底部栏、FAB 都参与（0.6.9 起四个 Tab 的顶栏都糊）；卡片模糊等于每帧每张一次离屏+模糊，文档 10.3 明确要求控制实例数量，别顺手加。⚠️ 旧版这里写"真模糊只给底栏"，已过时。
 11. **底栏染色必须够不透明**：底栏本身是半透明的，下面那层**实时内容**会透上来盖过模糊样本；只调模糊半径看不出任何效果（详见 22.2）。
 
 ---
@@ -166,61 +166,9 @@ UI 只读 ViewModel 暴露的 StateFlow。
 - 编辑页用 `Key-Back` 退不出去（实测），要用 `Tap-Text '返回'` 点顶栏返回箭头；而 `Tap-TextExact` 只比对 `text` 属性、不比对 `content-desc`，图标按钮一律用 `Tap-Text`。
 - 设备端测试前若装的是 release 包会 `INSTALL_FAILED_UPDATE_INCOMPATIBLE`，先 `adb uninstall com.timetrace.app`（它会报 `DELETE_FAILED_INTERNAL_ERROR`，**但那只是报错，包其实已经删掉了**，直接重跑即可）。
 
-- **这个坑会静默发生**：设备上装着 release 包时，
-- 
-`
-adb shell input text
-`
- 里的 
-`
-;
-`
- 会被设备端 shell 当成命令分隔符：输入 
-`
-Opened but not edited; the list time must not move.
-`
- 只有前半句进了输入框，后半句被当成命令执行并报 
-`
-inaccessible or not found
-`
-。自动化输入别带分号（同理还有 
-`
-&
-`
- 
-`
-|
-`
- 
-`
->
-`
-）。
-- 
-`
-Tap-Text
-`
- 命中的是**文档顺序里第一个**包含该字符串的节点，而设置页的**副标题**常常也包含 chip 的文字（副标题「卡片显示创建时间…」里就有「创建时间」）。点 chip 一律用 
-`
-Tap-TextExact
-`
-。
-`
-adb install -r
-`
- 会失败；如果把安装输出管道到 
-`
-Select-Object -Last 1
-`
- 这类过滤器里，很容易只看到「构建成功」就以为装上了 —— 然后**对着旧构建调好几轮**（v0.6.2 这一轮就这么白折腾了几十分钟）。装完务必确认看到 
-`
-Success
-`
-，或者干脆先 
-`
-adb uninstall
-`
- 再装。
+- **`;` 等 shell 元字符会被设备端吃掉**：`adb shell input text "Opened; not edited"` 只有前半句进输入框，后半句被设备 shell 当成命令执行并报 `inaccessible or not found`；`& | > <` 同理。`%s` 只解决空格，不解决这些。
+- **`Tap-Text` 命中的是文档顺序里第一个包含该串的节点**，而设置页的副标题常常也包含 chip 的文字（副标题「卡片显示创建时间…」里就有「创建时间」）。点 chip / 按钮一律用 `Tap-TextExact`。
+- **`adb install -r` 失败会被管道吞掉**：把安装输出管到 `Select-Object -Last 1` 这类过滤器里，很容易只看到「构建成功」就以为装上了，然后对着旧构建调好几轮（v0.6.2 白折腾过几十分钟）。装完务必确认看到 `Success`，或者先 `adb uninstall` 再装。
 - `uiautomator dump` 对**系统对话框**（权限弹窗）返回的 bounds 与真实像素不一致（实测偏移约 223px）；**应用内元素是准的**。权限弹窗建议直接 `adb shell pm grant` 规避。
 - 精确闹钟要 `adb shell appops set com.timetrace.app SCHEDULE_EXACT_ALARM allow`，否则走不精确闹钟。
 - 模拟器可 `adb root`，配合 `date -s` 改日期来造历史数据（注意改完要 force-stop 重启应用，让"今天"重算）。
@@ -2709,16 +2657,48 @@ id=4201 channel=focus_timer  importance=2 … flags=…|SILENT
 - 产物 `TimeTrace-0.8.3-pinyin.apk`（release，已签名）。模拟器上装的也是这个版本。
 - 截图：`tools/captures/pinyin-02-search-hyjl.png`、`pinyin-03-search-cq.png`、`pinyin-04-search-chongqing.png`、`devmode-02-enabled.png`。
 
+---
 
+## 46. v0.8.4（2026-11-30）：调试选项改造 + 文档整理
 
+### 46.1 用户要求
 
+1. 原「开发者模式」更名 **调试选项**。
+2. 默认关闭；**没开启也能看到里面内容**，加蒙版提示；只有开启后才能改选项。
+3. 开启时弹提示，**3 秒后才可关闭**。
+4. 保留「渐变带宽度」；模糊实现（降采样代替高斯）**默认开启**。
+5. 隐私 / 日记只记录，后续再谈。
+6. 整理开发文档，更简洁、便于 AI 阅读（含 PowerShell 常见问题）。
 
+### 46.2 实现
 
+- **更名**：`SettingsSection.DEVELOPER` → `DEBUG`，标题/索引行/免责声明全部改为「调试选项」；路由字符串 `settings_developer` 保持不变（没有外部深链，少一次无谓迁移）。
+- **默认关闭且升级也关**：DataStore key 从 `developer_mode` 换成 `debug_options_enabled`，旧 key 故意留成孤儿。这样即使旧版把开发者模式留在开启状态，升级后也是关闭的；之后再开则正常持久化。
+- **常显 + 蒙版**：页面不再 `if (!developerMode) return`。内容一直渲染，外包一层 `Box`：关闭时盖一层 78% background 的 scrim，中间一个 `surfaceVariant` 圆角提示条「调试选项未开启 / 打开上面的开关后才能修改」。
+- **不能穿透**：蒙版额外加了 `pointerInput { detectTapGestures { } }` 消费点击；同时每个 Switch / Slider / TextButton 都带 `enabled = editable`。以后往这页加控件别忘了 `enabled`（注释里写了这条约定）。
+- **3 秒倒计时**：`DebugDisclaimer` 里 `secondsLeft` 从 3 开始，`LaunchedEffect` 每秒减一；`ready` 之前确认与取消都 `enabled = false`，`onDismissRequest` 也忽略，倒计时文本实时显示「请阅读（2s）」。
+- **保留与新增**：只保留三项 —— `用降采样代替系统高斯`、`渐变带宽度`（顶栏/底栏两条滑杆，5%..100%，默认 25% / 40%）、`恢复默认值`。其余 8 条滑杆继续不展示。
+- **默认开启降采样**：`BarTuning.downsampleBlur` 与 `VisualTuningState.DEFAULTS.downsampleBlur` 同时改成 `true`（两处默认值必须同步，这是 33.2 那个老坑的新实例）。
+- **测试**：新增 `BarTuningTest` 2 条（降采样默认开、两条渐变带默认值）。
+- **工具**：`tools/build.ps1` 现在把 Gradle 退出码 `exit` 出去（以前只打印 `GRADLE_EXIT=` 却以 0 退出）；`tools/boot-emulator.ps1` 的 `-gpu swiftshader_indirect` 改成 `-gpu host`（前者在毛玻璃生效时会整机崩）。
 
+### 46.3 文档整理
 
+- **新增根目录 `AGENTS.md`**：唯一入口，集中「当前版本/状态、8 模块地图、构建/测试/安装命令、15 条关键设计、PowerShell/ADB/模拟器/构建/沙箱的坑、文档地图、待办、发布流程」。原则是**数字只维护在这一处**，README 与 HANDOFF 不再各写一套。
+- **README**：改为使用者视角；版本表补 0.8.4、把「待做/暂缓/讨论中」分开；补 `feature-sync` 模块；重写调试选项段；测试数与 APK 体积指向 AGENTS.md；搜索历史注明"仅本次运行"。
+- **HANDOFF**：顶部导读改为「先读 AGENTS.md，最新 §46」；版本表补 0.8.4 并删掉两条已结案的待办；§5 的**两条过时结论**（"毛玻璃不是真实模糊"、"真模糊只给底栏"）加 ⚠️ 更正；模块数/测试数不再当现状。
+- **docs/时迹-开发文档.md**：只在文首加状态注记（历史需求快照，已完成/已暂缓以 AGENTS.md 为准），正文不动——它是物证，不是现状。
+- **教训**：旧结论留在原节会被后来者当权威读；正确做法是"只追加 + 行首 ⚠️ 勘误"，而不是把历史重写一遍。
 
+### 46.4 验证
 
+- debug 与 release 各走一遍：默认关闭 → 内容可见但蒙版只读 → 降采样 Switch 显示为开但禁用 → 打开开关弹提示 → 3 秒内点确认无效（对话框不关）→ 3 秒后确认 → 两个 Switch 均可操作、降采样为开 → 拖动顶栏渐变带 25% → 50% 生效 → 恢复默认值回到 25% / 40%。
+- release 全新安装（卸载 debug 后装）确认：`debug_options_enabled` 缺省为关，蒙版存在；开启后降采样为开。
+- 截图：`tools/captures/debug-01-off-masked.png`（旧版蒙版位置）、`debug-07-masked-final.png`、`debug-08-masked-top.png`（提示条移到顶部）、`debug-09-release-off.png`、`debug-10-release-on.png`。
+- `:core-data:testDebugUnitTest` / `:core-ui:testDebugUnitTest` 绿（含 `BarTuningTest` 2 条）；`:app:testDebugUnitTest` 绿；`:app:connectedDebugAndroidTest` **12 条设备端测试全过**（0.8.4 没有新增设备测试，跑的是同一套回归）。
 
+### 46.5 版本与产物
 
-
-
+- `versionCode 33 → 34`，`versionName 0.8.3 → 0.8.4`。
+- 产物 `TimeTrace-0.8.4-debug-panel.apk`（release，已签名，**2,169,339 B / 2.07 MiB**），模拟器上已装该版本。
+- AVD 当前数据：release 0.8.4 + 空数据（为验证默认关闭先卸载过；设备端测试后重装 release，调试选项回到默认关闭）。
