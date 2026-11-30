@@ -433,7 +433,7 @@ private fun AppShell(container: AppContainer, syncRepository: SyncRepository) {
                         settingsRepository = container.settings,
                         folderRepository = container.folders,
                         onOpenNote = { id -> navController.navigate(Routes.noteEditor(id)) },
-                        onCreateNote = { navController.navigate(Routes.noteEditor(null)) },
+                        onCreateNote = { folderId -> navController.navigate(Routes.noteEditor(null, folderId)) },
                         onOpenSearch = { navController.navigate(Routes.NOTE_SEARCH) },
                         onOpenSettings = { navController.navigate(Routes.SETTINGS) }
                     )
@@ -442,9 +442,14 @@ private fun AppShell(container: AppContainer, syncRepository: SyncRepository) {
                 composable(
                     // Navigation needs the placeholder in braces: {arg}. Writing the bare
                     // constant declares a literal value instead of an argument slot.
-                    route = "${Routes.NOTE_EDITOR}?${Routes.ARG_NOTE_ID}={${Routes.ARG_NOTE_ID}}",
+                    route = "${Routes.NOTE_EDITOR}?${Routes.ARG_NOTE_ID}={${Routes.ARG_NOTE_ID}}&${Routes.ARG_FOLDER_ID}={${Routes.ARG_FOLDER_ID}}",
                     arguments = listOf(
                         navArgument(Routes.ARG_NOTE_ID) {
+                            type = NavType.StringType
+                            nullable = true
+                            defaultValue = null
+                        },
+                        navArgument(Routes.ARG_FOLDER_ID) {
                             type = NavType.StringType
                             nullable = true
                             defaultValue = null
@@ -459,6 +464,9 @@ private fun AppShell(container: AppContainer, syncRepository: SyncRepository) {
                         folderRepository = container.folders,
                         settingsRepository = container.settings,
                         noteId = noteId,
+                        // Only a new memo takes this: the editor reads an existing memo's
+                        // folder from its row.
+                        initialFolderId = entry.arguments?.getString(Routes.ARG_FOLDER_ID),
                         onBack = { navController.popBackStack() },
                         onTodoCreated = {
                             navController.navigate(Routes.TODOS) {
