@@ -20,7 +20,8 @@ import com.timetrace.core.data.model.Tag
         Index("isPinned"),
         Index("updatedAt"),
         Index("isDirty"),
-        Index("folderId")
+        Index("folderId"),
+        Index("isPrivate")
     ]
 )
 data class NoteEntity(
@@ -37,6 +38,12 @@ data class NoteEntity(
     val color: Int,
     /** null means 未分类; a folder never nests. */
     val folderId: String?,
+    /**
+     * 1 = 隐私备忘录. [title] and [content] then hold `v1:…` AES-GCM ciphertext produced by
+     * VaultCrypto with the note id as AAD; every public query filters these rows out, and
+     * only PrivateNoteRepository reads or writes them.
+     */
+    val isPrivate: Boolean,
     val remoteEtag: String?,
     val lastSyncedAt: Long?,
     val isDirty: Boolean
@@ -55,6 +62,7 @@ fun NoteEntity.toDomain(tags: List<Tag> = emptyList()): Note = Note(
     reminderAt = reminderAt,
     color = NoteColor.entries.getOrElse(color) { NoteColor.NONE },
     folderId = folderId,
+    isPrivate = isPrivate,
     tags = tags
 )
 
@@ -71,6 +79,7 @@ fun Note.toEntity(): NoteEntity = NoteEntity(
     reminderAt = reminderAt,
     color = color.ordinal,
     folderId = folderId,
+    isPrivate = isPrivate,
     remoteEtag = null,
     lastSyncedAt = null,
     isDirty = true
