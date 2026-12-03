@@ -43,6 +43,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import com.timetrace.core.ui.components.AppSnackbarHost
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
@@ -117,7 +118,11 @@ fun TodoDayScreen(
 
     LaunchedEffect(message) {
         message?.let {
-            snackbarHostState.showSnackbar(it)
+            val result = snackbarHostState.showSnackbar(
+                message = it.text,
+                actionLabel = if (it.canUndo) "撤销" else null
+            )
+            if (result == SnackbarResult.ActionPerformed) viewModel.undoDelete()
             viewModel.consumeMessage()
         }
     }
