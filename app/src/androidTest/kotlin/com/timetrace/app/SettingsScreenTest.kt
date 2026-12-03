@@ -31,7 +31,9 @@ class SettingsScreenTest {
                     appVersion = "test",
                     onBack = {},
                     onOpenSection = onOpen,
-                    onOpenTrash = {}
+                    onOpenTrash = {},
+                    onOpenTodoTrash = {},
+                    onOpenArchive = {}
                 )
             }
         }
