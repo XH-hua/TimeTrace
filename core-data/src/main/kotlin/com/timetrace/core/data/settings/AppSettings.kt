@@ -62,21 +62,22 @@ enum class FocusFlow {
  * Units: radii are dp, alphas are 0..1, ramp fractions are the share of the bar's height the
  * blur gradient covers (0..1).
  *
- * **0.8.6: the tint alphas are 0.** Both bars are now pure blur: no colour wash sits between
- * the sample and the eye, so what you see is the recorded content, blurred. That changes what
- * the ramp *looks like* and the two bars no longer share a value:
+ * **The tint alphas are 0 (0.8.6), the FAB's included (0.8.7).** Chrome is pure blur: no
+ * colour wash between the sample and the eye. Consequence worth knowing before touching the
+ * ramps: the ramp fades the sample out toward the edge content enters through, so near that
+ * edge the live, sharp pixels show through. A wide ramp therefore reads as "the bar is
+ * transparent at its enter edge" — a scrim used to hide that.
  *
- * - the ramp fades the sample out toward the edge content enters through, so the strip near
- *   that edge shows the live, sharp pixels. A wide ramp therefore means "a large part of the
- *   bar looks unfrosted" — which a scrim used to hide and nothing hides now.
- * - the top bar's chip row lives at that edge, so its ramp stays wide only because the user
- *   asked for 80% (0.8.5); it is the one place where sharp content reaches behind the labels.
- * - the bottom bar's labels sit in the middle of the bar, so its ramp was cut to 10% (0.8.6):
- *   the bars read as one frosted pane with a soft enter edge, instead of text going sharp
- *   halfway down the tab bar.
+ * Two complete sets exist, and the experimental switch picks between them:
  *
- * The radii: top 3 → 15, bottom 10 → 45. The heavy end is what makes each bar legible without
- * a scrim, and the light end is what a card is smeared by the instant it crosses the edge.
+ * - [DEFAULTS] — the shipping one: a wide gradient on both bars (80% top / 70% bottom) and
+ *   the heavy ends the user settled on (15 / 45 dp).
+ * - [EXPERIMENTAL] — "no gradient at all": one short 10% ramp, both bars the same numbers,
+ *   the heavy end pulled back to 25 dp so content is still visible through the frost. Chosen
+ *   in 调试选项 · 实验模式.
+ *
+ * Both are measured from the same units and both drive the same rendering path; the switch
+ * only swaps which record reaches `VisualTuningState`.
  */
 data class BarTuning(
     val topBlur: Float = 3f,
@@ -84,16 +85,19 @@ data class BarTuning(
     val topTintAlpha: Float = 0f,
     val topRampFromEdge: Float = 0.80f,
     val bottomBlur: Float = 10f,
-    val bottomHeavyBlur: Float = 25f,
+    val bottomHeavyBlur: Float = 45f,
     val bottomTintAlpha: Float = 0f,
-    val bottomRampFromEdge: Float = 0.10f,
+    val bottomRampFromEdge: Float = 0.70f,
     /**
      * The floating action button. Its blur and tint ride the same path as the top bar's own
      * numbers, so a tuned top bar and its FAB stay the same material; there are no separate
      * FAB sliders yet, which is why this pair is documented rather than exposed.
+     *
+     * The tint is 0 as well: the button is a blurred cut-out with a 1 dp hairline, which is
+     * what lifts it off the page now that no colour fills it.
      */
     val fabBlur: Float = 10f,
-    val fabTintAlpha: Float = 0.85f,
+    val fabTintAlpha: Float = 0f,
     /**
      * Render the frosted bars with a hand-drawn blur instead of the platform's `RenderEffect`.
      *
@@ -106,8 +110,26 @@ data class BarTuning(
     val downsampleBlur: Boolean = true
 ) {
     companion object {
-        /** What 恢复默认值 writes back. */
+        /** What 恢复默认值 writes back, and what ships. */
         val DEFAULTS = BarTuning()
+
+        /**
+         * 实验模式 · 无渐变带的那一套：两条栏用同一组数（10 → 25 dp、短 10% 过渡），
+         * 重端比默认轻，因为短带基本等于"整条栏一个恒定模糊"，45 dp 在那里就是一团白雾。
+         */
+        val EXPERIMENTAL = BarTuning(
+            topBlur = 10f,
+            topHeavyBlur = 25f,
+            topTintAlpha = 0f,
+            topRampFromEdge = 0.10f,
+            bottomBlur = 10f,
+            bottomHeavyBlur = 25f,
+            bottomTintAlpha = 0f,
+            bottomRampFromEdge = 0.10f,
+            fabBlur = 10f,
+            fabTintAlpha = 0f,
+            downsampleBlur = true
+        )
     }
 }
 
@@ -179,6 +201,18 @@ data class AppSettings(
      */
     val developerMode: Boolean = false,
 
-    /** The bars' rendering numbers. Always applied; see [BarTuning]. */
+    /**
+     * 实验模式 · 无渐变带的玻璃栏（0.8.7）.
+     *
+     * On: both bars switch to [BarTuning.EXPERIMENTAL] — one short 10% ramp, the same numbers
+     * top and bottom, a 25 dp heavy end. Off: [barTuning] ships as usual (wide 80/70 ramps).
+     * It is a look, not a behaviour, so it lives beside 调试选项 rather than in
+     * [barTuning]: the sliders keep editing the *default* set and this switch picks which
+     * set reaches the renderer. Off by default, and it does not survive `恢复默认值` as
+     * anything special — that button only resets [barTuning].
+     */
+    val experimentalGlass: Boolean = false,
+
+    /** The bars' rendering numbers, chosen by [experimentalGlass]; see [BarTuning]. */
     val barTuning: BarTuning = BarTuning()
 )
