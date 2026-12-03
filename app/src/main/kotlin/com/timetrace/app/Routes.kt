@@ -11,6 +11,8 @@ object Routes {
     const val NOTE_EDITOR = "note_editor"
     const val NOTE_SEARCH = "note_search"
     const val NOTE_TRASH = "note_trash"
+    const val NOTE_ARCHIVE = "note_archive"
+    const val TODO_TRASH = "todo_trash"
     const val TODO_EDITOR = "todo_editor"
 
     const val ARG_NOTE_ID = "noteId"

@@ -122,10 +122,25 @@ class SettingsRepository(context: Context) {
         }
     }
 
-    /** The decrypted 应用密码, or null when unset or no longer decryptable. */
+    /**
+     * The decrypted 应用密码, or null when unset or no longer decryptable.
+     *
+     * A Keystore key does not survive everything: restoring the app onto a new device (Auto
+     * Backup copies the DataStore file but not the key), or resetting the screen lock, leaves
+     * the ciphertext in place and permanently unreadable. The DataStore flag `syncPasswordSet`
+     * would then keep the settings row saying 已设置 while every sync failed with 401 — the
+     * comment in [SecretStore] promises to forget the password in that case, so this is where
+     * that promise is kept: the stale bytes are deleted and the flag is lowered, and the UI
+     * asks for the password again.
+     */
     suspend fun syncPassword(): String? {
         val raw = store.data.first()[KEY_SYNC_PASSWORD] ?: return null
-        return secrets.decrypt(raw)
+        secrets.decrypt(raw)?.let { return it }
+        store.edit { prefs ->
+            prefs.remove(KEY_SYNC_PASSWORD)
+            prefs[KEY_SYNC_PASSWORD_SET] = false
+        }
+        return null
     }
 
     suspend fun setLastSyncAt(millis: Long) = put(KEY_LAST_SYNC, millis)
