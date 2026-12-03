@@ -12,6 +12,8 @@ object Routes {
     const val NOTE_SEARCH = "note_search"
     const val NOTE_TRASH = "note_trash"
     const val NOTE_ARCHIVE = "note_archive"
+    const val PRIVACY = "privacy"
+    const val PRIVATE_EDITOR = "private_editor"
     const val TODO_TRASH = "todo_trash"
     const val TODO_EDITOR = "todo_editor"
 
@@ -37,4 +39,7 @@ object Routes {
     fun todoEditor(todoId: String?, date: Long) =
         if (todoId == null) "$TODO_EDITOR?$ARG_DATE=$date"
         else "$TODO_EDITOR?$ARG_TODO_ID=$todoId&$ARG_DATE=$date"
+
+    /** 私密备忘沿用 [ARG_NOTE_ID]: it is the same identity, just a different page. */
+    fun privateEditor(noteId: String) = "$PRIVATE_EDITOR?$ARG_NOTE_ID=$noteId"
 }
