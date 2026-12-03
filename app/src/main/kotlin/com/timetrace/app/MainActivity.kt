@@ -114,7 +114,13 @@ class MainActivity : ComponentActivity() {
             // developer page writes through the repository. It is rebuilt from the persisted
             // numbers, so a value survives a restart, and a slider drag travels the same path
             // as 恢复默认值.
-            val visualTuning = rememberVisualTuningState(settings.barTuning.toThemeTuning())
+            //
+            // 实验模式 (调试选项) swaps in a second record rather than editing this one: the
+            // sliders keep editing the default set, so turning the switch off returns the
+            // bars to exactly the numbers the user had.
+            val effectiveBarTuning =
+                if (settings.experimentalGlass) BarTuning.EXPERIMENTAL else settings.barTuning
+            val visualTuning = rememberVisualTuningState(effectiveBarTuning.toThemeTuning())
             // Motion, from the in-app switch OR the system's 移除动画 setting. Provided above
             // the whole shell so every screen — including the ones that do not exist yet —
             // reads the same answer.

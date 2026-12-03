@@ -58,11 +58,11 @@ data class VisualTuningState(
             topTintAlpha = 0f,
             topRampFromEdge = 0.80f,
             bottomBlur = 10f,
-            bottomHeavyBlur = 25f,
+            bottomHeavyBlur = 45f,
             bottomTintAlpha = 0f,
-            bottomRampFromEdge = 0.10f,
+            bottomRampFromEdge = 0.70f,
             fabBlur = 10f,
-            fabTintAlpha = 0.85f,
+            fabTintAlpha = 0f,
             downsampleBlur = true
         )
     }

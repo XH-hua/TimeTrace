@@ -66,6 +66,7 @@ class SettingsRepository(context: Context) {
             syncPasswordSet = prefs[KEY_SYNC_PASSWORD_SET] ?: false,
             lastSyncAt = prefs[KEY_LAST_SYNC],
             developerMode = prefs[KEY_DEBUG_OPTIONS] ?: defaults.developerMode,
+            experimentalGlass = prefs[KEY_EXPERIMENTAL_GLASS] ?: defaults.experimentalGlass,
             // Only the three knobs 调试选项 still exposes are read back. The radii, the tint
             // alphas and the FAB numbers used to be persisted too, when they had sliders;
             // once the sliders went away those keys became write-once ghosts — a value tuned
@@ -133,6 +134,9 @@ class SettingsRepository(context: Context) {
 
     suspend fun setDeveloperMode(enabled: Boolean) = put(KEY_DEBUG_OPTIONS, enabled)
 
+    /** 实验模式 · 无渐变带的玻璃栏。只换渲染用的那一套数，不改 [barTuning] 本身。 */
+    suspend fun setExperimentalGlass(enabled: Boolean) = put(KEY_EXPERIMENTAL_GLASS, enabled)
+
     /**
      * Writes the three knobs 调试选项 still owns: the two ramp widths and the blur
      * implementation. The radii/tints are shipped numbers now, so they are not written —
@@ -183,6 +187,8 @@ class SettingsRepository(context: Context) {
          * with 调试选项 off. The old `developer_mode` key is intentionally orphaned.
          */
         val KEY_DEBUG_OPTIONS = booleanPreferencesKey("debug_options_enabled")
+        /** 0.8.7: 实验模式 · 无渐变带的玻璃栏。 */
+        val KEY_EXPERIMENTAL_GLASS = booleanPreferencesKey("experimental_glass")
         val KEY_TOP_RAMP = floatPreferencesKey("bar_top_ramp")
         val KEY_BOTTOM_RAMP = floatPreferencesKey("bar_bottom_ramp")
         /** 0.8.0 experimental: draw the blur ourselves instead of a large `RenderEffect`. */

@@ -21,6 +21,7 @@
 ## 2. 目标仓库拆解（它到底提供了什么）
 
 - **包名**：`com.kyant.backdrop`；文档 `kyant.gitbook.io/backdrop`；demo catalog APK 在仓库 `androidApp/release/androidApp-release.apk`（1.1 MB，装上就能看目标观感）。
+- **它不提供现成组件**（最容易误解的一点）：README 原话是 "The library does not include any high-level components; you will need to create your own"。已发布的 AAR 只有 5 个包（`backdrop`/`backdrops`/`effects`/`highlight`/`shadow`），**没有** Button/Toggle/Slider/BottomTabs。那些 `Liquid*` 组件在仓库的 **demo app 模块**里（`app/src/commonMain/.../catalog/components/`，约 40 KB），是"示例代码，自己抄"；其中 `LiquidBottomTabs` 还要连带 `utils/DampedDragAnimation`、`utils/InteractiveHighlight`（约 10 KB）。抄它们能省观感调参（约 1–1.5 人日），**省不掉本项目的集成**（路由/insets/避让/档位/降级）。
 - **API 骨架**（`backdrop/src/commonMain`，1.0.6 与 2.0.2 基本同构）：
 
 | 概念 | 用法 | 作用 |
