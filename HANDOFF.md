@@ -2798,3 +2798,41 @@ id=4201 channel=focus_timer  importance=2 … flags=…|SILENT
 
 - 工作区里出现了两份新的玻璃文档（`docs/液态玻璃-改造手册.md`、`docs/液态玻璃-重构评估（Backdrop）.md`），本轮一并提交，并把手册里"底栏重端 45 dp"那一行更正为 25 dp。
 - 模拟器上出现了另一个实验 App「Backdrop Catalog」，说明同一个 AVD 还有人在用；最后一次截图把时迹重新拉到前台之后才取。
+
+---
+
+## 49. v0.8.7 — 实验模式：两种栏样式，FAB 不再有底色
+
+### 49.1 用户澄清了两件事
+
+- 上一轮「遮罩完全透明」其实指的是**右下角「+」新建按钮**的样式，不是栏；栏的**渐变带要回来**。
+- 现在的样子（窄渐变带、整条栏一块均匀的霜）不要丢，做成**实验模式**开关；开启时顶栏也跟着变成底栏那种样式。
+
+### 49.2 改了什么
+
+- **两套栏参数**（`BarTuning`，core-data 唯一出处）：
+  - `DEFAULTS`（默认）：顶 3 → 15 dp、渐变带 80%；底 10 → 45 dp、渐变带 70%。遮罩仍是 0。
+  - `EXPERIMENTAL`（实验模式）：两条栏同一组数，10 → 25 dp、渐变带 10%。
+  - FAB 两侧都是 `fabTintAlpha = 0`：按钮只剩模糊 + 1 dp 描边。
+- **开关**：`AppSettings.experimentalGlass` + DataStore key `experimental_glass`（默认关），`SettingsRepository.setExperimentalGlass()`。`MainActivity` 按它选记录，`VisualTuningState` 收到的就是选中的那套。
+- **放置**：调试选项页新增「实验模式 · 无渐变带的玻璃栏」一节。开启后两条渐变带滑杆变只读并给出提示——它们改的是默认那套，关掉实验模式才生效。
+- 版本 `0.8.7` / `versionCode 37`；`BarTuningTest` 现在 4 条（默认值、两套都无遮罩、实验模式那组）。
+
+### 49.3 验证
+
+- `:app` / `:core-data` / `:core-ui` / `:feature-sync` 单测 **77 条全绿**；`assembleRelease` + `lintVitalRelease` 通过。
+- 模拟器 release 0.8.7 覆盖安装（数据保留）：
+  - 默认（开关关）：底栏是 70% 宽的渐变带，内容从栏上沿"半清楚"渐变到糊（`v087-01-default.png` + `-bottom.png`）；顶栏 80% 仍然会让 chip 行露出较清楚的字（`-top.png`）。
+  - 开关开：两栏同一套窄带，栏内一块均匀的霜，顶栏 chip 行干净（`v087-03-experimental.png` + `-top.png`）。
+  - FAB：`v087-01-default-fab.png`——只剩模糊、1 dp 描边和「+」。
+  - 开关重启后保持（`v087-04-persisted.png`）。
+- 调试选项页截图 `v087-02-debug-page.png`。
+
+### 49.4 产物
+
+- `versionCode 36 → 37`，`versionName 0.8.6 → 0.8.7`，产物 `TimeTrace-0.8.7-experimental-glass.apk`（release，已签名，**2,169,339 B / 2.07 MiB**）。
+- AVD 当前数据：release 0.8.7 + 30 条种子备忘 + 毛玻璃 + **实验模式开着**（截图后没关）。
+
+### 49.5 按用户要求没做的事
+
+- 没有按 `docs/液态玻璃-改造手册.md` 或 `docs/液态玻璃-重构评估（Backdrop）.md` 改任何代码——那两份是后续的事，本轮只更正了手册里已过时的一行数值。

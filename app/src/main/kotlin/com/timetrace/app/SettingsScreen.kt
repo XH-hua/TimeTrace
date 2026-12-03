@@ -361,7 +361,7 @@ private fun ColumnScope.RootSection(
     )
     SettingsRow(
         title = "调试选项",
-        subtitle = "模糊实现与渐变带宽度，可能随时变化",
+        subtitle = "模糊实现、渐变带与实验模式，可能随时变化",
         onClick = { onOpenSection(SettingsSection.DEBUG) },
         trailing = { Icon(Icons.Filled.ChevronRight, contentDescription = null) }
     )
@@ -454,25 +454,66 @@ private fun ColumnScope.DebugSection(
             )
 
             HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+            SectionHeader(title = "实验模式")
+            SettingsRow(
+                title = "无渐变带的玻璃栏",
+                subtitle = if (settings.experimentalGlass) {
+                    "已开启：顶栏和底栏换成同一套样式——只有 10% 的窄过渡，" +
+                        "10 → 25 dp，整条栏是一块均匀的霜。下面的渐变带滑杆此时不生效。"
+                } else {
+                    "关闭：正常样式，两条栏是宽渐变带（顶 80% / 底 70%），" +
+                        "10 → 45 dp。打开换成另一种排法。"
+                },
+                trailing = {
+                    Switch(
+                        checked = settings.experimentalGlass,
+                        enabled = editable,
+                        onCheckedChange = { on ->
+                            scope.launch { settingsRepository.setExperimentalGlass(on) }
+                        }
+                    )
+                }
+            )
+            if (settings.experimentalGlass) {
+                Text(
+                    text = "实验模式只是换一套渲染数值，不改你调过的渐变带；关掉它就回到原来那组。",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                )
+            }
+
+            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
             SectionHeader(title = "渐变带宽度")
+            // The sliders edit the default set; while 实验模式 supplies its own fixed numbers
+            // they would move a value nothing is reading, so they go read-only with a hint.
+            val rampEnabled = editable && !settings.experimentalGlass
             TuningSlider(
                 label = "顶栏",
                 unit = "%",
-                hint = "从栏下沿往上，占栏高多少比例用来从薄模糊渐变到重端模糊；这段之上" +
-                    "就是恒定的重端模糊。",
+                hint = if (settings.experimentalGlass) {
+                    "实验模式下渐变带固定为 10%，这条滑杆改的是普通样式，先关掉实验模式再生效。"
+                } else {
+                    "从栏下沿往上，占栏高多少比例用来从薄模糊渐变到重端模糊；这段之上" +
+                        "就是恒定的重端模糊。"
+                },
                 value = tuning.topRampFromEdge * 100f,
                 range = 5f..100f,
                 steps = 18,
-                enabled = editable
+                enabled = rampEnabled
             ) { scope.launch { settingsRepository.setBarTuning(tuning.copy(topRampFromEdge = it / 100f)) } }
             TuningSlider(
                 label = "底栏",
                 unit = "%",
-                hint = "从栏上沿往下，占栏高多少比例用来从薄模糊渐变到重端模糊。",
+                hint = if (settings.experimentalGlass) {
+                    "实验模式下渐变带固定为 10%，这条滑杆改的是普通样式，先关掉实验模式再生效。"
+                } else {
+                    "从栏上沿往下，占栏高多少比例用来从薄模糊渐变到重端模糊。"
+                },
                 value = tuning.bottomRampFromEdge * 100f,
                 range = 5f..100f,
                 steps = 18,
-                enabled = editable
+                enabled = rampEnabled
             ) { scope.launch { settingsRepository.setBarTuning(tuning.copy(bottomRampFromEdge = it / 100f)) } }
 
             HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
