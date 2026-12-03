@@ -11,7 +11,7 @@
 
 | 项 | 值 |
 |---|---|
-| 版本 | **v0.9.1**（versionCode 39），产物 `TimeTrace-0.9.1-quick-lock.apk`，**2,251,319 B（2.15 MiB）** |
+| 版本 | **v0.9.1**（versionCode 39），产物 `dist/TimeTrace-0.9.1-quick-lock.apk`，**2,251,319 B（2.15 MiB）** |
 | 工具链 | Gradle 9.4.1 / AGP 9.2.1 / Kotlin 2.2.10 / KSP 2.2.10-2.0.2 / Compose BOM 2026.02.01 / JDK 25 |
 | 代码规模 | 主源码 101 个 `.kt` / 约 16,600 行；测试 21 文件 / 约 1,460 行；共 8 个模块 |
 | 测试 | **98 个 JVM 单测 + 15 条设备端测试**（`app` / `core-data` / `core-ui` / `feature-sync`；设备端在 `app/src/androidTest`，含迁移 1→2、2→3 与私密隔离） |
@@ -72,7 +72,7 @@ $aapt2 = 'C:\Users\Xietao\Documents\AndroidSDK\build-tools\36.0.0\aapt2.exe'
 & $adb shell appops set com.timetrace.app SCHEDULE_EXACT_ALARM allow
 
 # 发版前核对产物版本
-& $aapt2 dump badging .\TimeTrace-0.8.7-experimental-glass.apk | Select-String 'versionName|versionCode'
+& $aapt2 dump badging .\dist\TimeTrace-0.9.1-quick-lock.apk | Select-String 'versionName|versionCode'
 ```
 
 模拟器（**必须 `-gpu host`**；`tools/boot-emulator.ps1` 已改成这个）：
@@ -156,7 +156,7 @@ $aapt2 = 'C:\Users\Xietao\Documents\AndroidSDK\build-tools\36.0.0\aapt2.exe'
 |---|---|---|
 | `AGENTS.md` | 唯一入口（本文件） | 每次开工 |
 | `README.md` | 使用者视角：功能、安装、与需求文档的差异 | 第二次 |
-| `HANDOFF.md` | 历史 + 决策记录（只追加，3,000+ 行） | 按需：先读最新 §52，再 §51/§50/§49，以及 §5/§6/§39–§45 |
+| `HANDOFF.md` | 历史 + 决策记录（只追加，3,000+ 行） | 按需：先读最新 §53，再 §52/§51/§50，以及 §5/§6/§39–§45 |
 | `docs/时迹-开发文档.md` | 2026-09 原始需求快照（含已暂缓项） | 只在追产品意图时 |
 | `docs/时迹-隐私加密方案.md` | 隐私备忘录加密方案：**已实现**（0.9.0 / 0.9.1 的上锁语义）。威胁模型、三个决策、备份/导入模型、实现记录 | 碰 `isPrivate` / vault / 备份格式前必读；§6 是拍板结果，§8 是文件清单 |
 | `docs/液态玻璃-改造手册.md` | 液态玻璃/毛玻璃的**改造地图**：参数出处、任务→改动点、症状→根因、验证判据 | 任何"栏更糊/更透/渐变带/高光/FAB"的样式需求，先读它，别读 `Backdrop.kt` 全文 |
@@ -164,7 +164,7 @@ $aapt2 = 'C:\Users\Xietao\Documents\AndroidSDK\build-tools\36.0.0\aapt2.exe'
 | `docs/液态玻璃-升级方案（backdrop 2.0.2）.md` | 为用上 `backdrop 2.0.2`（完整效果）的**工具链升级清单与理由**：目标版本矩阵、为什么卡 Kotlin 2.4/compileSdk 37、分阶段步骤、风险与触发条件 | 只有真要升级工具链时读；结论是"AGP 9.5.3 仍捆 Kotlin 2.2.10，唯一通道是 9.6 alpha"，**纯视觉需求不需要升级** |
 | `tools/` | 环境安装、构建、模拟器、UI 驱动、帧测量 | 要复现实机验证时 |
 
-HANDOFF 关键节：§5 设计决定｜§6 坑｜§18 设备端测试｜§26/§29 模糊根因｜§31.3–31.4 栏参数读法｜§33.2 两个参数出处｜§39.4/39.10–39.15 闪烁五轮｜§41–42 结案｜§43 计划盘点｜§44 文件夹归属｜§45 拼音 + 调试选项前身｜§46 调试选项改造 + 文档整理｜§47 渐变带 80/70 + 底栏可见性 + 旧参数 key 作废｜§48 遮罩归零 + 无遮罩下的两栏参数取舍｜§49 实验模式（两种栏样式）+ FAB 去底色｜§50 待办回收站 / 归档页 / 删除撤销 / 准时提醒入口 / 密码自愈｜§51 隐私备忘录（0.9.0）｜§52 隐私区一次访问一次解锁（0.9.1）。
+HANDOFF 关键节：§5 设计决定｜§6 坑｜§18 设备端测试｜§26/§29 模糊根因｜§31.3–31.4 栏参数读法｜§33.2 两个参数出处｜§39.4/39.10–39.15 闪烁五轮｜§41–42 结案｜§43 计划盘点｜§44 文件夹归属｜§45 拼音 + 调试选项前身｜§46 调试选项改造 + 文档整理｜§47 渐变带 80/70 + 底栏可见性 + 旧参数 key 作废｜§48 遮罩归零 + 无遮罩下的两栏参数取舍｜§49 实验模式（两种栏样式）+ FAB 去底色｜§50 待办回收站 / 归档页 / 删除撤销 / 准时提醒入口 / 密码自愈｜§51 隐私备忘录（0.9.0）｜§52 隐私区一次访问一次解锁（0.9.1）｜§53 发布包统一进 dist/。
 
 ## 8. 待办 / 暂缓（别当欠账去补）
 
@@ -196,7 +196,7 @@ HANDOFF 关键节：§5 设计决定｜§6 坑｜§18 设备端测试｜§26/§2
 2. 更新本文件 §2；HANDOFF **追加**新一节（不重写旧节）。
 3. `.\tools\build.ps1 -Tasks ':app:assembleRelease',':app:lintVitalRelease',':app:testDebugUnitTest'`。
 4. `aapt2 dump badging` 核对版本；装到模拟器冒烟：启动 → 四个 Tab → 设置 → 调试选项 → 搜索。
-5. 复制/改名到仓库根：`TimeTrace-<版本>-<绰号>.apk`（`.gitignore` 已排除 `*.apk`）。
+5. 复制/改名到 `dist/`：`dist/TimeTrace-<版本>-<绰号>.apk`（`.gitignore` 已排除 `*.apk`，子目录同样不入库；命名与清理规则见 `dist/README.md`）。
 6. 提交：`feat|fix|docs|revert(scope): 一句话`；APK 与 `keystore/` 永不入库；keystore 另行备份。
 7. 需要时打 tag。
 

@@ -2987,5 +2987,16 @@ id=4201 channel=focus_timer  importance=2 … flags=…|SILENT
 - 98 个 JVM 单测 + lint（0 error、警告集合不变）照旧全绿；设备端 15 条没有重跑（这轮只动了屏幕生命周期与 UI 顺序，没碰数据层）。
 - AVD：release 0.9.1，数据在换包时清空，之后建了测试 vault（口令 `rel12345678`，恢复码 `9VTM-FB5J-YSDK-AK2M-LPEN-EUMS-SCXM-6CZ3`）。
 
+## 53. 发布包统一进 `dist/`（2026-12-03）
+
+仓库根目录原来平铺着 9 个 APK（0.8.1 → 0.9.1），和源码/文档混在一起，越往后越难扫。这一轮只搬家，不动任何代码：
+
+- 9 个 APK 全部移到 `dist/`，**文件名一个字没改**（`TimeTrace-<版本>-<绰号>.apk`）。
+- 新增 `dist/README.md` 写清规则：只放已发布 release 包、debug 包留在 `app/build/outputs/apk/`、旧包可删（每个包对应一个提交，能重建；哈希不会一致因为有签名时间戳）、版本号与体积仍只在 AGENTS §2 维护。
+- `.gitignore` 的 `*.apk` 本来就匹配所有子目录，所以 APK 依旧不入库，进 git 的只有那份说明。
+- AGENTS 同步：§2 的产物路径、§4 的 `aapt2 dump badging` 示例（顺手从 0.8.7 换成 0.9.1）、§9 第 5 步的目的地。
+- **没有删任何旧包**：要清理直接删 `dist/` 里的旧文件即可，重新构建旧版本用对应提交。
+
+
 
 
