@@ -200,6 +200,13 @@ class TodoRepository(
 
     suspend fun emptyTrash() = todoDao.emptyTrash()
 
+    /** Called by the daily maintenance worker; a non-positive window means "keep forever". */
+    suspend fun purgeExpiredTrash(retentionDays: Int) {
+        if (retentionDays <= 0) return
+        val cutoff = System.currentTimeMillis() - retentionDays * 86_400_000L
+        todoDao.purgeTrashBefore(cutoff)
+    }
+
     /** A todo wants an alarm only when it is active, unfinished and still in the future. */
     private fun syncAlarm(todo: Todo) {
         val at = todo.reminderAt
