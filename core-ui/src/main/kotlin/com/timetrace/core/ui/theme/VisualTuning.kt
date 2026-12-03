@@ -43,10 +43,11 @@ data class VisualTuningState(
          * its own copy of the bar numbers.
          *
          * Kept in step with `BarTuning` in core-data, field for field: that one is what gets
-         * persisted, this one is what the theme falls back to. The top bar's numbers are the
-         * set the app's own user settled on (0.7.6, HANDOFF 39.11) — a light blur under a thin
-         * scrim, which shows what is behind the glass instead of hiding it. The bottom bar
-         * still carries the earlier set, because its geometry is not the same.
+         * persisted, this one is what the theme falls back to. As of 0.8.6 both tint alphas
+         * are 0 — the bars are pure blur, no colour wash — and the two bars' ramps differ on
+         * purpose: the top bar keeps the user's wide 80% (its chip row sits in that fade, so
+         * sharp content does reach behind the labels), the bottom bar's 10% keeps everything
+         * from the icon row down uniformly frosted.
          *
          * The FAB has no sliders of its own yet; its pair exists so that a frosted FAB stays
          * the same material as the top bar it sits under.
@@ -54,12 +55,12 @@ data class VisualTuningState(
         val DEFAULTS = VisualTuningState(
             topBlur = 3f,
             topHeavyBlur = 15f,
-            topTintAlpha = 0.30f,
+            topTintAlpha = 0f,
             topRampFromEdge = 0.80f,
             bottomBlur = 10f,
-            bottomHeavyBlur = 45f,
-            bottomTintAlpha = 0.55f,
-            bottomRampFromEdge = 0.70f,
+            bottomHeavyBlur = 25f,
+            bottomTintAlpha = 0f,
+            bottomRampFromEdge = 0.10f,
             fabBlur = 10f,
             fabTintAlpha = 0.85f,
             downsampleBlur = true

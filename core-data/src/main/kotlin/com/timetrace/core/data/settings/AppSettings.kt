@@ -55,37 +55,38 @@ enum class FocusFlow {
 /**
  * The frosted bars' rendering numbers.
  *
- * The developer page no longer exposes these as sliders (0.8.3): they were tuned to settle
- * the flicker, and the values are now fixed. Persisted values from older builds still drive
- * rendering, which is why the type and its DataStore keys stay; 恢复默认值 writes
+ * 调试选项 only exposes two of them since 0.8.3 — the two ramp widths and the blur
+ * implementation — but the whole record is what the bars draw with, and 恢复默认值 writes
  * [DEFAULTS] back.
  *
  * Units: radii are dp, alphas are 0..1, ramp fractions are the share of the bar's height the
  * blur gradient covers (0..1).
  *
- * The top bar's four numbers are the set the app's own user settled on while tuning them on a
- * device (0.7.6, HANDOFF 39.11): a light blur with a thin scrim, which is a different look from
- * the 10/80/0.85/0.10 that shipped through 0.7.5 — that one was chosen for a bar that had to
- * stay legible over anything, and it hides what is behind the glass almost completely. The
- * bottom bar still carries the older set: its geometry is not the same (content climbs in
- * through the top edge, and its ramp is the entry zone), so its numbers have to be tuned
- * separately rather than copied.
+ * **0.8.6: the tint alphas are 0.** Both bars are now pure blur: no colour wash sits between
+ * the sample and the eye, so what you see is the recorded content, blurred. That changes what
+ * the ramp *looks like* and the two bars no longer share a value:
  *
- * The ramp fractions were widened in 0.8.5 (top 25%→80%, bottom 40%→70%) after the user
- * reported the tab bar reading as a flat panel: with the gradient squeezed into the lower
- * third, everything below it is one constant heavy blur under a 0.85 scrim, and a flat blur
- * is indistinguishable from a flat fill. Widening the ramp puts the light→heavy dissolve
- * across most of the bar, which is what makes the frost visible at all.
+ * - the ramp fades the sample out toward the edge content enters through, so the strip near
+ *   that edge shows the live, sharp pixels. A wide ramp therefore means "a large part of the
+ *   bar looks unfrosted" — which a scrim used to hide and nothing hides now.
+ * - the top bar's chip row lives at that edge, so its ramp stays wide only because the user
+ *   asked for 80% (0.8.5); it is the one place where sharp content reaches behind the labels.
+ * - the bottom bar's labels sit in the middle of the bar, so its ramp was cut to 10% (0.8.6):
+ *   the bars read as one frosted pane with a soft enter edge, instead of text going sharp
+ *   halfway down the tab bar.
+ *
+ * The radii: top 3 → 15, bottom 10 → 45. The heavy end is what makes each bar legible without
+ * a scrim, and the light end is what a card is smeared by the instant it crosses the edge.
  */
 data class BarTuning(
     val topBlur: Float = 3f,
     val topHeavyBlur: Float = 15f,
-    val topTintAlpha: Float = 0.30f,
+    val topTintAlpha: Float = 0f,
     val topRampFromEdge: Float = 0.80f,
     val bottomBlur: Float = 10f,
-    val bottomHeavyBlur: Float = 45f,
-    val bottomTintAlpha: Float = 0.55f,
-    val bottomRampFromEdge: Float = 0.70f,
+    val bottomHeavyBlur: Float = 25f,
+    val bottomTintAlpha: Float = 0f,
+    val bottomRampFromEdge: Float = 0.10f,
     /**
      * The floating action button. Its blur and tint ride the same path as the top bar's own
      * numbers, so a tuned top bar and its FAB stay the same material; there are no separate
