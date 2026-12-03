@@ -267,6 +267,10 @@ fun SearchScreen(
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                         note.tags.forEach { tag -> TagChip(text = tag.name) }
+                                        // Search still finds archived memos (only deleted
+                                        // rows are excluded), so the row has to say where it
+                                        // went or it looks like a memo the list lost.
+                                        if (note.isArchived) TagChip(text = "已归档")
                                     }
                                 }
                                 HorizontalDivider(
