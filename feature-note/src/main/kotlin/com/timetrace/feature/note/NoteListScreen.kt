@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -64,7 +65,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.timetrace.core.data.model.Note
 import com.timetrace.core.data.model.NoteSort
 import com.timetrace.core.data.repository.NoteRepository
+import com.timetrace.core.data.repository.PrivateNoteRepository
 import com.timetrace.core.data.repository.TodoRepository
+import com.timetrace.core.data.security.VaultRepository
 import com.timetrace.core.data.settings.NoteLayout
 import com.timetrace.core.data.settings.NoteListTime
 import com.timetrace.core.data.settings.SettingsRepository
@@ -92,14 +95,24 @@ fun NoteListScreen(
     todoRepository: TodoRepository,
     settingsRepository: SettingsRepository,
     folderRepository: FolderRepository,
+    /** 隐私备忘录 vault state; a memo can only be made private while it is unlocked. */
+    vault: VaultRepository,
+    privateNoteRepository: PrivateNoteRepository,
     onOpenNote: (String) -> Unit,
     /** The folder chip currently selected, or null for 全部/未分类. */
     onCreateNote: (folderId: String?) -> Unit,
     onOpenSearch: () -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    onOpenPrivacy: () -> Unit
 ) {
     val viewModel = rememberViewModel {
-        NoteListViewModel(noteRepository, settingsRepository, folderRepository)
+        NoteListViewModel(
+            noteRepository,
+            settingsRepository,
+            folderRepository,
+            privateNoteRepository,
+            vault
+        )
     }
     val notes by viewModel.notes.collectAsStateWithLifecycle()
     val layout by viewModel.layout.collectAsStateWithLifecycle()
@@ -184,6 +197,11 @@ fun NoteListScreen(
                         actions = {
                             IconButton(onClick = onOpenSearch) {
                                 Icon(Icons.Filled.Search, contentDescription = "搜索")
+                            }
+                            // 隐私备忘录 is a destination of its own (it has its own lock
+                            // screen), so it sits next to 搜索 rather than inside 设置.
+                            IconButton(onClick = onOpenPrivacy) {
+                                Icon(Icons.Filled.Lock, contentDescription = "隐私备忘录")
                             }
                             // 排序 and 列表样式 are both answers to "how am I looking at this
                             // list", so they share one small panel. 回收站 and 设置 moved out: the
@@ -365,6 +383,12 @@ fun NoteListScreen(
                 Column {
                     ActionRow(if (note.isPinned) "取消置顶" else "置顶", Icons.Filled.PushPin) {
                         viewModel.togglePin(note.id); selected = null
+                    }
+                    // Sealing the text is what makes the memo disappear from this list, so
+                    // the prompt when the vault is locked comes from the ViewModel — a
+                    // locked vault and a failed seal mean the same thing to the user.
+                    ActionRow("设为私密", Icons.Filled.Lock) {
+                        viewModel.makePrivate(note.id); selected = null
                     }
                     ActionRow(if (note.isArchived) "取消归档" else "归档", if (note.isArchived) Icons.Filled.Unarchive else Icons.Filled.Archive) {
                         viewModel.setArchived(note.id, !note.isArchived); selected = null
