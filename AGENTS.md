@@ -1,7 +1,7 @@
 # AGENTS.md — 时迹 TimeTrace 接手须知
 
 > **唯一入口**：当前版本、命令、坑、待办、发布流程都只在这里维护。历史与"为什么"去 [HANDOFF.md](HANDOFF.md)（只追加、不重写旧节）；使用者视角看 [README.md](README.md)；原始需求快照在 [docs/时迹-开发文档.md](docs/时迹-开发文档.md)。
-> 最后核对：2026-12-03（v0.8.7）。
+> 最后核对：2026-12-03（v0.9.0）。
 
 ## 1. 项目一句话
 
@@ -11,14 +11,14 @@
 
 | 项 | 值 |
 |---|---|
-| 版本 | **v0.8.7**（versionCode 37），产物 `TimeTrace-0.8.7-experimental-glass.apk`，**2,169,339 B（2.07 MiB）** |
+| 版本 | **v0.9.0**（versionCode 38），产物 `TimeTrace-0.9.0-privacy.apk`，**2,251,319 B（2.15 MiB）** |
 | 工具链 | Gradle 9.4.1 / AGP 9.2.1 / Kotlin 2.2.10 / KSP 2.2.10-2.0.2 / Compose BOM 2026.02.01 / JDK 25 |
-| 代码规模 | 主源码 93 个 `.kt` / 约 13,940 行；测试 19 文件 / 约 1,170 行；共 8 个模块 |
-| 测试 | **77 个 JVM 单测 + 12 条设备端测试**（`app` / `core-data` / `core-ui` / `feature-sync`） |
+| 代码规模 | 主源码 101 个 `.kt` / 约 16,600 行；测试 21 文件 / 约 1,460 行；共 8 个模块 |
+| 测试 | **98 个 JVM 单测 + 15 条设备端测试**（`app` / `core-data` / `core-ui` / `feature-sync`；设备端在 `app/src/androidTest`，含迁移 1→2、2→3 与私密隔离） |
 | 签名 | `keystore/timetrace-release.jks`（**必须另行备份**；丢失后无法覆盖安装） |
 | git | `C:\usedata\Git\cmd\git.exe`（不在 PATH）；每个功能一个提交，文档随代码同一提交 |
 
-> **工作区状态（2026-12-03）**：已含一批**未发版**修复——待办回收站、归档页、搜索结果「已归档」标记、待办删除撤销、「准时提醒」精确闹钟授权入口、同步密码解密失败自愈（见 HANDOFF §50）。上表的版本号与 APK 仍然只对应已发布的 **v0.8.7**；这批改动还没有提升版本号、没有重新出包。
+> **0.9.0 的主题是隐私备忘录**（方案 A：字段级加密 + 口令派生密钥）：`notes.isPrivate`（库 v3）+ vault（口令/恢复码/指纹三层包裹）+ 隐私页与私密编辑器 + 备份 v2 的 `vault` 段。设计稿 `docs/时迹-隐私加密方案.md`（§6 三个决策已拍板、§8 是实现记录）。实现前必须先读它，别在 UI 层做加密。
 
 **栏参数（0.8.7，两套，都没有遮罩）**：
 
@@ -39,14 +39,14 @@
 ## 3. 模块地图（8 个）
 
 ```
-app            主壳、导航、Application、设置页、WorkManager 维护任务
-core-data      Room 实体/DAO/仓库、DataStore 设置、AppContainer（手写 DI）、拼音表
+app            主壳、导航、Application、设置页、WorkManager 维护任务、自动上锁
+core-data      Room 实体/DAO/仓库、DataStore 设置、AppContainer（手写 DI）、拼音表、加密（security/VaultCrypto + VaultRepository）
 core-ui        主题（简约/M3/毛玻璃/液态玻璃）、TopChrome、Backdrop、Motion、VisualTuning
-feature-note   备忘录：列表（瀑布流/列表/紧凑）、编辑器（600ms 防抖自动保存）、回收站、搜索
-feature-todo   待办：日视图、左右滑手势、优先级、提醒（AlarmManager + 通知动作）、重复规则
+feature-note   备忘录：列表（瀑布流/列表/紧凑）、编辑器（600ms 防抖自动保存）、回收站、归档、搜索、隐私备忘录（页面层）
+feature-todo   待办：日视图、左右滑手势、优先级、提醒（AlarmManager + 通知动作）、重复规则、回收站
 feature-focus  专注：FocusTimer（结束时间戳计时）+ FocusService 前台服务 + 通知渠道
 feature-stats  统计：今日概览、热力图（月/年）、近 7 天、本周汇总、连续打卡
-feature-sync   坚果云 WebDAV 手动同步（SyncRepository + WebDavClient）
+feature-sync   坚果云 WebDAV 手动同步（SyncRepository + WebDavClient），私密备忘不进同步
 ```
 
 数据流：`Compose UI → ViewModel → Repository → Room / DataStore / AlarmManager / WorkManager`，UI 只读 StateFlow。
@@ -105,6 +105,7 @@ $aapt2 = 'C:\Users\Xietao\Documents\AndroidSDK\build-tools\36.0.0\aapt2.exe'
 13. **动效只有一处出处**（`core-ui/theme/Motion.kt`）；「减少动效」与系统「移除动画」是**或**关系。
 14. **热力图分级**：`level = ceil(value * 4 / maxValue)`，0 单独表示无数据。
 15. **默认视觉风格 = 简约**；高开销档选之前弹一次耗电提示，选过不再覆盖。
+16. **隐私备忘录 = 字段级加密 + 口令派生密钥**（`docs/时迹-隐私加密方案.md` 是权威设计）：`notes.isPrivate = 1` 的行只存 AES-GCM 密文（AAD = 备忘 id），明文只出现在解锁后的内存里；KEK 由口令 PBKDF2（200k）派生，随机 vault key 用 KEK 包裹后存 DataStore `timetrace_vault`，恢复码与指纹各包一层。**所有公开查询必须带 `AND isPrivate = 0`**；私密行不进坚果云同步、不进统计，只走备份（备份 v2 带 `vault` 段，换机用同一口令解开）。不要在 UI 层加密，也不要让明文落盘。
 
 ## 6. 常踩的坑（触发 → 症状 → 正确做法）
 
@@ -154,9 +155,9 @@ $aapt2 = 'C:\Users\Xietao\Documents\AndroidSDK\build-tools\36.0.0\aapt2.exe'
 |---|---|---|
 | `AGENTS.md` | 唯一入口（本文件） | 每次开工 |
 | `README.md` | 使用者视角：功能、安装、与需求文档的差异 | 第二次 |
-| `HANDOFF.md` | 历史 + 决策记录（只追加，2,700+ 行） | 按需：先读最新 §50，再 §49/§48/§47，以及 §5/§6/§39–§45 |
+| `HANDOFF.md` | 历史 + 决策记录（只追加，3,000+ 行） | 按需：先读最新 §51，再 §50/§49/§48，以及 §5/§6/§39–§45 |
 | `docs/时迹-开发文档.md` | 2026-09 原始需求快照（含已暂缓项） | 只在追产品意图时 |
-| `docs/时迹-隐私加密方案.md` | 隐私备忘录加密方案（**设计稿，未实现**） | 做隐私/加密前必读；开场就是待拍板的三个选择 |
+| `docs/时迹-隐私加密方案.md` | 隐私备忘录加密方案：**已实现**（0.9.0）。威胁模型、三个决策、备份/导入模型、实现记录 | 碰 `isPrivate` / vault / 备份格式前必读；§6 是拍板结果，§8 是文件清单 |
 | `docs/液态玻璃-改造手册.md` | 液态玻璃/毛玻璃的**改造地图**：参数出处、任务→改动点、症状→根因、验证判据 | 任何"栏更糊/更透/渐变带/高光/FAB"的样式需求，先读它，别读 `Backdrop.kt` 全文 |
 | `docs/液态玻璃-重构评估（Backdrop）.md` | 把液态玻璃换成 `Kyant0/AndroidLiquidGlass`（Backdrop 库）的**评估与三套方案**，含实测的工具链兼容性 | 用户再提"换那个液态玻璃库"时先读它，别重推（2.0.2 需 Kotlin 2.4 + compileSdk 37；1.0.6 实测可用） |
 | `docs/液态玻璃-升级方案（backdrop 2.0.2）.md` | 为用上 `backdrop 2.0.2`（完整效果）的**工具链升级清单与理由**：目标版本矩阵、为什么卡 Kotlin 2.4/compileSdk 37、分阶段步骤、风险与触发条件 | 只有真要升级工具链时读；结论是"AGP 9.5.3 仍捆 Kotlin 2.2.10，唯一通道是 9.6 alpha"，**纯视觉需求不需要升级** |
@@ -166,8 +167,8 @@ HANDOFF 关键节：§5 设计决定｜§6 坑｜§18 设备端测试｜§26/§2
 
 ## 8. 待办 / 暂缓（别当欠账去补）
 
-- **隐私备忘录**：用户已定"做真加密"，方案稿在 `docs/时迹-隐私加密方案.md`（推荐字段级加密 + 口令派生密钥；备份默认密文、明文导出要口令）。**实现前必须先答三个问题**（口令/生物识别主次、忘记口令怎么办、导出默认密文还是明文），没有拍板不要动 `notes` 表和备份格式。
-- **日记**：与隐私一起讨论，未定表结构（独立表 + 日历 vs 备忘扩展）。
+- **隐私备忘录**：**0.9.0 已实现**（见 §5 第 16 条与 `docs/时迹-隐私加密方案.md`）。还没做的三件：①"导出明文副本"（目前只能先取消私密）；②私密备忘进坚果云同步（要做需同步 `vault` 记录并处理两端口令冲突）；③指纹在真机上验证（模拟器无已录入指纹，只验证了口令与恢复码两条路）。
+- **日记**：与隐私一起讨论过，未定表结构（独立表 + 日历 vs 备忘扩展）。
 
 ### 8.1 功能评估候选（2026-12-01 盘点，按"够不够用"排序；第 1、6 条已修，其余未开工）
 
@@ -204,5 +205,7 @@ HANDOFF 关键节：§5 设计决定｜§6 坑｜§18 设备端测试｜§26/§2
 - 不要恢复 8 条模糊半径/染色滑杆（只保留渐变带宽度）。
 - 不要改 `focus_alert` 的渠道 id / 重要度。
 - 不要用 `Get-Content`/`Set-Content` 改含中文的源码或文档。
+- 不要把私密备忘的明文写进任何同步文件或备份（备份里只放密文 + `vault` 包裹参数）；也不要从公开查询里去掉 `AND isPrivate = 0`，那是唯一挡住"密文出现在列表/搜索/同步里"的东西。
+- 不要把 Keystore 生物识别包裹当成解锁的唯一路径：它换机就失效，口令派生（+ 恢复码）才是主路径。
 - 不要在 HANDOFF 中间插新节、不要"顺手重写"旧节；勘误用 ⚠️ 行首标注。
 - 不要把测试数/APK 体积同时写进 README 和 HANDOFF；数字只维护在本文件。

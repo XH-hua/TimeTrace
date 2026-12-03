@@ -2898,3 +2898,65 @@ id=4201 channel=focus_timer  importance=2 … flags=…|SILENT
 - **没有**提升 `versionCode` / `versionName`：这一轮不出包，根目录的 `TimeTrace-0.8.7-experimental-glass.apk` 仍然是已发布的那份二进制；工作区里的这些修复还没进任何 APK。要不要发 0.9.0 由用户决定。
 - 改动按 `fix(todo)` / `fix(note)` / `fix(settings)` 三个提交入库（`docs(glass)` 单独一个提交收上一轮的评估稿）；仓库没有配 remote，所以没有任何推送。
 
+## 51. v0.9.0 — 隐私备忘录（方案 A：字段级加密 + 口令派生密钥）
+
+### 51.1 用户拍板了什么
+
+- **方案 A**（字段级加密 + 口令派生密钥），不是 SQLCipher 整库加密、也不是单文件 vault。
+- **忘记口令 → 一次性恢复码**（32 字符、8 组、只显示一次；不做密保问题）。
+- **导出默认密文**；导入回到私密便签。用户问"整库替换的话，是不是要用导出那台设备的口令解锁"——**是**，这就是方案 A 的跨设备故事：备份里带的是「用口令包裹过的 vault key」，不是明文 key，所以换机/重装后用同一个口令（或恢复码）就能解开。
+- **0.9 私密备忘不参与坚果云同步**（同步文件保持明文 JSON，私密行两个方向都被过滤）。
+- **生物识别 0.9 就做**（指纹/面容只解 Keystore 里的一层包裹，不改主口令）。
+
+导入模型最终选了「**备份带包裹参数、导入原样接管**」：密文不重算、导入前不要求本机已有口令；代价是导入后本机旧口令作废（`vault` 记录被文件里的替换）。另一条路（导入时用源口令解密、再用本机口令重加密）更"本地优先"，但导入时必须先在本机设好口令、且明文会在导入过程中短暂驻留内存，所以没选。
+
+### 51.2 数据层
+
+- `notes.isPrivate`（0/1）+ **MIGRATION_2_3**（库 v2→v3，纯加列、默认 0），设备端迁移测试新增一条：v2 库里的旧备忘升上来之后仍是 `isPrivate = 0`。
+- `NoteDao`：**所有公开查询**加 `AND isPrivate = 0`（三种排序、归档、回收站、回收站计数、SQL 搜索、拼音内存索引、`dirtyNotes`）；新增 `observePrivate` / `observePrivateTrash` / `observePrivateCount` / `setPrivate` / `emptyPrivateTrash`。`emptyTrash` 也收窄成只清公开回收站。
+- 新增 `PrivateNoteRepository`：唯一读写私密行的入口，读时解密、写时加密（AAD = 备忘 id，密文不能换行/重放），另有 `makePrivate` / `makePublic` 负责单条备忘在两边迁移。
+- `SyncRepository`：上传与下载两个方向都过滤 `isPrivate` 行——私密备忘不上云，云端就算有也不会被拉下来变成"密文备忘"。
+
+### 51.3 Vault（`core-data/security/`）
+
+- `VaultCrypto`：PBKDF2-HMAC-SHA256（200k 次）派生 KEK；AES-256-GCM，输出 `v1:` + Base64(iv|ct)，`open` 任何失败都返回 null（不抛）；恢复码生成/归一化；20 条纯 JVM 测试。
+- `VaultRepository`：DataStore 文件 `timetrace_vault`（与设置分开，Auto Backup 单独恢复也不会碰 Keystore）；三份包裹——口令（KEK）、恢复码（独立 salt）、指纹（AndroidKeyStore 里 `setUserAuthenticationRequired(true)` 的密钥）。`state: StateFlow<VaultState>`（NotConfigured / Locked / Unlocked）、`sessionKey` 只在解锁时非空、`lock()` 即 wipe、`autoLockIfIdle()` 默认 5 分钟。
+- `exportMeta()` / `adoptFromBackup()` 给备份用：前者只吐包裹参数；后者整体替换并把状态置 Locked，同时清掉旧的本机指纹包裹。
+- Base64 用 `java.util.Base64` 而不是 `android.util.Base64`——后者在 JVM 单测里是未 mock 的桩。
+
+### 51.4 备份格式 v2
+
+- `version: 2`，notes 每行多一个 `isPrivate`，顶层多一个可选 `vault` 段（kdf/iterations/salt + 口令包裹 + 恢复码包裹）。
+- 私密备忘在文件里是密文；**实测**导出文件搜不到任何明文标题/正文。
+- `BackupImporter` 先做整库替换的数据库事务，**成功之后**才 `adoptFromBackup()`——导入失败不能让 vault 和行对不上。
+- 导入确认对话框补了一段：私密内容会被文件里的替换，导入后要用导出那台的口令（或恢复码）。
+- 导入完成的提示会写"其中私密 N 条"。
+
+### 51.5 页面
+
+- 新增 `PrivacyScreen`（三态：设置口令+恢复码弹窗 / 上锁面板+口令·恢复码·指纹 / 已解锁列表+私密搜索+私密回收站+上锁）与 `PrivateEditorScreen`（标题+正文、600ms 防抖保存、删除、取消私密）。两页都 `FLAG_SECURE`，用**引用计数**而不是逐屏 add/clear——NavHost 转场期间上一屏还在组合里，朴素写法会把编辑器刚加的 flag 清掉。
+- 入口：备忘录顶栏锁图标、设置 · 数据与备份 → 隐私备忘录、列表长按 → 设为私密。
+- `VaultAutoLock`（app 模块）：`ON_STOP` 记时间、`ON_START` 检查是否超窗；冷启动本来就从 Locked 开始。
+- 生物识别用系统框架 `android.hardware.biometrics.BiometricPrompt`（API 28+，低于 28 不显示入口），没有引 `androidx.biometric`——那个要 `FragmentActivity`，而主界面是 `ComponentActivity`。
+
+### 51.6 验证
+
+- **98 个 JVM 单测全绿**（新增 VaultCryptoTest 20 条 + EntityJson 的 `isPrivate` 往返 1 条）。
+- **15 条设备端测试全绿**（新增 2→3 迁移、私密隔离 2 条：公开列表/搜索/回收站/`dirtyNotes` 都看不见私密行，公开回收站计数为 0）。
+- `:app:lintDebug` **0 error**，警告集合与 0.8.7 时相同（NewerVersionAvailable×5、GradleDependency×2、OldTargetApi、AutoboxingStateCreation；hint 是 ObsoleteSdkInt），没有新增。
+- 模拟器（debug 包）走完了整条链路：
+  建 vault（口令 `test12345`）→ 恢复码弹窗 → 新建私密备忘 → **数据库里是 `v1:` 开头的密文**（`run-as ... sqlite3` 查过）→ 公开列表/搜索都找不到它 → 长按普通备忘「设为私密」后它从列表消失、行变成密文 → 上锁后页面只剩解锁面板 → 错口令提示「口令不对」→ 对口令解锁 → 导出备份（文件里有 `vault` 段与 `isPrivate: true`，没有明文）→ 导入同一文件（提示"其中私密 2 条"）→ vault 变成 Locked → 用同一口令解锁，两条私密备忘原样回来 → 用恢复码重设成新口令并拿到新恢复码 → 用新口令解锁成功。
+- ⚠️ **实测抓到一个必崩的 bug**：`USE_BIOMETRIC` 权限没在清单里时，`BiometricManager.canAuthenticate()` 直接抛 `SecurityException`，隐私页一打开就崩（logcat 有完整栈）。已补权限（`USE_BIOMETRIC` + API 28 用的 `USE_FINGERPRINT`），并给能力检测加了 `runCatching`——探测能力这种事永远不该让页面挂掉。
+- Release 0.9.0 冒烟：安装、启动、隐私页渲染正常；**隐私页与私密编辑器下 `screencap` 全黑**（FLAG_SECURE 生效），返回普通页面后截图恢复正常。
+- 没验证：指纹在真机上的实际弹窗（模拟器没有已录入指纹，两条指纹分支只做了编译与 `canAuthenticate` 校验）；"后台超过 5 分钟自动上锁"没有真的等 5 分钟；导入后旧口令失效的负向用例没跑（只验证了新口令正确时能开）。
+
+### 51.7 产物 / 版本
+
+- `versionCode 37 → 38`，`versionName 0.8.7 → 0.9.0`，产物 `TimeTrace-0.9.0-privacy.apk`（release，已签名，**2,251,319 B / 2.15 MiB**；比 0.8.7 大 ~82 KB，基本是 vault/隐私页与那几个图标）。
+- AVD 现在装的是 **release 0.9.0**；数据在跑 `connectedDebugAndroidTest` 时被清空，之后手动建了一个测试 vault（口令 `rel12345678`，恢复码 `KRXQ-M2RN-6483-AW3X-PH2Y-GFCK-TY9N-HZ2D`）与一条私密备忘 `release-secret`。release 包不能 `run-as`，要查库得装 debug。
+
+### 51.8 这轮没做的
+
+见 AGENTS §8：「导出明文副本」、私密备忘进云同步（要同步 `vault` 记录 + 两端口令冲突规则）、指纹真机验证。日记仍未开工。
+
+
