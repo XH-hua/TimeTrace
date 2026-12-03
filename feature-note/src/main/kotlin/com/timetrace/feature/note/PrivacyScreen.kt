@@ -422,6 +422,14 @@ private fun LockedPanel(
     onRecovery: () -> Unit
 ) {
     var passphrase by remember { mutableStateOf("") }
+    val fingerprintFirst = biometricEnabled && biometricSupported
+
+    // Fingerprint is the intended way in, so the prompt opens as soon as the locked page
+    // appears — the same visit the user just locked. Keyed on availability only, so a cancel
+    // or a failed attempt does not immediately fire a second prompt.
+    LaunchedEffect(fingerprintFirst) {
+        if (fingerprintFirst) onBiometric()
+    }
 
     Column(
         modifier = Modifier
@@ -443,11 +451,34 @@ private fun LockedPanel(
         // No count, no titles, no summaries: while locked the page must not even confirm
         // that a private memo exists.
         Text(
-            "输入口令解锁隐私备忘",
+            "验证后才能查看私密备忘",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Spacer(Modifier.height(24.dp))
+
+        if (fingerprintFirst) {
+            Button(
+                onClick = onBiometric,
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(
+                    Icons.Filled.Fingerprint,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text("用指纹解锁")
+            }
+            Spacer(Modifier.height(16.dp))
+            Text(
+                "或输入口令",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(8.dp))
+        }
 
         OutlinedTextField(
             value = passphrase,
@@ -468,23 +499,6 @@ private fun LockedPanel(
                 CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
             } else {
                 Text("解锁")
-            }
-        }
-
-        if (biometricEnabled && biometricSupported) {
-            Spacer(Modifier.height(8.dp))
-            OutlinedButton(
-                onClick = onBiometric,
-                enabled = !busy,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Icon(
-                    Icons.Filled.Fingerprint,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(Modifier.width(8.dp))
-                Text("用指纹解锁")
             }
         }
 

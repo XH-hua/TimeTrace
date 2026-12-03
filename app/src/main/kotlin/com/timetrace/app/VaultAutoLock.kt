@@ -12,10 +12,17 @@ import kotlinx.coroutines.launch
 /**
  * 隐私备忘录 · 自动上锁.
  *
- * Leaving the app records the moment; coming back asks the vault whether it has been in the
- * background longer than its idle window and locks it if so. Driving this from the
- * lifecycle rather than a running timer also covers process death: a cold start is simply
- * "very long in the background", and the vault starts locked anyway.
+ * 0.9.1: the vault is unlocked for one visit only. Two triggers force re-authentication:
+ *
+ *  - leaving the privacy pages (handled in [com.timetrace.app.AppShell], where the route is
+ *    known); and
+ *  - the app going to the background at all — switching to another app from the privacy page
+ *    and coming back asks for the fingerprint again. The old 5-minute idle window silently
+ *    kept the key warm while the user was somewhere else, which is exactly the window this
+ *    closes.
+ *
+ * ON_START still calls autoLockIfIdle as a belt-and-braces check for the case where the
+ * process was frozen without a matching ON_STOP.
  */
 @Composable
 fun VaultAutoLock(vault: VaultRepository) {
@@ -25,7 +32,7 @@ fun VaultAutoLock(vault: VaultRepository) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_START -> scope.launch { vault.autoLockIfIdle() }
-                Lifecycle.Event.ON_STOP -> vault.touch()
+                Lifecycle.Event.ON_STOP -> vault.lock()
                 else -> Unit
             }
         }
