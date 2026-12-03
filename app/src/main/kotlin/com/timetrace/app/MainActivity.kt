@@ -314,6 +314,19 @@ private fun AppShell(container: AppContainer, syncRepository: SyncRepository) {
     val currentRoute = backStackEntry?.destination?.route
     val showBottomBar = Routes.tabs.any { currentRoute?.startsWith(it) == true }
 
+    // 隐私备忘录: one visit, one unlock. Leaving the privacy pages (back to the list, or the
+    // bottom bar) locks the vault immediately, so the next visit needs the fingerprint or
+    // passphrase again. The private editor is part of the section: opening a memo and coming
+    // back must not throw the key away, which is why this watches the route prefix rather
+    // than the individual screens.
+    val inPrivacySection = currentRoute != null &&
+        (currentRoute.startsWith(Routes.PRIVACY) || currentRoute.startsWith(Routes.PRIVATE_EDITOR))
+    var wasInPrivacySection by remember { mutableStateOf(false) }
+    LaunchedEffect(inPrivacySection) {
+        if (wasInPrivacySection && !inPrivacySection) container.vault.lock()
+        wasInPrivacySection = inPrivacySection
+    }
+
     // A todo can hand a task over to the pomodoro through this one-shot signal.
     var pendingFocusTodoId by remember { mutableStateOf<String?>(null) }
 
