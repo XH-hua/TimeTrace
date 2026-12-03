@@ -58,13 +58,13 @@ interface TodoDao {
     @Query("DELETE FROM todos WHERE isDeleted = 1")
     suspend fun emptyTrash()
 
+    /** Removes trash entries older than the retention window. See NoteDao.purgeTrashBefore. */
+    @Query("DELETE FROM todos WHERE isDeleted = 1 AND deletedAt IS NOT NULL AND deletedAt < :cutoff")
+    suspend fun purgeTrashBefore(cutoff: Long)
+
     @Transaction
     @Query("SELECT * FROM todos WHERE isDeleted = 1 ORDER BY deletedAt DESC")
     fun observeTrash(): Flow<List<TodoWithTags>>
-
-    @Transaction
-    @Query("SELECT * FROM todos ORDER BY date DESC LIMIT :limit")
-    fun observeRecent(limit: Int): Flow<List<TodoWithTags>>
 
     @Transaction
     @Query(

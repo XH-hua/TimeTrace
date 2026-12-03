@@ -25,6 +25,13 @@ data class TodoDayUiState(
     val doneCount: Int get() = completed.size
 }
 
+/**
+ * A transient message for the snackbar. [canUndo] makes the host offer 撤销, which the
+ * view model resolves through [TodoDayViewModel.undoDelete] — the row is already gone
+ * from the list by then, so the action has to live here rather than on the row.
+ */
+data class TodoMessage(val text: String, val canUndo: Boolean = false)
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class TodoDayViewModel(private val todoRepository: TodoRepository) : ViewModel() {
 
@@ -34,8 +41,11 @@ class TodoDayViewModel(private val todoRepository: TodoRepository) : ViewModel()
     private val _collapsed = MutableStateFlow(false)
 
     /** Emits when an action needs to tell the user something. */
-    private val _messages = MutableStateFlow<String?>(null)
-    val messages: StateFlow<String?> = _messages.asStateFlow()
+    private val _messages = MutableStateFlow<TodoMessage?>(null)
+    val messages: StateFlow<TodoMessage?> = _messages.asStateFlow()
+
+    /** The last todo moved to the trash, kept so the snackbar's 撤销 can bring it back. */
+    private var lastDeletedId: String? = null
 
     val uiState: StateFlow<TodoDayUiState> = combine(
         _date.flatMapLatest { todoRepository.observeByDate(it) },
@@ -62,7 +72,16 @@ class TodoDayViewModel(private val todoRepository: TodoRepository) : ViewModel()
 
     fun delete(id: String) = viewModelScope.launch {
         todoRepository.moveToTrash(id)
-        _messages.value = "已删除待办"
+        lastDeletedId = id
+        _messages.value = TodoMessage("已删除待办", canUndo = true)
+    }
+
+    /** The snackbar action for [delete]; a trashed todo keeps its id, so it can come back. */
+    fun undoDelete() = viewModelScope.launch {
+        val id = lastDeletedId ?: return@launch
+        todoRepository.restore(id)
+        lastDeletedId = null
+        _messages.value = TodoMessage("已恢复")
     }
 
     /** 过期自动顺延: pushes everything unfinished from before today onto today. */
@@ -70,7 +89,11 @@ class TodoDayViewModel(private val todoRepository: TodoRepository) : ViewModel()
         val today = TimeUtils.today()
         val moved = todoRepository.pendingTodos().filter { it.date < today }
         moved.forEach { todoRepository.moveToDate(it.id, today) }
-        _messages.value = if (moved.isEmpty()) "没有需要顺延的待办" else "已顺延 ${moved.size} 条待办"
+        _messages.value = if (moved.isEmpty()) {
+            TodoMessage("没有需要顺延的待办")
+        } else {
+            TodoMessage("已顺延 ${moved.size} 条待办")
+        }
     }
 
     fun consumeMessage() { _messages.value = null }
