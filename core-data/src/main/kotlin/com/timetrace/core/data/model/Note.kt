@@ -24,6 +24,11 @@ data class Note(
     val color: NoteColor = NoteColor.NONE,
     /** Owning folder, or null for 未分类. */
     val folderId: String? = null,
+    /**
+     * A private memo: [title] and [content] are ciphertext on disk and only the privacy
+     * page can read them. Every public query filters these rows out.
+     */
+    val isPrivate: Boolean = false,
     val tags: List<Tag> = emptyList()
 ) {
     /** First non-blank line of the body, for the card summary. */

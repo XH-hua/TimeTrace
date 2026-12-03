@@ -27,6 +27,7 @@ class EntityJsonTest {
             reminderAt = null,
             color = 3,
             folderId = "f1",
+            isPrivate = false,
             remoteEtag = "ignored",
             lastSyncedAt = 42L,
             isDirty = false
@@ -50,9 +51,38 @@ class EntityJsonTest {
         assertEquals(true, decoded.isDirty)
     }
 
+    /**
+     * A private memo's flag has to survive the trip, or a restore turns ciphertext into a
+     * normal memo that the list shows as garbage and that can never be decrypted again.
+     */
     @Test
-    fun todoRoundTrips() {
-        val original = TodoEntity(
+    fun privateFlagRoundTrips() {
+        val original = NoteEntity(
+            id = "p1",
+            title = "v1:aaa",
+            content = "v1:bbb",
+            createdAt = 1L,
+            updatedAt = 2L,
+            isPinned = false,
+            isArchived = false,
+            isDeleted = false,
+            deletedAt = null,
+            reminderAt = null,
+            color = 0,
+            folderId = null,
+            isPrivate = true,
+            remoteEtag = null,
+            lastSyncedAt = null,
+            isDirty = true
+        )
+        val (decoded, _) = EntityJson.parseNote(EntityJson.noteToJson(original, emptyList()))
+
+        assertEquals(true, decoded.isPrivate)
+        assertEquals("v1:aaa", decoded.title)
+    }
+
+    @Test
+    fun todoRoundTrips() {        val original = TodoEntity(
             id = "t1",
             title = "买菜",
             note = "西红柿",

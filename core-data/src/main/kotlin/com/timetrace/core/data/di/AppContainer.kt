@@ -8,9 +8,11 @@ import com.timetrace.core.data.local.TimeTraceDatabase
 import com.timetrace.core.data.repository.FocusRepository
 import com.timetrace.core.data.repository.FolderRepository
 import com.timetrace.core.data.repository.NoteRepository
+import com.timetrace.core.data.repository.PrivateNoteRepository
 import com.timetrace.core.data.repository.TagRepository
 import com.timetrace.core.data.repository.TodoReminderScheduler
 import com.timetrace.core.data.repository.TodoRepository
+import com.timetrace.core.data.security.VaultRepository
 import com.timetrace.core.data.settings.SettingsRepository
 
 /**
@@ -37,14 +39,25 @@ class AppContainer(
             todoDao = database.todoDao(),
             focusDao = database.focusDao(),
             tagDao = database.tagDao(),
-            folderDao = database.folderDao()
+            folderDao = database.folderDao(),
+            vault = vault
         )
     }
 
     /** Restores a file written by [backup]. */
-    val restore: BackupImporter by lazy { BackupImporter(database) }
+    val restore: BackupImporter by lazy { BackupImporter(database, vault) }
+
+    /**
+     * 隐私备忘录 key material and lock state. Lives above the repositories because both
+     * 隐私 page and the backup importer have to move it around together with the rows.
+     */
+    val vault: VaultRepository by lazy { VaultRepository(appContext) }
 
     val notes: NoteRepository by lazy { NoteRepository(database.noteDao(), database.tagDao()) }
+    /** The only way to read or write private memos; see [PrivateNoteRepository]. */
+    val privateNotes: PrivateNoteRepository by lazy {
+        PrivateNoteRepository(database.noteDao(), vault)
+    }
     val todos: TodoRepository by lazy {
         TodoRepository(database.todoDao(), reminderScheduler)
     }
