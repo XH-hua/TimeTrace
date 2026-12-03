@@ -59,6 +59,30 @@ class MigrationTest {
         }
     }
 
+    /**
+     * 隐私备忘录. The column is additive and defaults to 0, so every memo that existed before
+     * the upgrade has to come out visible and non-private — a wrong default would either hide
+     * memos or claim they are encrypted when they are not.
+     */
+    @Test
+    fun migrate2To3AddsPrivateFlagWithoutTouchingRows() {
+        helper.createDatabase(DB, 2).use { db ->
+            db.execSQL(
+                "INSERT INTO notes (id,title,content,createdAt,updatedAt,isPinned,isArchived," +
+                    "isDeleted,deletedAt,reminderAt,color,folderId,remoteEtag,lastSyncedAt,isDirty) " +
+                    "VALUES ('n1','旧便签','正文',1,2,0,0,0,NULL,NULL,0,NULL,NULL,NULL,1)"
+            )
+        }
+
+        helper.runMigrationsAndValidate(DB, 3, true, TimeTraceDatabase.MIGRATION_2_3).use { db ->
+            db.query("SELECT title, isPrivate FROM notes").use { cursor ->
+                assertTrue("the existing memo must survive", cursor.moveToFirst())
+                assertEquals("旧便签", cursor.getString(0))
+                assertEquals("and must not become private", 0, cursor.getInt(1))
+            }
+        }
+    }
+
     private companion object {
         const val DB = "migration-test.db"
     }

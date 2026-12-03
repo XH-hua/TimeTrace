@@ -33,7 +33,8 @@ class SettingsScreenTest {
                     onOpenSection = onOpen,
                     onOpenTrash = {},
                     onOpenTodoTrash = {},
-                    onOpenArchive = {}
+                    onOpenArchive = {},
+                    onOpenPrivacy = {}
                 )
             }
         }

@@ -6,6 +6,11 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- 设置 · 仅 Wi-Fi 同步 -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- 隐私备忘录: 指纹/面容只用来解开 vault key 的那一层 Keystore 包裹。没有这条时
+         BiometricManager.canAuthenticate() 会直接抛 SecurityException（实测崩溃过一次）。 -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <!-- API 28 用已废弃的 FingerprintManager 做能力检测，同样需要这条旧权限。 -->
+    <uses-permission android:name="android.permission.USE_FINGERPRINT" />
 
     <application
         android:name=".TimeTraceApp"

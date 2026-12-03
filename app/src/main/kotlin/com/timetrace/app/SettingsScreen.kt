@@ -136,7 +136,8 @@ fun SettingsScreen(
     onOpenSection: (SettingsSection) -> Unit,
     onOpenTrash: () -> Unit,
     onOpenTodoTrash: () -> Unit,
-    onOpenArchive: () -> Unit
+    onOpenArchive: () -> Unit,
+    onOpenPrivacy: () -> Unit
 ) {
     val settings by settingsRepository.settings
         .collectAsStateWithLifecycle(initialValue = AppSettings())
@@ -179,7 +180,9 @@ fun SettingsScreen(
                     input.readBytes().toString(Charsets.UTF_8)
                 } ?: error("无法读取所选文件")
                 val summary = backupImporter.import(text)
-                "已恢复 " + summary.notes + " 条备忘、" + summary.todos + " 条待办、" +
+                "已恢复 " + summary.notes + " 条备忘" +
+                    (if (summary.privateNotes > 0) "（其中私密 " + summary.privateNotes + " 条）" else "") +
+                    "、" + summary.todos + " 条待办、" +
                     summary.focusSessions + " 条专注记录、" + summary.tags + " 个标签"
             }.getOrElse { "导入失败：" + (it.message ?: "未知错误") }
             snackbarHostState.showSnackbar(message)
@@ -228,6 +231,7 @@ fun SettingsScreen(
                     onOpenTrash = onOpenTrash,
                     onOpenTodoTrash = onOpenTodoTrash,
                     onOpenArchive = onOpenArchive,
+                    onOpenPrivacy = onOpenPrivacy,
                     onExport = {
                         exportLauncher.launch(
                             "timetrace-backup-" + java.time.LocalDate.now() + ".json"
@@ -257,6 +261,8 @@ fun SettingsScreen(
                 Text(
                     "导入会用文件内容替换当前的全部数据：备忘录、待办、标签和专注记录\n" +
                         "都会被覆盖，回收站里的内容也一起替换。\n\n" +
+                        "隐私备忘录也会被文件里的内容替换，连同解锁用的口令参数——导入后要\n" +
+                        "用导出那台设备的口令（或恢复码）解锁，本机原来的口令不再适用。\n\n" +
                         "这个操作无法撤销，建议先导出一份当前数据。"
                 )
             },
@@ -1089,9 +1095,20 @@ private fun ColumnScope.DataSection(
     onOpenTrash: () -> Unit,
     onOpenTodoTrash: () -> Unit,
     onOpenArchive: () -> Unit,
+    onOpenPrivacy: () -> Unit,
     onExport: () -> Unit,
     onImport: () -> Unit
 ) {
+    SectionHeader(title = "隐私")
+    SettingsRow(
+        title = "隐私备忘录",
+        subtitle = "口令加密的私密备忘；锁定后连有多少条都不显示",
+        onClick = onOpenPrivacy,
+        trailing = { Icon(Icons.Filled.ChevronRight, contentDescription = null) }
+    )
+
+    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
     SectionHeader(title = "回收站")
     SettingsRow(
         title = "备忘回收站",

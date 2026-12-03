@@ -96,6 +96,8 @@ import com.timetrace.feature.note.ArchiveScreen
 import com.timetrace.feature.note.NoteEditorScreen
 import com.timetrace.feature.note.NoteListScreen
 import com.timetrace.feature.note.NoteTrashScreen
+import com.timetrace.feature.note.PrivacyScreen
+import com.timetrace.feature.note.PrivateEditorScreen
 import com.timetrace.feature.note.SearchScreen
 import com.timetrace.feature.stats.StatsScreen
 import com.timetrace.feature.sync.SyncRepository
@@ -112,6 +114,9 @@ class MainActivity : ComponentActivity() {
         setContent {
             val settings by container.settings.settings
                 .collectAsStateWithLifecycle(initialValue = AppSettings())
+            // 隐私备忘录: leaving the app records the moment, coming back locks the vault if it
+            // has been in the background longer than the window. See VaultRepository.
+            VaultAutoLock(container.vault)
             // One tuning snapshot for the whole app: the bars and the FAB read it, the
             // developer page writes through the repository. It is rebuilt from the persisted
             // numbers, so a value survives a restart, and a slider drag travels the same path
@@ -440,9 +445,12 @@ private fun AppShell(container: AppContainer, syncRepository: SyncRepository) {
                         todoRepository = container.todos,
                         settingsRepository = container.settings,
                         folderRepository = container.folders,
+                        vault = container.vault,
+                        privateNoteRepository = container.privateNotes,
                         onOpenNote = { id -> navController.navigate(Routes.noteEditor(id)) },
                         onCreateNote = { folderId -> navController.navigate(Routes.noteEditor(null, folderId)) },
                         onOpenSearch = { navController.navigate(Routes.NOTE_SEARCH) },
+                        onOpenPrivacy = { navController.navigate(Routes.PRIVACY) },
                         onOpenSettings = { navController.navigate(Routes.SETTINGS) }
                     )
                 }
@@ -509,6 +517,25 @@ private fun AppShell(container: AppContainer, syncRepository: SyncRepository) {
                     ArchiveScreen(
                         noteRepository = container.notes,
                         onOpenNote = { id -> navController.navigate(Routes.noteEditor(id)) },
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+
+                // 隐私备忘录: a locked vault only shows the unlock panel; the page owns
+                // FLAG_SECURE and the auto-lock countdown.
+                composable(Routes.PRIVACY) {
+                    PrivacyScreen(
+                        vault = container.vault,
+                        privateNotes = container.privateNotes,
+                        onOpenNote = { id -> navController.navigate(Routes.privateEditor(id)) },
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+
+                composable("${Routes.PRIVATE_EDITOR}?${Routes.ARG_NOTE_ID}={${Routes.ARG_NOTE_ID}}") { entry ->
+                    PrivateEditorScreen(
+                        privateNotes = container.privateNotes,
+                        noteId = entry.arguments?.getString(Routes.ARG_NOTE_ID).orEmpty(),
                         onBack = { navController.popBackStack() }
                     )
                 }
@@ -591,7 +618,8 @@ private fun AppShell(container: AppContainer, syncRepository: SyncRepository) {
                             onOpenSection = { navController.navigate(it.route) },
                             onOpenTrash = { navController.navigate(Routes.NOTE_TRASH) },
                             onOpenTodoTrash = { navController.navigate(Routes.TODO_TRASH) },
-                            onOpenArchive = { navController.navigate(Routes.NOTE_ARCHIVE) }
+                            onOpenArchive = { navController.navigate(Routes.NOTE_ARCHIVE) },
+                            onOpenPrivacy = { navController.navigate(Routes.PRIVACY) }
                         )
                     }
                 }
