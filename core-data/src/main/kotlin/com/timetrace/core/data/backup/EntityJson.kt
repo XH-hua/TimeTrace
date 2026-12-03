@@ -31,6 +31,10 @@ object EntityJson {
         "reminderAt" to nullable(entity.reminderAt),
         "color" to num(entity.color),
         "folderId" to nullableString(entity.folderId),
+        // Private memos travel as their ciphertext, with the flag that says so. A backup
+        // written without it would import the ciphertext as a normal memo: unreadable in
+        // the list and impossible to decrypt later.
+        "isPrivate" to bool(entity.isPrivate),
         "tagIds" to strArray(tagIds)
     )
 
@@ -117,6 +121,7 @@ object EntityJson {
             reminderAt = o.long("reminderAt"),
             color = o.int("color") ?: 0,
             folderId = o.str("folderId"),
+            isPrivate = o.bool("isPrivate") ?: false,
             remoteEtag = null,
             lastSyncedAt = null,
             isDirty = true

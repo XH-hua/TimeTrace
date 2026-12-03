@@ -297,10 +297,15 @@ class SyncRepository(
         val noteDao = database.noteDao()
         val tagDao = database.tagDao()
 
-        val localRows = noteDao.allWithTags()
+        // 隐私备忘录 never leaves the device: the row is ciphertext for a key the cloud has
+        // no business holding, and without the vault record a second device could not read
+        // it anyway. Filtering both directions also stops an older build's file from being
+        // pulled in as an ordinary memo. See docs/时迹-隐私加密方案.md §4.
+        val localRows = noteDao.allWithTags().filterNot { it.note.isPrivate }
         val localById = localRows.associateBy { it.note.id }
         val remoteRows = if (download) {
             readKind(client, folder, KIND_NOTES) { EntityJson.noteFromObj(it) }
+                ?.filterNot { it.first.isPrivate }
         } else {
             null
         }

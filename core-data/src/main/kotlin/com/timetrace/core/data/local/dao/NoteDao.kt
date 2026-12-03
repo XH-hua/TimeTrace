@@ -13,23 +13,23 @@ import kotlinx.coroutines.flow.Flow
 interface NoteDao {
 
     @Transaction
-    @Query("SELECT * FROM notes WHERE isDeleted = 0 AND isArchived = 0 ORDER BY isPinned DESC, updatedAt DESC")
+    @Query("SELECT * FROM notes WHERE isDeleted = 0 AND isArchived = 0 AND isPrivate = 0 ORDER BY isPinned DESC, updatedAt DESC")
     fun observeActiveByUpdated(): Flow<List<NoteWithTags>>
 
     @Transaction
-    @Query("SELECT * FROM notes WHERE isDeleted = 0 AND isArchived = 0 ORDER BY isPinned DESC, createdAt DESC")
+    @Query("SELECT * FROM notes WHERE isDeleted = 0 AND isArchived = 0 AND isPrivate = 0 ORDER BY isPinned DESC, createdAt DESC")
     fun observeActiveByCreated(): Flow<List<NoteWithTags>>
 
     @Transaction
-    @Query("SELECT * FROM notes WHERE isDeleted = 0 AND isArchived = 0 ORDER BY isPinned DESC, title COLLATE NOCASE ASC")
+    @Query("SELECT * FROM notes WHERE isDeleted = 0 AND isArchived = 0 AND isPrivate = 0 ORDER BY isPinned DESC, title COLLATE NOCASE ASC")
     fun observeActiveByTitle(): Flow<List<NoteWithTags>>
 
     @Transaction
-    @Query("SELECT * FROM notes WHERE isArchived = 1 AND isDeleted = 0 ORDER BY updatedAt DESC")
+    @Query("SELECT * FROM notes WHERE isArchived = 1 AND isDeleted = 0 AND isPrivate = 0 ORDER BY updatedAt DESC")
     fun observeArchived(): Flow<List<NoteWithTags>>
 
     @Transaction
-    @Query("SELECT * FROM notes WHERE isDeleted = 1 ORDER BY deletedAt DESC")
+    @Query("SELECT * FROM notes WHERE isDeleted = 1 AND isPrivate = 0 ORDER BY deletedAt DESC")
     fun observeTrash(): Flow<List<NoteWithTags>>
 
     @Transaction
@@ -43,7 +43,7 @@ interface NoteDao {
     @Query("SELECT * FROM notes WHERE id = :id")
     suspend fun findWithTags(id: String): NoteWithTags?
 
-    @Query("SELECT COUNT(*) FROM notes WHERE isDeleted = 1")
+    @Query("SELECT COUNT(*) FROM notes WHERE isDeleted = 1 AND isPrivate = 0")
     fun observeTrashCount(): Flow<Int>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -75,7 +75,8 @@ interface NoteDao {
     @Query("DELETE FROM notes WHERE id = :id")
     suspend fun hardDelete(id: String)
 
-    @Query("DELETE FROM notes WHERE isDeleted = 1")
+    /** Empties the **public** recycle bin; the private one has its own [emptyPrivateTrash]. */
+    @Query("DELETE FROM notes WHERE isDeleted = 1 AND isPrivate = 0")
     suspend fun emptyTrash()
 
     /** Removes trash entries older than the retention window (see 设置 · 回收站自动清理). */
@@ -87,6 +88,7 @@ interface NoteDao {
         """
         SELECT * FROM notes
         WHERE isDeleted = 0
+          AND isPrivate = 0
           AND (:t1 = '' OR title LIKE '%' || :t1 || '%' OR content LIKE '%' || :t1 || '%')
           AND (:t2 = '' OR title LIKE '%' || :t2 || '%' OR content LIKE '%' || :t2 || '%')
           AND (:t3 = '' OR title LIKE '%' || :t3 || '%' OR content LIKE '%' || :t3 || '%')
@@ -108,11 +110,37 @@ interface NoteDao {
      * the same as that query's so the two paths return comparable lists.
      */
     @Transaction
-    @Query("SELECT * FROM notes WHERE isDeleted = 0 ORDER BY isPinned DESC, updatedAt DESC")
+    @Query("SELECT * FROM notes WHERE isDeleted = 0 AND isPrivate = 0 ORDER BY isPinned DESC, updatedAt DESC")
     fun observeSearchable(): Flow<List<NoteWithTags>>
 
-    @Query("SELECT * FROM notes WHERE isDirty = 1")
+    @Query("SELECT * FROM notes WHERE isDirty = 1 AND isPrivate = 0")
     suspend fun dirtyNotes(): List<NoteEntity>
+
+    // ---- 隐私备忘录 ---------------------------------------------------------------
+    //
+    // Everything above excludes isPrivate rows; these are the only queries that see them.
+    // Private rows carry ciphertext in title/content, so only PrivateNoteRepository may
+    // call these — it decrypts with the unlocked vault key and re-encrypts on the way in.
+
+    /** Undeleted private memos, newest first. */
+    @Transaction
+    @Query("SELECT * FROM notes WHERE isPrivate = 1 AND isDeleted = 0 ORDER BY updatedAt DESC")
+    fun observePrivate(): Flow<List<NoteWithTags>>
+
+    /** The private recycle bin. Kept out of the public one so a locked device never shows it. */
+    @Transaction
+    @Query("SELECT * FROM notes WHERE isPrivate = 1 AND isDeleted = 1 ORDER BY deletedAt DESC")
+    fun observePrivateTrash(): Flow<List<NoteWithTags>>
+
+    @Query("SELECT COUNT(*) FROM notes WHERE isPrivate = 1 AND isDeleted = 0")
+    fun observePrivateCount(): Flow<Int>
+
+    /** Flips a row's private flag; the caller passes already encrypted/plaintext content. */
+    @Query("UPDATE notes SET isPrivate = :isPrivate, title = :title, content = :content, updatedAt = :now, isDirty = 1 WHERE id = :id")
+    suspend fun setPrivate(id: String, isPrivate: Boolean, title: String, content: String, now: Long)
+
+    @Query("DELETE FROM notes WHERE isPrivate = 1 AND isDeleted = 1")
+    suspend fun emptyPrivateTrash()
 
     @Query("UPDATE notes SET isDirty = 0, lastSyncedAt = :now, remoteEtag = :etag WHERE id = :id")
     suspend fun markSynced(id: String, etag: String?, now: Long)

@@ -5,12 +5,20 @@ import com.timetrace.core.data.local.dao.FocusSessionDao
 import com.timetrace.core.data.local.dao.NoteDao
 import com.timetrace.core.data.local.dao.TagDao
 import com.timetrace.core.data.local.dao.TodoDao
+import com.timetrace.core.data.security.VaultMeta
+import com.timetrace.core.data.security.VaultRepository
 
 /** Marker written into every document so an importer can recognise its own files. */
 const val BACKUP_FORMAT = "timetrace-backup"
 
-/** Bumped whenever the document shape changes, so an importer can branch on it. */
-const val BACKUP_VERSION = 1
+/**
+ * Bumped whenever the document shape changes, so an importer can branch on it.
+ *
+ * 2 (隐私备忘录): the document gained an optional `vault` block and every memo an
+ * `isPrivate` flag. A version-2 file without private memos is otherwise identical to a
+ * version-1 one, which is why the importer treats `vault` as optional.
+ */
+const val BACKUP_VERSION = 2
 
 /**
  * Serialises the whole database into one JSON document.
@@ -22,13 +30,19 @@ const val BACKUP_VERSION = 1
  * Per-row bodies come from [EntityJson] so the backup and the 坚果云 sync files cannot
  * drift apart. Trash rows are included on purpose: a backup that quietly dropped the
  * recycle bin would not be a backup.
+ *
+ * Private memos are written as their ciphertext plus the vault's wrapped key material
+ * ([VaultMeta]). The file therefore carries no usable secret on its own — the passphrase
+ * that wrapped the vault key is still required — but a fresh install can unlock the
+ * restored rows with the same passphrase the exporting device used.
  */
 class BackupExporter(
     private val noteDao: NoteDao,
     private val todoDao: TodoDao,
     private val focusDao: FocusSessionDao,
     private val tagDao: TagDao,
-    private val folderDao: FolderDao
+    private val folderDao: FolderDao,
+    private val vault: VaultRepository? = null
 ) {
 
     suspend fun exportJson(
@@ -40,6 +54,8 @@ class BackupExporter(
         val todos = todoDao.allWithTags()
         val sessions = focusDao.all()
         val folders = folderDao.allIncludingDeleted()
+        val vaultMeta = vault?.exportMeta()
+        val privateNotes = notes.count { it.note.isPrivate }
 
         val out = StringBuilder(4096)
         out.append("{\n")
@@ -50,10 +66,17 @@ class BackupExporter(
         out.append("  \"counts\": {")
         out.append("\"tags\": ").append(tags.size)
         out.append(", \"notes\": ").append(notes.size)
+        out.append(", \"privateNotes\": ").append(privateNotes)
         out.append(", \"todos\": ").append(todos.size)
         out.append(", \"focusSessions\": ").append(sessions.size)
         out.append(", ").append("\"folders\": ").append(folders.size)
         out.append("},\n")
+
+        if (vaultMeta != null) {
+            out.append("  \"vault\": ")
+            appendVault(out, vaultMeta)
+            out.append(",\n")
+        }
 
         appendArray(out, "tags", tags.map { EntityJson.tagToJson(it) })
         appendArray(out, "notes", notes.map { EntityJson.noteToJson(it.note, it.tags.map { tag -> tag.id }) })
@@ -63,6 +86,29 @@ class BackupExporter(
         out.append("}\n")
         return out.toString()
     }
+}
+
+/**
+ * The vault block: everything needed to unwrap the vault key with the passphrase the
+ * exporting device used. No plaintext key, no passphrase, no recovery code.
+ */
+private fun appendVault(out: StringBuilder, meta: VaultMeta) {
+    out.append("{\n")
+    out.append("    \"version\": 1,\n")
+    out.append("    \"kdf\": {")
+    out.append("\"algo\": ").append(jsonString("PBKDF2-HMAC-SHA256"))
+    out.append(", \"iterations\": ").append(meta.iterations)
+    out.append(", \"salt\": ").append(jsonString(meta.saltB64))
+    out.append("},\n")
+    out.append("    \"wrappedKey\": ").append(jsonString(meta.wrappedKey)).append(",\n")
+    out.append("    \"recovery\": {")
+    out.append("\"kdf\": {")
+    out.append("\"iterations\": ").append(meta.recoveryIterations)
+    out.append(", \"salt\": ").append(jsonString(meta.recoverySaltB64))
+    out.append("}, ")
+    out.append("\"wrappedKey\": ").append(jsonString(meta.wrappedKeyRecovery))
+    out.append("}\n")
+    out.append("  }")
 }
 
 private fun appendArray(

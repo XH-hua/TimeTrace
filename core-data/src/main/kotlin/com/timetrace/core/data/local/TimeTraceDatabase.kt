@@ -27,7 +27,7 @@ import com.timetrace.core.data.local.entity.TodoTagCrossRef
         NoteTagCrossRef::class,
         TodoTagCrossRef::class
     ],
-    version = 2,
+    version = 3,
     // Schemas are exported to core-data/schemas so a future version bump can be diffed
     // and given a real migration instead of guessing at the column list.
     exportSchema = true
@@ -86,6 +86,20 @@ abstract class TimeTraceDatabase : RoomDatabase() {
             }
         }
 
-        val MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2)
+        /**
+         * 隐私备忘录: notes.isPrivate, defaulting to 0.
+         *
+         * Additive like MIGRATION_1_2 — no row is rewritten, every memo stays visible in the
+         * normal list, and the default keeps a device that upgrades from 0.8.x exactly as it
+         * was. See docs/时迹-隐私加密方案.md §7.
+         */
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE notes ADD COLUMN isPrivate INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_notes_isPrivate ON notes (isPrivate)")
+            }
+        }
+
+        val MIGRATIONS: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3)
     }
 }
