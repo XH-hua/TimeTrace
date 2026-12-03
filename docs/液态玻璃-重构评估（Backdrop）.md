@@ -182,3 +182,131 @@ e: ... Class 'kotlin.Unit' was compiled with an incompatible version of Kotlin. 
 2. **选 C**：先在 `FrostedFill` 里加 padding 取样（1 天，可单独提交、单独截图对比），验证边缘发暗是否消失；再加 SDF 高光环。
 3. **若确认要 A**：只动**底栏**做 A/B（保留旧实现在一个分支/开关后面），在会闪的设备上各滑 30 秒；通过后再谈顶栏与四档。
 4. **不要把 A 和 2.0.2 工具链升级捆在一轮**：两者风险叠加，出问题分不清是谁的。
+
+---
+
+## 11. 附：把 demo 组件"抄进来"的兼容性核对（2026-12-03 实测）
+
+**先说结论**：底栏组件不是"复制一个文件"，而是一条 6 文件的依赖链，其中 **1 个文件必须改写**、**1 处要加 OptIn**；其余是"接进本项目"的契约问题（insets/手势/语义/动效/主题），不是编译问题。
+
+### 11.1 依赖链（`LiquidBottomTabs` 拉进来的东西）
+
+```
+LiquidBottomTabs.kt            (12 KB, 组件本体)
+├── LiquidBottomTab.kt          (1.7 KB)  ← LocalLiquidBottomTabScale + Role.Tab 点击项
+├── utils/DampedDragAnimation.kt(5.2 KB)  ← 拖拽切 tab 的弹性动画
+│   ├── utils/DragGestureInspector.kt (2.9 KB) ← inspectDragGestures
+│   └── utils/Coroutines.kt            ← awaitFrame（android 实际实现用 kotlinx-coroutines-android）
+├── utils/InteractiveHighlight.kt(4.8 KB)  ← 手指位置的高光；**用了 2.x 专有 API**
+└── io.github.kyant0:shapes 的 `Capsule`
+```
+
+`shapes:1.2.0` 已核：`minCompileSdk=36`、Kotlin 元数据 `mv=[2,3,0]`、`Capsule` 在 —— 可用，只是多一个传递依赖。
+
+### 11.2 实测编译错误（隔离工程，AGP 9.2.1 / Kotlin 2.2.10 / compileSdk 36 / backdrop 1.0.6）
+
+原样复制上面 4 个文件（暂不补 DragGestureInspector/Coroutines）后：
+
+| 错误 | 原因 | 兜底 |
+|---|---|---|
+| `Unresolved reference: RuntimeShader / asComposeShader / isRuntimeShaderSupported`（`InteractiveHighlight.kt` 16–18、42–43、71–81 行） | 这三个是 **2.0.0 才有的 API**，1.0.6 的 AAR 里只有 `RuntimeShaderCache`（内部类），没有 `RuntimeShader`/`asComposeShader` | **改写 `InteractiveHighlight`**：把 AGSL 高光换成径向渐变 `Brush`（或直接用库的 `Highlight`），功能等价、观感略降。**这是 1.0.6 路线唯一的必改文件** |
+| `This declaration needs opt-in… @kotlin.time.ExperimentalTime`（`DampedDragAnimation.kt:131`，`Clock.System.now()`） | `kotlin.time.Clock` 在 Kotlin 2.2.10 仍是实验 API | 文件或函数加 `@OptIn(kotlin.time.ExperimentalTime::class)`（或换成 `System.nanoTime()`） |
+| `Unresolved reference: inspectDragGestures / awaitFrame / position` | 少两个 demo 工具文件（`DragGestureInspector.kt`、`Coroutines.kt`） | 一起复制（`awaitFrame` 的 android 实现要 `kotlinx-coroutines-android`，本项目已有） |
+
+> 也就是说：**抄组件 ≈ 抄 6 个文件 + 改 1 个 + 加 1 个 OptIn**，之后才是集成。若用 2.0.2 就不必改写 `InteractiveHighlight`，但 2.0.2 本身进不来（§4）。
+
+### 11.3 接进本项目才会暴露的兼容问题（按"会不会坏"排序）
+
+| # | 问题 | 现象 | 兜底 |
+|---|---|---|---|
+| 1 | **minSdk 26 的效果失效** | API 31 以下整条效果链静默不生效，胶囊变成"清晰内容的副本"（看着像块亮玻璃，里面是实景）；API 33 以下没有折射/高光环 | 按档位 gate：沿用 `chromeBlurRadius() == null` 的降级路径，`<S` 走现在的淡出/半透明 |
+| 2 | **主题取色写死** | demo 用 `isSystemInDarkTheme()` + 硬编码 `0xFF0088FF`/`0xFFFAFAFA@0.4`；时迹有 `ThemeMode`（可强制浅色）、莫奈取色、四档风格 | 全部换成 `MaterialTheme.colorScheme` + 档位参数；深浅色读 `darkTheme` 参数，不能读系统 |
+| 3 | **动效绕过 `Motion.kt`** | 组件内直接 `spring(1f, 300f, 0.5f)` 与 `Animatable`；「减少动效」不会生效，违反 AGENTS §5.13 | 把 spec 收进 `LocalMotion`；`reduceMotion` 时关掉拖拽弹性（或整个拖拽） |
+| 4 | **布局契约变了** | `LocalBottomBarInset` 仍是 80dp，胶囊只有 56dp + 内外边距 → 列表底部留白、`AppSnackbarHost` 避让、四个 Tab 的可点区域全部错位 | 一起改：inset 常量 + 4 个列表的 padding + snackbar 偏移；`TopChrome` 侧不受影响 |
+| 5 | **手势抢事件** | `DragGestureInspector` 用 `awaitFirstDown(false, PointerEventPass.Initial)` 先看 down；栏内点击/长按的时序变了；屏幕右缘的拖拽还会被系统返回手势吃掉 | 栏内只保留点击，拖拽切 tab 作为可选行为；在真机上验"点击-滑动-边缘起手"三组 |
+| 6 | **无障碍/测试语义变弱** | demo 的移动指示器叠了一层 `alpha=0f` + `clearAndSetSemantics{}` 的复制行；真实项用 `Role.Tab` 但没有 `selected` 语义 | 给 `LiquidBottomTab` 补 `Modifier.selectable(selected=…, role=Role.Tab)`；`ThemeStyleTest`/`SettingsScreenTest` 跑一遍 |
+| 7 | **取样层变三份** | 现在 shell 的 `backdropSource` 录一份、每个屏幕的 `FrostedTopChrome` 又录一份；库的 `layerBackdrop` 再来一份 → 同一屏每帧 3 次全屏离屏 | 先合并取样（把顶栏也收到 shell 层），再引入库；**否则性能账算不清** |
+| 8 | **性能** | 每块玻璃面 = 取样层 + 面层 + 高光层 + 内/外阴影层；demo 底栏叠了 3 个面 + 拖拽动画 | `dumpsys gfxinfo` 量；`<31` 虽然效果不生效但层照样建 |
+| 9 | **R8/发版** | release 开 minify + shrinkResources；库的 `consumer-rules.pro` 是空的 | 先跑 `assembleRelease` + `lintVitalRelease` + 装机冒烟，再谈观感 |
+| 10 | **许可** | demo 代码是 Apache-2.0 | 抄进仓库要保留版权头并在 `NOTICE`/README 注明来源 |
+
+> 一句话：**编译层只有 2 个坑（2.x API、ExperimentalTime），集成层有 8 个**。真正决定成败的是第 1、2、3、4、7 条——它们全是"时迹自己已有的契约"，不是库的毛病。
+
+---
+
+## 12. "高级特性 + 预声明 + 降级"能不能替代工具链升级？（结论：两件事要分开）
+
+### 12.1 先分清两个"API"
+
+| | 是什么 | 谁能感知 | 代价 |
+|---|---|---|---|
+| **运行时 API 级别** | 用户设备的 `Build.VERSION.SDK_INT`（26/31/33…） | 用户看得见（玻璃有没有折射） | 小，已有降级机制 |
+| **构建工具链** | AGP 9.2.1→9.5.x、Kotlin 2.2.10→2.4.x、KSP、compileSdk 36→37、Compose 1.13 | 用户看不见，但**所有用户**都要承担风险 | 大，全项目 |
+
+"在设置里提前声明、设备不支持就降级"只能覆盖第一行。它**不能**为第二行背书：工具链升级不是某个设备的能力问题，而是我们所有构建产物的风险问题。
+
+### 12.2 运行时 API 级别：可以按你说的做，但建议把门槛定在 33
+
+| 设备 | 现在 | 换成胶囊 + 折射后会得到 | 建议 |
+|---|---|---|---|
+| API 33+ | 毛玻璃 / 液态玻璃栏 | 完整效果（模糊 + 折射 + 高光环） | ✅ 启用新外观 |
+| API 31–32 | 毛玻璃（有模糊） | **只有模糊、没有折射与高光环**——胶囊退化成"圆角半透明板"，比现在的渐变栏更普通 | ❌ 保留现在的栏 |
+| API ≤30 | 半透明 + 淡出 | 效果链静默失效，胶囊 = 一张清晰的内容副本 | ❌ 保留现在的栏 |
+
+关键判断：新外观的**识别点全在折射和高光环**（§9 的对照图），而它们要 API 33。所以"31–32 半残启用"是最差的选择——既没有新观感，又丢了现在的渐变带。把新几何也 gate 在 33，和现有 `Capabilities.liquidGlass`（`RenderEffect` 且 API≥33）正好同一条线，**不需要发明新规则**；声明文案也就一句：「折射玻璃需要 Android 13 及以上，当前设备显示毛玻璃栏」。
+
+声明位置现成，不用新做页面：设置·视觉风格（`isDegradedOn` 已有降级判断）、高开销档的耗电提示对话框、`README` 的"与需求文档的差异"。加一句即可。
+
+### 12.3 构建工具链升级：这才是"有后果"的那一半（2026-12-03 实地核对）
+
+| 后果 | 具体 | 谁承担 |
+|---|---|---|
+| **本地 SDK 不够** | 只装了 `platforms/android-36` + `build-tools/36.0.0`；2.0.2 要 compileSdk 37（minor 2）→ 得装 platform 37 + build-tools 37 + AGP 9.5.3 + Compose 1.13 | 一切构建（含 CI/你的机器） |
+| **KSP 可能没有 2.4 线** | 现用 `2.2.10-2.0.2`；Maven 上 KSP 最新是 `2.3.15`，**没有 2.4.x**（旧式 `<kotlin>-<ksp>` 编号也不存在）。Room 的代码生成依赖 KSP | 8 个模块里的 Room 代码生成（core-data 起步） |
+| **Kotlin 版本其实由 AGP 决定** | AGP 9 自带 Kotlin（§6.4），所以"升 Kotlin"实质是"升 AGP"，`libs.versions.toml` 里的 `kotlin` 只管 compose 插件 | 全部源码编译 |
+| **回归面** | 77 个 JVM 单测 + 12 条设备测试全跑；`lintVitalRelease` 会有 AGP 9.5 的新检查项（发版流程第 3 步直接卡这里）；R8/资源压缩换版本 → APK 体积与启动要重量 | 发版 |
+| **收益** | 只是拿到 2.x 的新 API（`RuntimeShader`/`runtimeShaderEffect`…），能少改写 1 个 demo 文件；**和"用户能不能看到玻璃"零关系** | — |
+
+> 结论：**运行时 gating 是产品问题，工具链升级是工程问题**。前者按你的方案做（一句声明 + 33 门槛），后者不该被"反正是高级特性"说服——它一分钱都不买用户可见的东西。
+
+### 12.4 建议的落地组合
+
+1. **外观**：胶囊 + 折射 **API 33+ 启用**；31 及以下保留现在的渐变栏（不做"半残胶囊"）。
+2. **依赖**：用 `backdrop:1.0.6`（零工具链改动，1.0.6 已实测编译通过）；改写 `InteractiveHighlight`（约 60 行）替代 2.x 的 shader 高光。
+   > "1.0.6 的完整效果"指什么：它已经导出 `drawBackdrop(shape, effects, highlight, shadow, innerShadow)` + `blur` + `lens(折射/色散)` + `Highlight.Plain/Default/Ambient`（SDF 高光环）+ `Shadow`/`InnerShadow` + `LayerBackdrop`/`CombinedBackdrop` —— **demo 里那根胶囊底栏的全部视觉组成都在**。1.0.6 缺的只是**公开的 shader API**（`RuntimeShader`/`asComposeShader`/`runtimeShaderEffect`），它只影响两件事：① demo 的"手指跟随高光"要改写；② 想自己写 AGSL 遮罩做渐进模糊时没有现成 helper（仍可绕过 `effect(android RenderEffect.createRuntimeShaderEffect(...))`，需自己加 API 33 守卫）。
+3. **声明**：设置 · 视觉风格里加一行"当前设备不支持折射玻璃，显示毛玻璃栏"，只在 `SDK_INT < 33` 且用户选了胶囊档时出现。
+4. **2.x / compileSdk 37**：等 KSP 出 2.4 线、且当作**独立工程**做（单独分支、单独版本号、单独回归），不要和视觉改版捆在一个提交/一个版本里。
+
+---
+
+## 13. 安卓版本覆盖（数据 2026-10-01，Google Play 7 天活跃设备）
+
+> 来源：Android Studio 分发包（Google 只公布累计值，各家按累计反推单版本），转载整理见 [composables.com/android-distribution-chart](https://composables.com/android-distribution-chart)。**口径是"连过 Play 的设备"**；国行无 GMS 的设备不在样本里，且通常更新更激进，所以这是保守估计，不是时迹的真实受众分布。
+
+### 13.1 工具链升级**不会**改变覆盖
+
+| 升级项 | 会不会改变"能装/能看到玻璃" |
+|---|---|
+| `compileSdk 36 → 37` | ❌ 不影响。compileSdk 只是编译期 API 表 |
+| AGP 9.2.1 → 9.5.x / Kotlin 2.2.10 → 2.4.x | ❌ 不影响。装机门槛由 `minSdk` 决定 |
+| 库 `2.0.2` 的 `minSdk 21` | ❌ 不影响。项目仍是 `minSdk 26`，覆盖不变 |
+| `targetSdk 36 → 37`（若跟进） | ⚠️ 只影响 Android 17 用户的实际行为（当前 0.9%），与玻璃无关 |
+
+**结论：升级买到的是"构建期能力"，不是"设备覆盖面"。覆盖面只由 `minSdk` 与 `Build.VERSION.SDK_INT` 门槛决定。**
+
+### 13.2 玻璃的覆盖（按现在的门槛）
+
+| 设备区间 | 占比（同上口径） | 装得上 | 能看到什么 |
+|---|---|---|---|
+| **API 33+**（Android 13 及以上） | **68.1%** | ✅ | 完整效果：模糊 + 折射 + 高光环 + 内外阴影 |
+| API 31–32（Android 12 / 12L） | 9.6% | ✅ | 只有模糊，没有折射和高光环（建议按 §12.2 保留现有栏） |
+| API 26–30（Android 8–11） | 22.3% | ✅ | 效果链静默失效，只能走现有半透明 + 淡出 |
+| API ≤25 | 1.0% | ❌（`minSdk 26`） | 装不上 |
+
+累计：`minSdk 26` → 可安装 **99.0%**；能看到完整玻璃 → **68.1%**；能至少看到模糊 → **77.7%**。
+
+### 13.3 对"先做完基础功能再考虑"的判断
+
+- 现在不做玻璃，**一点技术债都不欠**：改动面全部在 `core-ui` 的 4 个文件里，`docs/液态玻璃-改造手册.md` 已把参数与陷阱写死，隔几个月再接手成本不变。
+- 真要动的那天，最便宜的决策点仍然是"装 demo 看一眼"+"底栏 1 天 A/B 试装"（§10），不是先升级工具链。
+- 覆盖率不构成理由：68% 已经不是小众，而且这个 App 是自用/侧载为主，实际受众就是你自己那几台设备——**先问"你自己那台主力机是不是 33+"**，比看大盘百分比有用。
