@@ -24,6 +24,13 @@ class MaintenanceWorker(
         val container = AppGraph.container
         val settings = container.settings.settings.first()
         runCatching { container.notes.purgeExpiredTrash(settings.trashRetentionDays) }
+        // The todo bin has the same retention window; it is a separate table, so the note
+        // purge never touched it and deleted todos used to pile up forever.
+        runCatching { container.todos.purgeExpiredTrash(settings.trashRetentionDays) }
+        // Reading the stored 应用密码 clears it when the Keystore key is gone (device
+        // migration, screen-lock reset). Done here as well as in sync so the settings row
+        // stops claiming 已设置 even for a user who never opens 坚果云同步 again.
+        runCatching { container.settings.syncPassword() }
         runCatching { ReminderScheduler(applicationContext).rescheduleAll(container.todos) }
         return Result.success()
     }

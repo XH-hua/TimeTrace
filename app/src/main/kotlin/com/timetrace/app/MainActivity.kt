@@ -92,6 +92,7 @@ import com.timetrace.core.ui.theme.snapshotSource
 import com.timetrace.core.ui.theme.tierPaper
 import com.timetrace.core.ui.theme.VisualStyle as ThemeVisualStyle
 import com.timetrace.feature.focus.FocusScreen
+import com.timetrace.feature.note.ArchiveScreen
 import com.timetrace.feature.note.NoteEditorScreen
 import com.timetrace.feature.note.NoteListScreen
 import com.timetrace.feature.note.NoteTrashScreen
@@ -100,6 +101,7 @@ import com.timetrace.feature.stats.StatsScreen
 import com.timetrace.feature.sync.SyncRepository
 import com.timetrace.feature.todo.TodoDayScreen
 import com.timetrace.feature.todo.TodoEditorScreen
+import com.timetrace.feature.todo.TodoTrashScreen
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -501,6 +503,25 @@ private fun AppShell(container: AppContainer, syncRepository: SyncRepository) {
                     )
                 }
 
+                // Archiving used to be a one-way door: the flag was written and nothing ever
+                // listed it again. This is the way back in.
+                composable(Routes.NOTE_ARCHIVE) {
+                    ArchiveScreen(
+                        noteRepository = container.notes,
+                        onOpenNote = { id -> navController.navigate(Routes.noteEditor(id)) },
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+
+                // Same hole on the todo side: a swipe deleted the row with no way to see it
+                // again. See TodoTrashScreen.
+                composable(Routes.TODO_TRASH) {
+                    TodoTrashScreen(
+                        todoRepository = container.todos,
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+
                 composable(Routes.TODOS) {
                     TodoDayScreen(
                         todoRepository = container.todos,
@@ -568,7 +589,9 @@ private fun AppShell(container: AppContainer, syncRepository: SyncRepository) {
                             appVersion = BuildConfig.VERSION_NAME,
                             onBack = { navController.popBackStack() },
                             onOpenSection = { navController.navigate(it.route) },
-                            onOpenTrash = { navController.navigate(Routes.NOTE_TRASH) }
+                            onOpenTrash = { navController.navigate(Routes.NOTE_TRASH) },
+                            onOpenTodoTrash = { navController.navigate(Routes.TODO_TRASH) },
+                            onOpenArchive = { navController.navigate(Routes.NOTE_ARCHIVE) }
                         )
                     }
                 }

@@ -1,5 +1,6 @@
 package com.timetrace.app
 
+import android.app.AlarmManager
 import android.content.Context
 import android.content.Intent
 import android.os.Build
@@ -65,6 +66,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -132,7 +134,9 @@ fun SettingsScreen(
     appVersion: String,
     onBack: () -> Unit,
     onOpenSection: (SettingsSection) -> Unit,
-    onOpenTrash: () -> Unit
+    onOpenTrash: () -> Unit,
+    onOpenTodoTrash: () -> Unit,
+    onOpenArchive: () -> Unit
 ) {
     val settings by settingsRepository.settings
         .collectAsStateWithLifecycle(initialValue = AppSettings())
@@ -222,6 +226,8 @@ fun SettingsScreen(
                     scope = scope,
                     onPreset = { presetDialog = it },
                     onOpenTrash = onOpenTrash,
+                    onOpenTodoTrash = onOpenTodoTrash,
+                    onOpenArchive = onOpenArchive,
                     onExport = {
                         exportLauncher.launch(
                             "timetrace-backup-" + java.time.LocalDate.now() + ".json"
@@ -349,7 +355,7 @@ private fun ColumnScope.RootSection(
     )
     SettingsRow(
         title = "数据与备份",
-        subtitle = "回收站、导出与导入备份",
+        subtitle = "回收站、归档、导出与导入备份",
         onClick = { onOpenSection(SettingsSection.DATA) },
         trailing = { Icon(Icons.Filled.ChevronRight, contentDescription = null) }
     )
@@ -986,6 +992,7 @@ private fun ColumnScope.NotificationSection() {
     val lifecycleOwner = LocalLifecycleOwner.current
     var blocked by remember { mutableStateOf(FocusNotifications.notificationsBlocked(context)) }
     var muted by remember { mutableStateOf(FocusNotifications.alertChannelMuted(context)) }
+    var exactOk by remember { mutableStateOf(canScheduleExactAlarms(context)) }
 
     // Both switches live outside the app. Re-read on resume, otherwise the row goes on showing
     // whatever it read when the page first composed and a user who just fixed it sees no change.
@@ -994,6 +1001,7 @@ private fun ColumnScope.NotificationSection() {
             if (event == Lifecycle.Event.ON_RESUME) {
                 blocked = FocusNotifications.notificationsBlocked(context)
                 muted = FocusNotifications.alertChannelMuted(context)
+                exactOk = canScheduleExactAlarms(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -1025,7 +1033,45 @@ private fun ColumnScope.NotificationSection() {
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
         )
     }
+
+    // Todo reminders go through AlarmManager, and on Android 12+ the platform quietly
+    // downgrades an exact alarm to an inexact one unless the app is allowed to schedule
+    // them. Nothing in the UI used to say so: a 08:00 reminder could land at 08:20 with no
+    // explanation anywhere. The switch is not a runtime permission — this intent is the
+    // only way the user can grant it, so the row is a door rather than a status line.
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        SectionHeader(title = "待办提醒")
+        SettingsRow(
+            title = "准时提醒",
+            subtitle = if (exactOk) {
+                "正常：待办会在你设定的时间准点响。"
+            } else {
+                "系统没允许「闹钟和提醒」—— 提醒可能晚几分钟到几十分钟。点这里去允许。"
+            },
+            onClick = {
+                val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)
+                    .setData(("package:" + context.packageName).toUri())
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                // A stripped build may have no handler for the exact-alarm page; falling
+                // back to the app's own system page beats a tap that does nothing.
+                runCatching { context.startActivity(intent) }.onFailure {
+                    runCatching {
+                        context.startActivity(
+                            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                                .setData(("package:" + context.packageName).toUri())
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    }
+                }
+            }
+        )
+    }
 }
+
+/** Whether the platform will honour an exact alarm. Pre-12 it always will. */
+private fun canScheduleExactAlarms(context: Context): Boolean =
+    Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+        context.getSystemService(AlarmManager::class.java)?.canScheduleExactAlarms() == true
 
 /** MIUI / HyperOS: Xiaomi, Redmi and POCO all report these brands. */
 private fun isMiui(): Boolean {
@@ -1041,14 +1087,25 @@ private fun ColumnScope.DataSection(
     scope: CoroutineScope,
     onPreset: (PresetDialog) -> Unit,
     onOpenTrash: () -> Unit,
+    onOpenTodoTrash: () -> Unit,
+    onOpenArchive: () -> Unit,
     onExport: () -> Unit,
     onImport: () -> Unit
 ) {
     SectionHeader(title = "回收站")
     SettingsRow(
-        title = "打开回收站",
+        title = "备忘回收站",
         subtitle = "查看和恢复已删除的备忘",
         onClick = onOpenTrash,
+        trailing = { Icon(Icons.Filled.ChevronRight, contentDescription = null) }
+    )
+    // A swiped todo used to disappear for good: the rows were soft deleted but nothing
+    // listed them again. Same retention window as the memo bin — the cleanup in
+    // MaintenanceWorker now covers both tables.
+    SettingsRow(
+        title = "待办回收站",
+        subtitle = "查看和恢复已删除的待办",
+        onClick = onOpenTodoTrash,
         trailing = { Icon(Icons.Filled.ChevronRight, contentDescription = null) }
     )
     SettingsRow(
@@ -1069,6 +1126,16 @@ private fun ColumnScope.DataSection(
                 }
             )
         }
+    )
+
+    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
+    SectionHeader(title = "归档")
+    SettingsRow(
+        title = "查看归档",
+        subtitle = "已归档的备忘不显示在列表里，可以在这里找回来",
+        onClick = onOpenArchive,
+        trailing = { Icon(Icons.Filled.ChevronRight, contentDescription = null) }
     )
 
     HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))

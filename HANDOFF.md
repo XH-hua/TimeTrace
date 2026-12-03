@@ -2836,3 +2836,65 @@ id=4201 channel=focus_timer  importance=2 … flags=…|SILENT
 ### 49.5 按用户要求没做的事
 
 - 没有按 `docs/液态玻璃-改造手册.md` 或 `docs/液态玻璃-重构评估（Backdrop）.md` 改任何代码——那两份是后续的事，本轮只更正了手册里已过时的一行数值。
+
+## 50. 未发版修复 —— 三处"能进不能出" + 精确闹钟入口 + 密码自愈（2026-12-03）
+
+### 50.1 范围：只修"已经做完的功能里的洞"，不开新功能
+
+用户这一轮的原话是「先修你说的遗留的问题（也就是除了没有做的、在计划中的），把已经做完的、你说的有问题的给修了」。所以：
+
+- **动**：AGENTS §8.1 里第 1 条（归档没有入口）、第 6 条（回收站只有备忘），以及我自己核对出来、原清单里没有的三件事——精确闹钟授权入口、同步密码解密失败后的状态自愈、几处死代码与文档账。
+- **不动**：§8.1 第 2/3/4/5/7/8/9/10 条全部原样（备忘提醒死字段、标签筛选、文件夹排序、备份提醒、专注历史、搜索历史、待办总览、统计洞察）；隐私三问、日记、转场模糊、真机性能也都还没碰。
+
+### 50.2 待办回收站 + 删除撤销
+
+- **问题**：左滑删除走 `moveToTrash`（软删除），`TodoRepository.observeTrash/restore/deleteForever/emptyTrash` 与 `TodoDao` 的对应查询早就写好了，**全项目没有一个 UI 调用**；提示条只有「已删除待办」，没有撤销。用户视角＝误滑一下，这条待办永久消失（搜索也过滤 `isDeleted = 0`）。
+- **新增** `feature-todo/.../TodoTrashScreen.kt` + `TodoTrashViewModel.kt`，形状与 `NoteTrashScreen` 对齐：顶栏「待办回收站」、恢复 / 彻底删除 / 清空回收站（都带确认）、空态「回收站是空的」、`Crossfade` + `animateItem`。
+- **撤销**：`TodoDayViewModel` 里消息从 `String?` 升级成 `TodoMessage(text, canUndo)`；`delete()` 记下 `lastDeletedId` 并发可撤销消息，新增 `undoDelete()`。`TodoDayScreen` 用 `showSnackbar(actionLabel = "撤销")`，`SnackbarResult.ActionPerformed` 时调 `undoDelete()`。
+- **清理**：`TodoDao.purgeTrashBefore(cutoff)` + `TodoRepository.purgeExpiredTrash(retentionDays)`（非正数＝永不清理），`MaintenanceWorker` 每 12 小时调用一次，和备忘回收站共用同一个保留天数——之前 `todos` 表的回收站**从来没有被清理过**。
+- **入口**：设置 · 数据与备份 → 待办回收站。
+
+### 50.3 归档页
+
+- **问题**：编辑器与长按菜单都能归档，`NoteRepository.observeArchived()` 却无人调用，归档后没有任何地方能再列出它。
+- **新增** `feature-note/.../ArchiveScreen.kt` + `ArchiveViewModel.kt`：列出归档备忘（`observeArchived()`，点行打开，行尾「取消归档」），空态「没有归档的备忘」。入口：设置 · 数据与备份 → 归档 → 查看归档。
+- ⚠️ **顺手更正 AGENTS §8.1 第 1 条的措辞**：归档备忘并不是完全人间蒸发——`NoteDao.search` / `observeSearchable` 只过滤 `isDeleted`，所以搜索一直能搜到它，只是结果里没有标记。现在搜索结果行带上「已归档」chip，和列表页的「看不到」对上了。
+
+### 50.4 精确闹钟：Android 12+ 上提醒一直"大概那个时间"
+
+- **症状**（原清单里没有，是我这轮核对出来的）：`ReminderScheduler` 在 `canScheduleExactAlarms()` 为 false 时**静默降级**成 `setAndAllowWhileIdle`。targetSdk 36 下 `SCHEDULE_EXACT_ALARM` 默认不授予，而全项目没有任何申请入口（只有通知权限在 `MainActivity` 申请过）——新装用户的提醒可能晚几分钟到几十分钟，界面上没有任何解释。
+- **修法**：设置 · 专注 → 通知 → 待办提醒 →「准时提醒」。状态读 `AlarmManager.canScheduleExactAlarms()`，随 `ON_RESUME` 重读（和已有的「计时结束的提醒」同一套观察器）；点按发 `Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM`（带 `package:` URI），系统没有这个页面时回落到应用详情页。
+- **模拟器实测**：全新安装时该行显示「系统没允许『闹钟和提醒』—— 提醒可能晚几分钟到几十分钟。点这里去允许。」，点按确实打开了系统「Alarms & reminders」页。
+
+### 50.5 同步密码解密失败后的状态自愈
+
+- **症状**：`android:allowBackup="true"` 且没有任何备份规则。Auto Backup 会把 DataStore（含 `sync_password_encrypted` 密文）恢复到新机，**但 Keystore 密钥不跟着走**。`syncPassword()` 解密失败只返回 null，而 `syncPasswordSet` 仍是 true → 设置页一直显示「已设置，点按可修改」，每次同步都 401，用户看不出该重填密码。
+- **修法**：`syncPassword()` 解密失败时删掉密文、把 `syncPasswordSet` 置为 false（`SecretStore` 的注释本来就承诺"忘记密码再问一次"）；`MaintenanceWorker` 每 12 小时也读一次，即使从不打开坚果云同步也会自愈。
+- **没有**改成 `allowBackup=false`，也没有把 DataStore 排除出备份：设置本身值得随数据一起恢复，密码解不开就该回到「未设置」让用户重填，而不是把整份设置丢掉。
+
+### 50.6 杂项
+
+- 删掉 `TodoDao.observeRecent(limit)`（全项目零调用者）。
+- **没有删** `FocusRepository.observeByDate()`：它的实现是"带上待办标题的专注记录"，正好是 §8.1 第 7 条「专注历史」要用的形状，留着比删了再写划算；仍在 §8.1 里挂着。
+- `README.md`：把「75 个 JVM 单元测试」（实际是 77）改成不带数字的写法（AGENTS §10 要求数字只维护在一处），并把 lint 状态从"自 0.8.3 未复核"更新为已复核、0 error。
+- 试过把 `res/mipmap-anydpi-v26` 并进 `res/mipmap-anydpi` 消掉 `ObsoleteSdkInt` 提示：AAPT2 直接报 `resource mipmap/ic_launcher not found`，已回滚。那条 hint 留着，不影响构建。
+
+### 50.7 验证
+
+- `:app:assembleDebug` + `app`/`core-data`/`core-ui`/`feature-sync` 的 `testDebugUnitTest` 全绿（数量见 AGENTS §2）。
+- `:app:lintDebug`：**0 error / 9 warning / 1 hint**，与改动前同一组（`NewerVersionAvailable`×5、`GradleDependency`×2、`OldTargetApi`、`AutoboxingStateCreation`，hint 是 `ObsoleteSdkInt`）。中途新写的两条 `Uri.parse("package:…")` 触发 `UseKtx`，已改成 `String.toUri()`。
+- 模拟器（debug 包，Pixel 6 / Android 16）逐条走过：
+  - 待办：新建 → 左滑删除 → 提示条「已删除待办 / 撤销」→ 点撤销，行回到当天列表并提示「已恢复」。
+  - 设置 · 数据与备份 → 待办回收站：看到被删那条（「删除于 …」），点恢复 → 空态「回收站是空的」，回待办页确认回来了。
+  - 设置 · 数据与备份：三行都在（备忘回收站 / 待办回收站 / 自动清理）+ 新的「归档」一节。
+  - 备忘：新建 → 编辑器菜单归档 → 列表不再显示 →「查看归档」里能看到 →「取消归档」后空态并提示「已取消归档」，回列表确认回来了。
+  - 搜索：归档期间搜 `archive`，结果行带「已归档」chip。
+  - 设置 · 专注 → 通知：新增的「待办提醒 · 准时提醒」行按上面 50.4 的描述工作。
+- ⚠️ 切完系统「Alarms & reminders」开关后，模拟器的 `system_server` 卡死（`dumpsys window` 报 `Can't find service: window`，`uiautomator dump` 报 `null root node`）。应用自身没有崩溃记录；重启模拟器后一切正常。下次在真机上验证这一项时留意它是不是模拟器的问题。
+- ⚠️ 模拟器现在是 **debug** 包：release→debug 覆盖安装会失败，所以先卸载了 release 0.8.7，随之丢了上一轮留下的 30 条种子备忘与毛玻璃/实验模式设置。要做视觉验证需要重新灌种子（见 AGENTS §4）。
+
+### 50.8 产物 / 版本
+
+- **没有**提升 `versionCode` / `versionName`：这一轮不出包，根目录的 `TimeTrace-0.8.7-experimental-glass.apk` 仍然是已发布的那份二进制；工作区里的这些修复还没进任何 APK。要不要发 0.9.0 由用户决定。
+- 改动按 `fix(todo)` / `fix(note)` / `fix(settings)` 三个提交入库（`docs(glass)` 单独一个提交收上一轮的评估稿）；仓库没有配 remote，所以没有任何推送。
+
