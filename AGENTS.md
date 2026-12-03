@@ -1,35 +1,37 @@
 # AGENTS.md — 时迹 TimeTrace 接手须知
 
 > **唯一入口**：当前版本、命令、坑、待办、发布流程都只在这里维护。历史与"为什么"去 [HANDOFF.md](HANDOFF.md)（只追加、不重写旧节）；使用者视角看 [README.md](README.md)；原始需求快照在 [docs/时迹-开发文档.md](docs/时迹-开发文档.md)。
-> 最后核对：2026-12-01（v0.8.5）。
+> 最后核对：2026-12-03（v0.8.6）。
 
 ## 1. 项目一句话
 
 「时迹 TimeTrace」：本地优先的个人效率 Android App（备忘录 + 待办 + 专注番茄钟 + 统计热力图 + 坚果云手动同步），Kotlin + Jetpack Compose，8 个 Gradle 模块，minSdk 26 / compileSdk & targetSdk 36。
 
-## 2. 当前状态（核对 2026-12-01）
+## 2. 当前状态（核对 2026-12-03）
 
 | 项 | 值 |
 |---|---|
-| 版本 | **v0.8.5**（versionCode 35），产物 `TimeTrace-0.8.5-tab-frost.apk`，**2,169,339 B（2.07 MiB）** |
+| 版本 | **v0.8.6**（versionCode 36），产物 `TimeTrace-0.8.6-glass-clear.apk`，**2,169,335 B（2.07 MiB）** |
 | 工具链 | Gradle 9.4.1 / AGP 9.2.1 / Kotlin 2.2.10 / KSP 2.2.10-2.0.2 / Compose BOM 2026.02.01 / JDK 25 |
 | 代码规模 | 主源码 89 个 `.kt` / 约 13,360 行；测试 19 文件 / 约 1,144 行；共 8 个模块 |
 | 测试 | **75 个 JVM 单测 + 12 条设备端测试**（`app` / `core-data` / `core-ui` / `feature-sync`） |
 | 签名 | `keystore/timetrace-release.jks`（**必须另行备份**；丢失后无法覆盖安装） |
 | git | `C:\Example\Tools\Git\cmd\git.exe`（不在 PATH）；每个功能一个提交，文档随代码同一提交 |
 
-**v0.8.4 的新行为**（用户可感知）：
+**栏参数（0.8.6 起，一律无遮罩）**：
+
+- 遮罩浓度两侧都是 **0**：栏里只有模糊，没有任何颜色叠加。
+- 顶栏 **模糊 3 dp → 重端 15 dp，渐变带 80%**；底栏 **10 dp → 25 dp，渐变带 10%**；FAB 10 dp / 0.85（FAB 仍有底色）。
+- 渐变带的含义：从内容进入的那条边算起，占栏高多少比例用来从薄模糊过渡到重端模糊；**这段里越靠近边，看见的就是越"原样"的实时像素**。所以无遮罩之后，渐变带越宽 = 栏看起来越透明。
+- 顶栏 80% 是用户 0.8.5 的指定值，代价是 chip 行会露出较清楚的字；底栏 10% 是 0.8.6 按"看着来"定的（标签行落在恒定重端里）。
+- 只有 `bar_top_ramp`、`bar_bottom_ramp`、`bar_downsample_blur` 三个 key 会持久化，其余半径/染色参数是内置数值（0.8.5 起不再读取旧 key，那几个 key 成孤儿）。
+
+**调试选项（0.8.4 起）**：
 
 - 原「开发者模式」更名 **调试选项**，默认关闭；升级时也会重置为关闭（DataStore key 从 `developer_mode` 换成 `debug_options_enabled`，旧 key 故意留成孤儿）。
 - 关闭时页面内容仍然**可见**，但被蒙版覆盖且全部只读；打开需确认，确认/取消按钮**3 秒后才可点**。
 - 只保留三项：**用降采样代替系统高斯**（**默认开**）、**渐变带宽度**（顶栏 / 底栏两条滑杆）、**恢复默认值**。
-- 其余模糊半径 / 染色/ FAB 参数滑杆已撤掉；`恢复默认值` 写回的是内置数值（0.8.5 起：顶栏 3/15/30%/80%，底栏 10/45/55%/70%）。
-
-**v0.8.5 的新行为**（用户可感知）：
-
-- 渐变带默认宽度：**顶栏 80%、底栏 70%**（原是 25% / 40%）。
-- 底栏不再像一块实心板：重端 80→**45 dp**、染色 0.85→**0.55**（`BarTuning` 与 `VisualTuningState.DEFAULTS` 两处已同步）。
-- **旧版本残留的半径/染色 DataStore 值不再读取**，也不再写入：`SettingsRepository` 现在只认 `bar_top_ramp`、`bar_bottom_ramp`、`bar_downsample_blur` 三个 key，其余 key 成孤儿。这是"底栏模糊没有"这一类问题的根因级修复——滑杆撤掉之后，旧值会永远覆盖内置值且无从改回。
+- 其余模糊半径 / 染色 / FAB 参数滑杆已撤掉，`恢复默认值` 写回的就是上面那组数。
 
 ## 3. 模块地图（8 个）
 
@@ -67,7 +69,7 @@ $aapt2 = 'C:\Example\User\Documents\AndroidSDK\build-tools\36.0.0\aapt2.exe'
 & $adb shell appops set com.timetrace.app SCHEDULE_EXACT_ALARM allow
 
 # 发版前核对产物版本
-& $aapt2 dump badging .\TimeTrace-0.8.5-tab-frost.apk | Select-String 'versionName|versionCode'
+& $aapt2 dump badging .\TimeTrace-0.8.6-glass-clear.apk | Select-String 'versionName|versionCode'
 ```
 
 模拟器（**必须 `-gpu host`**；`tools/boot-emulator.ps1` 已改成这个）：
@@ -95,7 +97,7 @@ $aapt2 = 'C:\Example\User\Documents\AndroidSDK\build-tools\36.0.0\aapt2.exe'
 8. **毛玻璃 = 真实背景模糊**：先把内容录进 `GraphicsLayer` 作为取样层，再模糊回画（`core-ui/theme/Backdrop.kt`）。0.8.1 起默认走**降采样金字塔 + 1px `BlurEffect` 强制光栅化**（`BarTuning.downsampleBlur = true`），因为平台大高斯在报告设备上会闪。
 9. **图层引用必须是一棵树**：图层不能在录制自己的同时被取样；两层互绘会让 `RenderThread` 直接崩、Java 日志全空。乒乓方案要三层轮转。
 10. **模糊只给栏与 FAB，绝不给卡片**（每帧每卡一次离屏+模糊，文档 10.3 要求控制实例数）。
-11. **栏参数有两份，改动要同步**：`BarTuning`（core-data）与 `VisualTuningState.DEFAULTS`（core-ui，无 tuning 时兜底）。当前值：顶栏 3/15/30%/80%，底栏 10/45/55%/70%（半径 dp / 染色 α / 渐变带占栏高比例）。**只有 ramps 与 downsample 会持久化**，半径与染色是内置数值，DataStore 里的旧 key 不再读取。
+11. **栏参数有两份，改动要同步**：`BarTuning`（core-data）与 `VisualTuningState.DEFAULTS`（core-ui，无 tuning 时兜底）。当前值（0.8.6）：顶栏 3/15/**0**/80%，底栏 10/25/**0**/10%（半径 dp / 重端 dp / 染色 α / 渐变带占栏高比例）。**只有 ramps 与 downsample 会持久化**，半径与染色是内置数值，DataStore 里的旧 key 不再读取。
 12. **主题切换 = 擦掉旧界面快照**（`app/ThemePeel.kt`，`DstOut` + 径向渐变，圆心=被点 chip 中心）；系统切深色走同一条路。加 `values-night` 资源前先读 HANDOFF 39.5。
 13. **动效只有一处出处**（`core-ui/theme/Motion.kt`）；「减少动效」与系统「移除动画」是**或**关系。
 14. **热力图分级**：`level = ceil(value * 4 / maxValue)`，0 单独表示无数据。
@@ -149,12 +151,14 @@ $aapt2 = 'C:\Example\User\Documents\AndroidSDK\build-tools\36.0.0\aapt2.exe'
 |---|---|---|
 | `AGENTS.md` | 唯一入口（本文件） | 每次开工 |
 | `README.md` | 使用者视角：功能、安装、与需求文档的差异 | 第二次 |
-| `HANDOFF.md` | 历史 + 决策记录（只追加，2,700+ 行） | 按需：先读最新 §47，再 §46/§45/§44，以及 §5/§6/§39–§45 |
+| `HANDOFF.md` | 历史 + 决策记录（只追加，2,700+ 行） | 按需：先读最新 §48，再 §47/§46/§45，以及 §5/§6/§39–§45 |
 | `docs/时迹-开发文档.md` | 2026-09 原始需求快照（含已暂缓项） | 只在追产品意图时 |
 | `docs/时迹-隐私加密方案.md` | 隐私备忘录加密方案（**设计稿，未实现**） | 做隐私/加密前必读；开场就是待拍板的三个选择 |
+| `docs/液态玻璃-改造手册.md` | 液态玻璃/毛玻璃的**改造地图**：参数出处、任务→改动点、症状→根因、验证判据 | 任何"栏更糊/更透/渐变带/高光/FAB"的样式需求，先读它，别读 `Backdrop.kt` 全文 |
+| `docs/液态玻璃-重构评估（Backdrop）.md` | 把液态玻璃换成 `Kyant0/AndroidLiquidGlass`（Backdrop 库）的**评估与三套方案**，含实测的工具链兼容性 | 用户再提"换那个液态玻璃库"时先读它，别重推（2.0.2 需 Kotlin 2.4 + compileSdk 37；1.0.6 实测可用） |
 | `tools/` | 环境安装、构建、模拟器、UI 驱动、帧测量 | 要复现实机验证时 |
 
-HANDOFF 关键节：§5 设计决定｜§6 坑｜§18 设备端测试｜§26/§29 模糊根因｜§31.3–31.4 栏参数读法｜§33.2 两个参数出处｜§39.4/39.10–39.15 闪烁五轮｜§41–42 结案｜§43 计划盘点｜§44 文件夹归属｜§45 拼音 + 调试选项前身｜§46 调试选项改造 + 文档整理｜§47 渐变带 80/70 + 底栏可见性 + 旧参数 key 作废。
+HANDOFF 关键节：§5 设计决定｜§6 坑｜§18 设备端测试｜§26/§29 模糊根因｜§31.3–31.4 栏参数读法｜§33.2 两个参数出处｜§39.4/39.10–39.15 闪烁五轮｜§41–42 结案｜§43 计划盘点｜§44 文件夹归属｜§45 拼音 + 调试选项前身｜§46 调试选项改造 + 文档整理｜§47 渐变带 80/70 + 底栏可见性 + 旧参数 key 作废｜§48 遮罩归零 + 无遮罩下的两栏参数取舍。
 
 ## 8. 待办 / 暂缓（别当欠账去补）
 
