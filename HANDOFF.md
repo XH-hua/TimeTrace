@@ -2997,6 +2997,79 @@ id=4201 channel=focus_timer  importance=2 … flags=…|SILENT
 - AGENTS 同步：§2 的产物路径、§4 的 `aapt2 dump badging` 示例（顺手从 0.8.7 换成 0.9.1）、§9 第 5 步的目的地。
 - **没有删任何旧包**：要清理直接删 `dist/` 里的旧文件即可，重新构建旧版本用对应提交。
 
+## 54. v0.9.2 — 指纹修复 + 隐私页对齐 + 设置·样式 + 下拉入口
+
+### 54.1 用户报的六件事
+
+1. 开启指纹：系统弹出校验、校验通过，却提示「开启失败」。
+2. 隐私页顶栏还有一把锁图标，他以为那还是"进入隐私"的入口。
+3. 隐私页和普通便签列表割裂；搜索框丑。
+4. 私密编辑器"好丑"，希望和普通编辑页一样（没有分类——后确认为保留文件夹）。
+5. 设置里新开「样式」，把外观里的便签显示与主页的列表样式/排序收进去，主页那个入口去掉。
+6. 隐私入口改成从备忘录页**下拉一定距离**进入。
+
+### 54.2 指纹 bug：根因不是锁，是 AAD 的时机
+
+- 现象（真机）：`Key user not authenticated`。
+- 排查：临时在 `VaultRepository` 打日志后拿到完整栈——
+  `IllegalBlockSizeException` ← `KeyStoreException: Key user not authenticated` ←
+  `operation.rs:831 KeystoreOperation::updateAad` ← `biometricEnrollmentCipher()`。
+- 根因：`biometricEnrollmentCipher()` 在**认证之前**调用了 `cipher.updateAAD(...)`。对
+  `setUserAuthenticationRequired(true)` 的 Keystore 密钥，AAD 也算一次数据操作——它一调用就
+  开始 Keystore operation 并向系统索要认证令牌，此刻还没有令牌，Keystore 记下这个失败，
+  等到 `doFinal` 才以 `IllegalBlockSizeException` 抛出。所以**指纹校验其实成功了**，失败在包装那一步。
+- 修法：AAD 挪到认证之后——`storeBiometricWrapping()`（开启）与 `unlockWithBiometric()`（解锁）
+  里各加一次；两个 cipher 工厂（`biometricEnrollmentCipher` / `biometricCipher`）不再加 AAD。
+- 同时保留另一处修复：0.9.1 的"切后台即上锁"会在指纹弹窗期间清掉 sessionKey（弹窗常常是独立
+  窗口，Activity 真的会 ON_STOP），所以加了 `beginAuthPrompt()` / `endAuthPrompt()` 计数守卫，
+  `VaultAutoLock` 在守卫激活时不上锁。这条不是本次根因，但不修的话在别的机型上会以同样症状复现。
+- 实测（模拟器录入指纹后）：开启指纹 → 菜单变成「关闭指纹解锁」；立即上锁 → 上锁面板**自动弹出
+  指纹** → 按一次指纹 → 回到已解锁列表。
+
+### 54.3 隐私页
+
+- 顶栏：删掉锁图标；上锁移到 ⋯ 菜单「立即上锁」（后面仍是开启/关闭指纹）。
+- 列表：直接复用 `NoteCard` / `NoteCompactRow`，跟随 设置 · 样式 的**布局 / 排序 / 时间显示**，
+  卡片带文件夹名，搜索命中时高亮；瀑布流/列表/紧凑三种布局的间距照抄普通列表。
+- 搜索框：圆角填充（24dp）+ 前置搜索图标 + 有字时清除按钮。
+- 卡片没有 ⋯ 按钮，所以"移入回收站"改成**长按卡片**确认（语义与原菜单一致）。
+- 回收站视图仍是紧凑行（恢复 / 彻底删除）；`FLAG_SECURE` 与指纹优先面板不动。
+
+### 54.4 私密编辑器
+
+- 外观与 `NoteEditorScreen` 同一套：颜色标记条（受"编辑页显示颜色标记"控制）、日期行（受
+  "编辑页显示日期"控制）、标题/正文（同字号、无 label）、底部分类行 + `FolderPickerDialog`。
+- 顶栏：返回、保存状态、置顶、颜色、⋯（移动到文件夹 / 归档或取消归档 / 移入回收站 / 取消私密）。
+- **没有**标签、**没有**转为待办：标签名和待办标题在库里是明文，等于把"这条私密备忘和什么有关"
+  写在明面上。**保留文件夹**——取消私密后能回到原文件夹；隐私页新建的默认未分类。
+- 600ms 防抖保存正文，置顶/颜色/归档/文件夹改动立即落盘（`persistAll()` 统一快照写入，
+  防止防抖保存覆盖即时改动）；上锁横幅 + 只读 + `FLAG_SECURE` 保留。
+
+### 54.5 设置 · 样式 与下拉入口
+
+- 新增 `SettingsSection.STYLE`（设置 · 样式）：列表样式、排序、便签显示（颜色/日期/列表时间）。
+  「外观」只剩主题、动态取色、视觉风格、减少动效。
+- 主页顶栏的「排序与列表样式」下拉被删除——它和"样式"页是同一件事，两处入口只会打架。
+- 隐私入口：备忘录列表在顶部**下拉约 128dp** 触发（`NestedScrollConnection` 取列表消费不掉的
+  剩余量，加触觉反馈与随距离渐显的提示气泡），然后进入隐私页并自动弹指纹。
+  设置 · 数据与备份 → 隐私备忘录 作为第二条路径保留。
+- ⚠️ 已知限制：**空列表没有可滚动内容，下拉手势不会触发**（overscroll 不存在）；此时走设置入口。
+
+### 54.6 验证
+
+- 98 个 JVM 单测全绿；`:app:lintDebug` 0 error，警告仍是既有的那几条（ArrowBack /
+  FingerprintManager / LocalClipboardManager 弃用）。
+- 设备（模拟器，已录入指纹）：开启指纹成功 → 上锁 → 指纹自动弹窗 → 解锁成功；下拉进入隐私页；
+  样式切「紧凑列表」后隐私列表跟着变；私密编辑器结构与普通编辑器一致（标题/日期/正文/未分类行/
+  置顶/颜色/更多），菜单里没有标签与转为待办；设置 · 样式 与 外观 拆分正确。
+- 未验证：真机上 BiometricPrompt 是否同样独立窗口（守卫与 AAD 修复都与窗口行为无关，但值得复测）；
+  空列表下拉手势（见 54.5）。
+
+### 54.7 产物
+
+- `versionCode 39 → 40`，`versionName 0.9.1 → 0.9.2`，产物 `dist/TimeTrace-0.9.2-privacy-ui.apk`。
+
+
 
 
 
