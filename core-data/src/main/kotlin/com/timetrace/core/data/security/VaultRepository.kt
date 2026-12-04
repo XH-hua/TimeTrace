@@ -13,6 +13,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import java.security.KeyStore
 import java.util.Base64
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -340,6 +341,27 @@ class VaultRepository(
     // ---- biometric -------------------------------------------------------------------
 
     /**
+     * How many system authentication prompts (fingerprint / face) are on screen right now.
+     *
+     * The prompt is often its own window on top of the Activity, which stops it. The shell's
+     * 0.9.1 rule is "stopping means lock", so without this counter the session key was wiped
+     * the moment the prompt appeared — the fingerprint then succeeded and the wrap that needs
+     * the session key failed, i.e. the "校验通过却提示开启失败" bug. The guard is a counter
+     * rather than a boolean because unlock and enrollment can overlap on a slow device.
+     */
+    private val authPrompts = AtomicInteger(0)
+
+    val isAuthPromptActive: Boolean get() = authPrompts.get() > 0
+
+    fun beginAuthPrompt() {
+        authPrompts.incrementAndGet()
+    }
+
+    fun endAuthPrompt() {
+        authPrompts.updateAndGet { current -> if (current > 0) current - 1 else 0 }
+    }
+
+    /**
      * Wraps the session key with a Keystore key that requires user authentication, enabling the
      * fingerprint path. Returns false whenever the Keystore refuses the operation.
      *
@@ -354,7 +376,6 @@ class VaultRepository(
             runCatching {
                 val cipher = Cipher.getInstance(TRANSFORMATION)
                 cipher.init(Cipher.ENCRYPT_MODE, biometricKey())
-                cipher.updateAAD(AAD_BIOMETRIC_BYTES)
                 storeBiometricWrapping(cipher, vaultKey)
                 true
             }.getOrDefault(false)
@@ -364,11 +385,16 @@ class VaultRepository(
     /**
      * An ENCRYPT_MODE cipher for enrollment. Hand it to `BiometricPrompt.CryptoObject`; after the
      * prompt succeeds, call [completeBiometricEnrollment] with the same cipher instance.
+     *
+     * No AAD here on purpose: with an auth-required Keystore key, the first data operation
+     * (`updateAAD` included) starts the Keystore operation and asks it for an authentication
+     * token. Doing that before the prompt fails with `Key user not authenticated`, and the
+     * failure is only reported later, by `doFinal`, as an `IllegalBlockSizeException` — which
+     * is exactly the "指纹校验通过却提示开启失败" bug. AAD is added after authentication.
      */
     fun biometricEnrollmentCipher(): Cipher? = runCatching {
         Cipher.getInstance(TRANSFORMATION).apply {
             init(Cipher.ENCRYPT_MODE, biometricKey())
-            updateAAD(AAD_BIOMETRIC_BYTES)
         }
     }.getOrNull()
 
@@ -404,7 +430,8 @@ class VaultRepository(
                     key,
                     GCMParameterSpec(VaultCrypto.TAG_BITS, Base64.getDecoder().decode(ivB64))
                 )
-                updateAAD(AAD_BIOMETRIC_BYTES)
+                // AAD is added by unlockWithBiometric(), after the prompt — see
+                // biometricEnrollmentCipher for why it cannot happen here.
             }
         }.getOrNull()
         if (cipher == null) forgetBiometricAsync()
@@ -416,7 +443,11 @@ class VaultRepository(
         return mutex.withLock {
             val prefs = readPrefs() ?: return@withLock false
             val wrapped = unb64(prefs[KEY_BIOMETRIC_WRAPPED]) ?: return@withLock false
-            val vaultKey = runCatching { cipher.doFinal(wrapped) }.getOrNull()
+            // AAD after authentication; see biometricEnrollmentCipher.
+            val vaultKey = runCatching {
+                cipher.updateAAD(AAD_BIOMETRIC_BYTES)
+                cipher.doFinal(wrapped)
+            }.getOrNull()
             if (vaultKey == null || vaultKey.size != VaultCrypto.KEY_BYTES) {
                 // The cipher and the stored wrapping disagree — the Keystore key changed under
                 // us. Drop the binding; the passphrase still works.
@@ -548,6 +579,8 @@ class VaultRepository(
     }
 
     private suspend fun storeBiometricWrapping(cipher: Cipher, vaultKey: ByteArray) {
+        // AAD first, and only here: this runs after the prompt authenticated the operation.
+        cipher.updateAAD(AAD_BIOMETRIC_BYTES)
         val wrapped = cipher.doFinal(vaultKey)
         val encodedIv = b64(cipher.iv)
         store.edit { prefs ->
