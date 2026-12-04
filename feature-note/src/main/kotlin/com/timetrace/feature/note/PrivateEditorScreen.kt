@@ -1,17 +1,32 @@
 package com.timetrace.feature.note
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.Unarchive
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -19,8 +34,8 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -36,16 +51,34 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.timetrace.core.data.model.NoteColor
+import com.timetrace.core.data.repository.FolderRepository
 import com.timetrace.core.data.repository.PrivateNoteRepository
+import com.timetrace.core.data.settings.NoteDateDisplay
+import com.timetrace.core.data.settings.SettingsRepository
+import com.timetrace.core.data.util.TimeUtils
 import com.timetrace.core.ui.components.AppSnackbarHost
 import com.timetrace.core.ui.components.ConfirmDialog
 import com.timetrace.core.ui.components.EmptyState
+import com.timetrace.core.ui.theme.NoteColorMarks
 import com.timetrace.core.ui.util.rememberViewModel
 
 /**
  * Editor for a single private memo.
+ *
+ * The page mirrors [NoteEditorScreen] on purpose — same colour bar, date line, title/body
+ * typography, folder row and ⋯ menu — because a private memo should not feel like a
+ * different, plainer app. What it deliberately does *not* have is anything that would write
+ * the plaintext beyond the encrypted columns: no tags, no 转为待办 (a todo title is stored in
+ * clear text and would leak the memo). Metadata that is already plaintext on the row —
+ * colour, pin, archive, folder — is kept, so 取消私密 returns the memo to its old home.
  *
  * The screen has a real "cannot open" state: when the vault is locked, `getNote` returns null
  * and the editor must not render an empty note that the user would start typing over. It also
@@ -59,20 +92,40 @@ import com.timetrace.core.ui.util.rememberViewModel
 @Composable
 fun PrivateEditorScreen(
     privateNotes: PrivateNoteRepository,
+    folderRepository: FolderRepository,
+    settingsRepository: SettingsRepository,
     noteId: String,
     onBack: () -> Unit
 ) {
     SecureWindowEffect()
 
-    val viewModel = rememberViewModel(key = noteId) { PrivateEditorViewModel(privateNotes) }
+    val viewModel = rememberViewModel(key = noteId) {
+        PrivateEditorViewModel(privateNotes, folderRepository, settingsRepository)
+    }
     val title by viewModel.title.collectAsStateWithLifecycle()
     val content by viewModel.content.collectAsStateWithLifecycle()
+    val isPinned by viewModel.isPinned.collectAsStateWithLifecycle()
+    val isArchived by viewModel.isArchived.collectAsStateWithLifecycle()
+    val color by viewModel.color.collectAsStateWithLifecycle()
+    val folderId by viewModel.folderId.collectAsStateWithLifecycle()
+    val folders by viewModel.folders.collectAsStateWithLifecycle()
+    val createdAt by viewModel.createdAt.collectAsStateWithLifecycle()
+    val updatedAt by viewModel.updatedAt.collectAsStateWithLifecycle()
+    val settings by viewModel.settings.collectAsStateWithLifecycle()
     val loadState by viewModel.loadState.collectAsStateWithLifecycle()
     val saveState by viewModel.saveState.collectAsStateWithLifecycle()
     val locked by viewModel.locked.collectAsStateWithLifecycle()
 
+    val colorMark = NoteColorMarks.getOrElse(color.ordinal) { NoteColorMarks.first() }
+    val hasColor = color != NoteColor.NONE
+    // 设置 · 编辑页显示颜色标记. Off means the colour only shows on the list card.
+    val showColorMark = hasColor && settings.showNoteColorInEditor
+    val currentFolderName = folders.firstOrNull { it.id == folderId }?.name
+
     val snackbarHostState = remember { SnackbarHostState() }
-    var overflowOpen by remember { mutableStateOf(false) }
+    var menuOpen by remember { mutableStateOf(false) }
+    var showColors by remember { mutableStateOf(false) }
+    var showFolderPicker by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var confirmMakePublic by remember { mutableStateOf(false) }
 
@@ -103,23 +156,56 @@ fun PrivateEditorScreen(
                 },
                 actions = {
                     if (loadState == PrivateEditorViewModel.LoadState.READY) {
-                        IconButton(onClick = { confirmDelete = true }) {
-                            Icon(Icons.Filled.Delete, contentDescription = "删除")
+                        IconButton(onClick = viewModel::togglePin, enabled = !locked) {
+                            Icon(
+                                Icons.Filled.PushPin,
+                                contentDescription = if (isPinned) "取消置顶" else "置顶",
+                                tint = if (isPinned) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        IconButton(
+                            onClick = { showColors = !showColors },
+                            enabled = !locked
+                        ) {
+                            Icon(
+                                Icons.Filled.Palette,
+                                contentDescription = if (hasColor) "颜色标记（已设置）" else "颜色标记",
+                                tint = if (showColorMark) colorMark else LocalContentColor.current
+                            )
                         }
                         Box {
-                            IconButton(onClick = { overflowOpen = true }) {
+                            IconButton(onClick = { menuOpen = true }, enabled = !locked) {
                                 Icon(Icons.Filled.MoreVert, contentDescription = "更多")
                             }
                             DropdownMenu(
-                                expanded = overflowOpen,
-                                onDismissRequest = { overflowOpen = false }
+                                expanded = menuOpen,
+                                onDismissRequest = { menuOpen = false }
                             ) {
                                 DropdownMenuItem(
+                                    text = { Text(currentFolderName?.let { "文件夹：$it" } ?: "移动到文件夹") },
+                                    leadingIcon = { Icon(Icons.Filled.Folder, contentDescription = null) },
+                                    onClick = { menuOpen = false; showFolderPicker = true }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(if (isArchived) "取消归档" else "归档") },
+                                    leadingIcon = {
+                                        Icon(
+                                            if (isArchived) Icons.Filled.Unarchive else Icons.Filled.Archive,
+                                            contentDescription = null
+                                        )
+                                    },
+                                    onClick = { menuOpen = false; viewModel.setArchived(!isArchived) }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("移入回收站") },
+                                    leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null) },
+                                    onClick = { menuOpen = false; confirmDelete = true }
+                                )
+                                DropdownMenuItem(
                                     text = { Text("取消私密") },
-                                    onClick = {
-                                        overflowOpen = false
-                                        confirmMakePublic = true
-                                    }
+                                    leadingIcon = { Icon(Icons.Filled.Lock, contentDescription = null) },
+                                    onClick = { menuOpen = false; confirmMakePublic = true }
                                 )
                             }
                         }
@@ -164,24 +250,120 @@ fun PrivateEditorScreen(
                     LockedBanner()
                     Spacer(Modifier.height(8.dp))
                 }
-                OutlinedTextField(
+
+                // Same mark the list card draws and the public editor shows, so the colour is
+                // visible while writing and not only once the palette is opened.
+                if (showColorMark) {
+                    Box(
+                        modifier = Modifier
+                            .padding(top = 8.dp)
+                            .fillMaxWidth()
+                            .height(4.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(colorMark)
+                    )
+                    Spacer(Modifier.height(12.dp))
+                }
+
+                if (showColors) {
+                    ColorPickerRow(
+                        current = color,
+                        onPick = { viewModel.setColor(it); showColors = false }
+                    )
+                    Spacer(Modifier.height(8.dp))
+                }
+
+                BasicTextField(
                     value = title,
                     onValueChange = viewModel::onTitleChange,
-                    label = { Text("标题") },
-                    singleLine = true,
                     readOnly = locked,
-                    modifier = Modifier.fillMaxWidth()
+                    textStyle = MaterialTheme.typography.headlineSmall.copy(
+                        color = MaterialTheme.colorScheme.onSurface
+                    ),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    modifier = Modifier.fillMaxWidth(),
+                    decorationBox = { inner ->
+                        if (title.isEmpty()) {
+                            Text(
+                                text = "标题",
+                                style = MaterialTheme.typography.headlineSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                            )
+                        }
+                        inner()
+                    }
                 )
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
+
+                // 设置 · 编辑页显示日期. Sits under the title so the metadata reads as part of
+                // the memo rather than as chrome.
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = privateNoteDateLabel(settings.noteDateDisplay, createdAt, updatedAt),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                Spacer(Modifier.height(12.dp))
+
+                // The body takes everything above the folder row, like a page of paper.
+                BasicTextField(
                     value = content,
                     onValueChange = viewModel::onContentChange,
-                    label = { Text("正文") },
                     readOnly = locked,
-                    modifier = Modifier.fillMaxWidth().weight(1f)
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(
+                        color = MaterialTheme.colorScheme.onSurface
+                    ),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    decorationBox = { inner ->
+                        if (content.isEmpty()) {
+                            Text(
+                                text = "开始记录…",
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                            )
+                        }
+                        inner()
+                    }
                 )
+
+                // 所属文件夹 sits at the bottom of the page. A private memo keeps its folder so
+                // 取消私密 can put it back where it was; a memo created inside 隐私备忘录 starts
+                // at 未分类, which is what the null default means.
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable(enabled = !locked) { showFolderPicker = true }
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        Icons.Filled.Folder,
+                        contentDescription = null,
+                        modifier = Modifier.size(14.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = currentFolderName?.let { "文件夹：$it" } ?: "未分类 · 点击选择文件夹",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
             }
         }
+    }
+
+    if (showFolderPicker) {
+        FolderPickerDialog(
+            folders = folders,
+            currentFolderId = folderId,
+            onPick = { viewModel.setFolder(it); showFolderPicker = false },
+            onDismiss = { showFolderPicker = false }
+        )
     }
 
     if (confirmDelete) {
@@ -226,5 +408,64 @@ private fun LockedBanner() {
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onErrorContainer
         )
+    }
+}
+
+/** "创建于 … · 修改于 …" — which halves appear is 设置 · 编辑页显示日期. */
+private fun privateNoteDateLabel(
+    display: NoteDateDisplay,
+    createdAt: Long,
+    updatedAt: Long
+): String = when (display) {
+    NoteDateDisplay.BOTH -> "创建于 " + TimeUtils.formatDateTime(createdAt) +
+        " · 修改于 " + TimeUtils.formatDateTime(updatedAt)
+    NoteDateDisplay.CREATED -> "创建于 " + TimeUtils.formatDateTime(createdAt)
+    NoteDateDisplay.MODIFIED -> "修改于 " + TimeUtils.formatDateTime(updatedAt)
+}
+
+/**
+ * Screen-reader names for the swatches; the circles themselves carry no text.
+ *
+ * This mirrors the picker in [NoteEditorScreen] instead of sharing it: that one is
+ * `private` to its file, and the editor was out of scope for this change. Extracting both
+ * into one internal composable is a follow-up for whoever owns that file.
+ */
+private val NoteColorLabels = listOf("无颜色", "红色", "橙色", "黄色", "绿色", "蓝色", "紫色")
+
+@Composable
+private fun ColorPickerRow(current: NoteColor, onPick: (NoteColor) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        NoteColor.entries.forEachIndexed { index, option ->
+            val mark = NoteColorMarks.getOrElse(index) { NoteColorMarks.first() }
+            val isSelected = option == current
+            val label = NoteColorLabels.getOrElse(index) { "颜色 " + index }
+            Box(
+                modifier = Modifier
+                    .size(if (isSelected) 26.dp else 22.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (index == 0) MaterialTheme.colorScheme.surfaceVariant else mark
+                    )
+                    .clickable(onClickLabel = label) { onPick(option) }
+                    .semantics {
+                        contentDescription = label
+                        selected = isSelected
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                if (index == 0) {
+                    Icon(
+                        Icons.Filled.Close,
+                        contentDescription = "无颜色",
+                        modifier = Modifier.size(12.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
     }
 }
