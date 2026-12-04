@@ -540,6 +540,8 @@ private fun AppShell(container: AppContainer, syncRepository: SyncRepository) {
                     PrivacyScreen(
                         vault = container.vault,
                         privateNotes = container.privateNotes,
+                        settingsRepository = container.settings,
+                        folderRepository = container.folders,
                         onOpenNote = { id -> navController.navigate(Routes.privateEditor(id)) },
                         onBack = { navController.popBackStack() }
                     )
@@ -548,6 +550,8 @@ private fun AppShell(container: AppContainer, syncRepository: SyncRepository) {
                 composable("${Routes.PRIVATE_EDITOR}?${Routes.ARG_NOTE_ID}={${Routes.ARG_NOTE_ID}}") { entry ->
                     PrivateEditorScreen(
                         privateNotes = container.privateNotes,
+                        folderRepository = container.folders,
+                        settingsRepository = container.settings,
                         noteId = entry.arguments?.getString(Routes.ARG_NOTE_ID).orEmpty(),
                         onBack = { navController.popBackStack() }
                     )
