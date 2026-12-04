@@ -73,10 +73,12 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.timetrace.core.data.backup.BackupExporter
 import com.timetrace.core.data.backup.BackupImporter
+import com.timetrace.core.data.model.NoteSort
 import com.timetrace.core.data.settings.AppSettings
 import com.timetrace.core.data.settings.BarTuning
 import com.timetrace.core.data.settings.FocusFlow
 import com.timetrace.core.data.settings.NoteDateDisplay
+import com.timetrace.core.data.settings.NoteLayout
 import com.timetrace.core.data.settings.NoteListTime
 import com.timetrace.core.data.settings.SettingsRepository
 import com.timetrace.core.data.settings.ThemeMode
@@ -104,6 +106,7 @@ import kotlinx.coroutines.launch
 enum class SettingsSection(val route: String, val title: String) {
     ROOT("settings", "设置"),
     APPEARANCE("settings_appearance", "外观"),
+    STYLE("settings_style", "样式"),
     FOCUS("settings_focus", "专注"),
     DATA("settings_data", "数据与备份"),
     SYNC("settings_sync", "坚果云同步"),
@@ -216,6 +219,9 @@ fun SettingsScreen(
 
                 SettingsSection.APPEARANCE ->
                     AppearanceSection(settings, settingsRepository, scope)
+
+                SettingsSection.STYLE ->
+                    StyleSection(settings, settingsRepository, scope)
 
                 SettingsSection.DEBUG ->
                     DebugSection(settings, settingsRepository, scope)
@@ -349,8 +355,17 @@ private fun ColumnScope.RootSection(
 ) {
     SettingsRow(
         title = "外观",
-        subtitle = "主题、动态取色、视觉风格、便签颜色与日期",
+        subtitle = "主题、动态取色、视觉风格、减少动效",
         onClick = { onOpenSection(SettingsSection.APPEARANCE) },
+        trailing = { Icon(Icons.Filled.ChevronRight, contentDescription = null) }
+    )
+    // 样式 is the "how do memos look and in what order" page: the list layout, the sort and
+    // the memo-display switches used to be split between the editor's settings page and a
+    // dropdown on the list itself. One page, one place to look.
+    SettingsRow(
+        title = "样式",
+        subtitle = "便签显示、列表样式与排序",
+        onClick = { onOpenSection(SettingsSection.STYLE) },
         trailing = { Icon(Icons.Filled.ChevronRight, contentDescription = null) }
     )
     SettingsRow(
@@ -859,6 +874,124 @@ private fun ColumnScope.AppearanceSection(
             )
         }
     }
+}
+
+// ---- 样式 ---------------------------------------------------------------------------
+
+/**
+ * 样式: what a memo looks like, and in what order the list shows memos.
+ *
+ * These answers used to live in two unrelated places — the memo-display switches sat at the
+ * bottom of 外观, and layout/sort were a dropdown in the list's own top bar. They are one
+ * question ("what does my memo list look like"), so they now share a page, and the list's
+ * dropdown is gone.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ColumnScope.StyleSection(
+    settings: AppSettings,
+    settingsRepository: SettingsRepository,
+    scope: CoroutineScope
+) {
+    SectionHeader(title = "列表")
+    SettingsRow(title = "列表样式", subtitle = noteLayoutLabel(settings.noteLayout))
+    FlowRow(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        NoteLayout.entries.forEach { option ->
+            FilterChip(
+                selected = settings.noteLayout == option,
+                onClick = { scope.launch { settingsRepository.setNoteLayout(option) } },
+                label = { Text(noteLayoutLabel(option)) }
+            )
+        }
+    }
+
+    SettingsRow(title = "排序", subtitle = noteSortLabel(settings.noteSort))
+    FlowRow(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        NoteSort.entries.forEach { option ->
+            FilterChip(
+                selected = settings.noteSort == option,
+                onClick = { scope.launch { settingsRepository.setNoteSort(option) } },
+                label = { Text(noteSortLabel(option)) }
+            )
+        }
+    }
+
+    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
+    SectionHeader(title = "便签")
+    SettingsRow(
+        title = "编辑页显示颜色标记",
+        subtitle = if (settings.showNoteColorInEditor) {
+            "在便签正文顶部显示一条当前颜色"
+        } else {
+            "编辑页不显示颜色，只在列表卡片上标记"
+        },
+        trailing = {
+            Switch(
+                checked = settings.showNoteColorInEditor,
+                onCheckedChange = { enabled ->
+                    scope.launch { settingsRepository.setShowNoteColorInEditor(enabled) }
+                }
+            )
+        }
+    )
+    SettingsRow(
+        title = "编辑页显示日期",
+        subtitle = when (settings.noteDateDisplay) {
+            NoteDateDisplay.BOTH -> "同时显示创建时间与修改时间"
+            NoteDateDisplay.CREATED -> "只显示创建时间"
+            NoteDateDisplay.MODIFIED -> "只显示修改时间"
+        }
+    )
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        NoteDateDisplay.entries.forEach { option ->
+            FilterChip(
+                selected = settings.noteDateDisplay == option,
+                onClick = { scope.launch { settingsRepository.setNoteDateDisplay(option) } },
+                label = { Text(dateDisplayLabel(option)) }
+            )
+        }
+    }
+    SettingsRow(
+        title = "列表显示时间",
+        subtitle = when (settings.noteListTime) {
+            NoteListTime.UPDATED -> "卡片显示最后一次修改的时间"
+            NoteListTime.CREATED -> "卡片显示创建时间，写东西时列表顺序不会跟着变"
+        }
+    )
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        NoteListTime.entries.forEach { option ->
+            FilterChip(
+                selected = settings.noteListTime == option,
+                onClick = { scope.launch { settingsRepository.setNoteListTime(option) } },
+                label = { Text(listTimeLabel(option)) }
+            )
+        }
+    }
+}
+
+private fun noteLayoutLabel(layout: NoteLayout): String = when (layout) {
+    NoteLayout.WATERFALL -> "瀑布流"
+    NoteLayout.LIST -> "列表"
+    NoteLayout.COMPACT -> "紧凑列表"
+}
+
+private fun noteSortLabel(sort: NoteSort): String = when (sort) {
+    NoteSort.UPDATED_DESC -> "按更新时间"
+    NoteSort.CREATED_DESC -> "按创建时间"
+    NoteSort.TITLE_ASC -> "按标题"
 }
 
 @Composable
