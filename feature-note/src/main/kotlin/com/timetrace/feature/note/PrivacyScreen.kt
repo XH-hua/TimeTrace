@@ -11,6 +11,7 @@ import android.os.CancellationSignal
 import android.view.Window
 import android.view.WindowManager
 import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,6 +27,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
+import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -63,6 +67,8 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -75,6 +81,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -86,9 +93,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.timetrace.core.data.model.Note
+import com.timetrace.core.data.repository.FolderRepository
 import com.timetrace.core.data.repository.PrivateNoteRepository
 import com.timetrace.core.data.security.VaultRepository
 import com.timetrace.core.data.security.VaultStatus
+import com.timetrace.core.data.settings.NoteLayout
+import com.timetrace.core.data.settings.NoteListTime
+import com.timetrace.core.data.settings.SettingsRepository
 import com.timetrace.core.data.util.TimeUtils
 import com.timetrace.core.ui.components.AppSnackbarHost
 import com.timetrace.core.ui.components.ConfirmDialog
@@ -120,18 +131,27 @@ private const val MIN_PASSPHRASE_LENGTH = 8
 fun PrivacyScreen(
     vault: VaultRepository,
     privateNotes: PrivateNoteRepository,
+    settingsRepository: SettingsRepository,
+    folderRepository: FolderRepository,
     onOpenNote: (String) -> Unit,
     onBack: () -> Unit
 ) {
     SecureWindowEffect()
 
-    val viewModel = rememberViewModel { PrivacyViewModel(vault, privateNotes) }
+    val viewModel = rememberViewModel {
+        PrivacyViewModel(vault, privateNotes, settingsRepository, folderRepository)
+    }
     val vaultState by viewModel.vaultState.collectAsStateWithLifecycle()
     val notes by viewModel.notes.collectAsStateWithLifecycle()
     val filter by viewModel.filter.collectAsStateWithLifecycle()
     val query by viewModel.query.collectAsStateWithLifecycle()
     val busy by viewModel.busy.collectAsStateWithLifecycle()
     val recoveryCode by viewModel.recoveryCode.collectAsStateWithLifecycle()
+    // The private list follows the same 设置 · 样式 knobs as 备忘录, so the two lists read as
+    // one app instead of two different screens.
+    val layout by viewModel.layout.collectAsStateWithLifecycle()
+    val listTime by viewModel.listTime.collectAsStateWithLifecycle()
+    val folderNames by viewModel.folderNames.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -156,13 +176,20 @@ fun PrivacyScreen(
             // biometricCipher() returns null when the Keystore key was invalidated (a new
             // fingerprint was enrolled, the screen lock was removed, the app was restored).
             cipher == null -> scope.launch { snackbarHostState.showSnackbar("指纹密钥已失效，请用口令解锁") }
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.P -> authenticateWithBiometric(
-                activity = host,
-                cipher = cipher,
-                title = "解锁隐私备忘录",
-                onAuthenticated = { authenticated -> viewModel.unlockWithBiometric(authenticated) },
-                onUnavailable = { message -> scope.launch { snackbarHostState.showSnackbar(message) } }
-            )
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.P -> {
+                // The system prompt is its own window, which stops the Activity; the shell's
+                // 0.9.1 "stopping means lock" rule would otherwise wipe the session key while
+                // the prompt is still on screen and fail the unwrap that needs it.
+                vault.beginAuthPrompt()
+                authenticateWithBiometric(
+                    activity = host,
+                    cipher = cipher,
+                    title = "解锁隐私备忘录",
+                    onAuthenticated = { authenticated -> viewModel.unlockWithBiometric(authenticated) },
+                    onUnavailable = { message -> scope.launch { snackbarHostState.showSnackbar(message) } },
+                    onFinished = { vault.endAuthPrompt() }
+                )
+            }
             else -> scope.launch { snackbarHostState.showSnackbar("本机不支持指纹解锁，请用口令解锁") }
         }
     }
@@ -175,15 +202,19 @@ fun PrivacyScreen(
                 scope.launch { snackbarHostState.showSnackbar("本机暂不支持指纹解锁") }
             cipher == null ->
                 scope.launch { snackbarHostState.showSnackbar("无法使用指纹，请确认系统已录入指纹") }
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.P -> authenticateWithBiometric(
-                activity = host,
-                cipher = cipher,
-                title = "开启指纹解锁",
-                onAuthenticated = { authenticated ->
-                    viewModel.completeBiometricEnrollment(authenticated)
-                },
-                onUnavailable = { message -> scope.launch { snackbarHostState.showSnackbar(message) } }
-            )
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.P -> {
+                vault.beginAuthPrompt()
+                authenticateWithBiometric(
+                    activity = host,
+                    cipher = cipher,
+                    title = "开启指纹解锁",
+                    onAuthenticated = { authenticated ->
+                        viewModel.completeBiometricEnrollment(authenticated)
+                    },
+                    onUnavailable = { message -> scope.launch { snackbarHostState.showSnackbar(message) } },
+                    onFinished = { vault.endAuthPrompt() }
+                )
+            }
             else -> scope.launch { snackbarHostState.showSnackbar("本机暂不支持指纹解锁") }
         }
     }
@@ -198,12 +229,10 @@ fun PrivacyScreen(
                     }
                 },
                 actions = {
-                    // Locking is only meaningful while unlocked; the icon doubles as the
-                    // reminder that leaving the page does not lock the vault by itself.
+                    // Locking only exists while unlocked. It lives in the ⋯ menu now: the lock
+                    // that used to sit on the bar read as "enter privacy" rather than "lock",
+                    // which is exactly the confusion this page is fixing.
                     if (vaultState.status == VaultStatus.Unlocked) {
-                        IconButton(onClick = viewModel::lock) {
-                            Icon(Icons.Filled.Lock, contentDescription = "上锁")
-                        }
                         Box {
                             IconButton(onClick = { overflowOpen = true }) {
                                 Icon(Icons.Filled.MoreVert, contentDescription = "更多")
@@ -212,9 +241,18 @@ fun PrivacyScreen(
                                 expanded = overflowOpen,
                                 onDismissRequest = { overflowOpen = false }
                             ) {
+                                DropdownMenuItem(
+                                    text = { Text("立即上锁") },
+                                    leadingIcon = { Icon(Icons.Filled.Lock, contentDescription = null) },
+                                    onClick = {
+                                        overflowOpen = false
+                                        viewModel.lock()
+                                    }
+                                )
                                 // Enrollment needs an unlocked session (it wraps the session
                                 // key), so this lives on the unlocked toolbar, not in settings.
                                 if (biometricSupported || vaultState.biometricEnabled) {
+                                    HorizontalDivider()
                                     DropdownMenuItem(
                                         text = {
                                             Text(
@@ -278,6 +316,9 @@ fun PrivacyScreen(
                     notes = notes,
                     filter = filter,
                     query = query,
+                    layout = layout,
+                    listTime = listTime,
+                    folderNames = folderNames,
                     onQueryChange = viewModel::onQueryChange,
                     onFilterChange = viewModel::setFilter,
                     onOpenNote = onOpenNote,
@@ -509,11 +550,15 @@ private fun LockedPanel(
 
 // ---- unlocked body ---------------------------------------------------------------------
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun UnlockedBody(
     notes: List<Note>,
     filter: PrivacyFilter,
     query: String,
+    layout: NoteLayout,
+    listTime: NoteListTime,
+    folderNames: Map<String, String>,
     onQueryChange: (String) -> Unit,
     onFilterChange: (PrivacyFilter) -> Unit,
     onOpenNote: (String) -> Unit,
@@ -524,6 +569,13 @@ private fun UnlockedBody(
     val motion = LocalMotion.current
     val bottomInset = LocalBottomBarInset.current
     var pendingDelete by remember { mutableStateOf<Note?>(null) }
+    // Long-pressing a card is how 备忘录 reaches 设为私密 / 归档 / 删除; the same gesture moves a
+    // private memo to the recycle bin here, so a card needs no second hit target of its own.
+    var pendingTrash by remember { mutableStateOf<Note?>(null) }
+
+    /** 设置 · 列表显示时间 picks which timestamp a card prints. */
+    fun shownTime(note: Note): Long =
+        if (listTime == NoteListTime.CREATED) note.createdAt else note.updatedAt
 
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
@@ -547,22 +599,10 @@ private fun UnlockedBody(
         // Search only searches the private set; it is hidden in the trash where the
         // repository has no pinyin-aware search at all.
         if (filter == PrivacyFilter.NOTES) {
-            OutlinedTextField(
+            PrivacySearchField(
                 value = query,
                 onValueChange = onQueryChange,
-                singleLine = true,
-                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                trailingIcon = {
-                    if (query.isNotEmpty()) {
-                        IconButton(onClick = { onQueryChange("") }) {
-                            Icon(Icons.Filled.Close, contentDescription = "清除")
-                        }
-                    }
-                },
-                placeholder = { Text("搜索私密备忘，可输拼音") },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
+                modifier = Modifier.padding(horizontal = 16.dp)
             )
             Spacer(Modifier.height(8.dp))
         }
@@ -589,7 +629,9 @@ private fun UnlockedBody(
                         )
                     }
                 }
-            } else {
+            } else if (filter == PrivacyFilter.TRASH) {
+                // The recycle bin stays a plain compact list: its rows are about restoring or
+                // deleting, not about browsing cards.
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(bottom = 96.dp + bottomInset)
@@ -604,7 +646,7 @@ private fun UnlockedBody(
                         ) {
                             PrivateNoteRow(
                                 note = note,
-                                inTrash = filter == PrivacyFilter.TRASH,
+                                inTrash = true,
                                 onOpen = { onOpenNote(note.id) },
                                 onMoveToTrash = { onMoveToTrash(note.id) },
                                 onRestore = { onRestore(note.id) },
@@ -616,8 +658,119 @@ private fun UnlockedBody(
                         }
                     }
                 }
+            } else {
+                // Same three layouts, spacings and paddings as NoteListScreen's list branch,
+                // so the private list is 备忘录 with a different source, not a different app.
+                when (layout) {
+                    NoteLayout.WATERFALL -> LazyVerticalStaggeredGrid(
+                        columns = StaggeredGridCells.Fixed(2),
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(
+                            start = 12.dp,
+                            top = 12.dp,
+                            end = 12.dp,
+                            bottom = 96.dp + bottomInset
+                        ),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalItemSpacing = 10.dp
+                    ) {
+                        items(notes, key = { it.id }) { note ->
+                            NoteCard(
+                                modifier = Modifier.animateItem(
+                                    fadeInSpec = motion.tween(MotionDurations.BASE),
+                                    placementSpec = motion.itemPlacement,
+                                    fadeOutSpec = motion.tween(MotionDurations.FAST)
+                                ),
+                                note = note,
+                                query = query.trim(),
+                                folderName = note.folderId?.let { folderNames[it] },
+                                time = shownTime(note),
+                                onClick = { onOpenNote(note.id) },
+                                onLongClick = { pendingTrash = note }
+                            )
+                        }
+                    }
+
+                    NoteLayout.LIST -> LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(
+                            start = 12.dp,
+                            top = 12.dp,
+                            end = 12.dp,
+                            bottom = 96.dp + bottomInset
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        items(notes, key = { it.id }) { note ->
+                            NoteCard(
+                                modifier = Modifier.animateItem(
+                                    fadeInSpec = motion.tween(MotionDurations.BASE),
+                                    placementSpec = motion.itemPlacement,
+                                    fadeOutSpec = motion.tween(MotionDurations.FAST)
+                                ),
+                                note = note,
+                                query = query.trim(),
+                                folderName = note.folderId?.let { folderNames[it] },
+                                time = shownTime(note),
+                                onClick = { onOpenNote(note.id) },
+                                onLongClick = { pendingTrash = note }
+                            )
+                        }
+                    }
+
+                    NoteLayout.COMPACT -> LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(
+                            top = 12.dp,
+                            bottom = 96.dp + bottomInset
+                        )
+                    ) {
+                        items(notes, key = { it.id }) { note ->
+                            NoteCompactRow(
+                                modifier = Modifier.animateItem(
+                                    fadeInSpec = motion.tween(MotionDurations.BASE),
+                                    placementSpec = motion.itemPlacement,
+                                    fadeOutSpec = motion.tween(MotionDurations.FAST)
+                                ),
+                                note = note,
+                                query = query.trim(),
+                                time = shownTime(note),
+                                onClick = { onOpenNote(note.id) },
+                                onLongClick = { pendingTrash = note }
+                            )
+                            HorizontalDivider(
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                            )
+                        }
+                    }
+                }
             }
         }
+    }
+
+    pendingTrash?.let { note ->
+        AlertDialog(
+            onDismissRequest = { pendingTrash = null },
+            title = { Text(note.displayTitle, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            text = {
+                Text(
+                    "私密备忘删除后先进回收站，之后可以恢复。",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    onMoveToTrash(note.id)
+                    pendingTrash = null
+                }) {
+                    Icon(Icons.Filled.Delete, contentDescription = null)
+                    Text(text = "移到回收站", modifier = Modifier.padding(start = 8.dp))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingTrash = null }) { Text("取消") }
+            }
+        )
     }
 
     pendingDelete?.let { note ->
@@ -632,6 +785,41 @@ private fun UnlockedBody(
             onDismiss = { pendingDelete = null }
         )
     }
+}
+
+/**
+ * The private list's search field, styled like the rest of the app's inputs: a rounded,
+ * filled pill with the search glyph leading and a clear button trailing — not a bare
+ * OutlinedTextField, which is what made this page look like a different app.
+ */
+@Composable
+private fun PrivacySearchField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    TextField(
+        value = value,
+        onValueChange = onValueChange,
+        singleLine = true,
+        placeholder = { Text("搜索私密备忘，可输拼音") },
+        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+        trailingIcon = {
+            if (value.isNotEmpty()) {
+                IconButton(onClick = { onValueChange("") }) {
+                    Icon(Icons.Filled.Close, contentDescription = "清除")
+                }
+            }
+        },
+        shape = RoundedCornerShape(24.dp),
+        colors = TextFieldDefaults.colors(
+            focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+            focusedIndicatorColor = Color.Transparent,
+            unfocusedIndicatorColor = Color.Transparent
+        ),
+        modifier = modifier.fillMaxWidth()
+    )
 }
 
 @Composable
@@ -960,6 +1148,13 @@ private fun supportsFingerprintHardware(context: Context): Boolean {
  * Runs the platform BiometricPrompt against [cipher] (a framework API since 28, no extra
  * dependency) and hands the authenticated cipher back. The callback arrives on the Activity's
  * main executor, so the caller can go straight into a ViewModel call.
+ *
+ * [onFinished] is called exactly once, on every terminal path — success, error (including the
+ * user cancelling), and a prompt that refuses to start — so the caller can always undo its
+ * [VaultRepository.beginAuthPrompt] guard. That guard matters because the prompt is a window
+ * of its own that stops the Activity: without it, the shell's "stopping means lock" rule would
+ * drop the session key while the prompt is still up, and the wrap that needs it would fail
+ * after a successful check.
  */
 // Requires API 28; callers check Build.VERSION.SDK_INT before invoking.
 private fun authenticateWithBiometric(
@@ -967,46 +1162,65 @@ private fun authenticateWithBiometric(
     cipher: Cipher,
     title: String,
     onAuthenticated: (Cipher) -> Unit,
-    onUnavailable: (String) -> Unit
+    onUnavailable: (String) -> Unit,
+    onFinished: () -> Unit
 ) {
-    val executor = activity.mainExecutor
-    // The framework BiometricPrompt (unlike androidx.biometric) has no CryptoObject overload
-    // without a CancellationSignal; the signal also gives the system a way to tear the prompt
-    // down when the Activity goes away.
-    val cancellationSignal = CancellationSignal()
-    val prompt = BiometricPrompt.Builder(activity)
-        .setTitle(title)
-        .setNegativeButton("取消", executor) { _, _ -> }
-        .build()
+    var finished = false
 
-    prompt.authenticate(
-        BiometricPrompt.CryptoObject(cipher),
-        cancellationSignal,
-        executor,
-        object : BiometricPrompt.AuthenticationCallback() {
-            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                val authenticated = result.cryptoObject?.cipher
-                if (authenticated != null) {
-                    onAuthenticated(authenticated)
-                } else {
-                    onUnavailable("指纹解锁失败，请用口令解锁")
+    /** One guard release per prompt, whichever callback lands first. */
+    fun finish() {
+        if (finished) return
+        finished = true
+        onFinished()
+    }
+
+    try {
+        val executor = activity.mainExecutor
+        // The framework BiometricPrompt (unlike androidx.biometric) has no CryptoObject overload
+        // without a CancellationSignal; the signal also gives the system a way to tear the prompt
+        // down when the Activity goes away.
+        val cancellationSignal = CancellationSignal()
+        val prompt = BiometricPrompt.Builder(activity)
+            .setTitle(title)
+            .setNegativeButton("取消", executor) { _, _ -> }
+            .build()
+
+        prompt.authenticate(
+            BiometricPrompt.CryptoObject(cipher),
+            cancellationSignal,
+            executor,
+            object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                    val authenticated = result.cryptoObject?.cipher
+                    if (authenticated != null) {
+                        onAuthenticated(authenticated)
+                    } else {
+                        onUnavailable("指纹解锁失败，请用口令解锁")
+                    }
+                    finish()
+                }
+
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                    // Cancelling is a choice, not a failure; every other error means the prompt
+                    // cannot be used right now and the passphrase is the way in.
+                    if (errorCode != BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED &&
+                        errorCode != BiometricPrompt.BIOMETRIC_ERROR_CANCELED
+                    ) {
+                        onUnavailable("指纹不可用，请用口令解锁")
+                    }
+                    finish()
+                }
+
+                override fun onAuthenticationFailed() {
+                    // A finger that did not match; the prompt stays open for another try, so
+                    // the guard has to stay up until the prompt actually ends.
                 }
             }
-
-            override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
-                // Cancelling is a choice, not a failure; every other error means the prompt
-                // cannot be used right now and the passphrase is the way in.
-                if (errorCode == BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED ||
-                    errorCode == BiometricPrompt.BIOMETRIC_ERROR_CANCELED
-                ) {
-                    return
-                }
-                onUnavailable("指纹不可用，请用口令解锁")
-            }
-
-            override fun onAuthenticationFailed() {
-                // A finger that did not match; the prompt stays open for another try.
-            }
-        }
-    )
+        )
+    } catch (t: Exception) {
+        // Building the prompt or showing it can throw (no biometric service, a bad host
+        // Activity). Release the guard here too, or auto-lock would stay disabled for good.
+        onUnavailable("指纹不可用，请用口令解锁")
+        finish()
+    }
 }
