@@ -1,17 +1,17 @@
 # AGENTS.md — 时迹 TimeTrace 接手须知
 
 > **唯一入口**：当前版本、命令、坑、待办、发布流程都只在这里维护。历史与"为什么"去 [HANDOFF.md](HANDOFF.md)（只追加、不重写旧节）；使用者视角看 [README.md](README.md)；原始需求快照在 [docs/时迹-开发文档.md](docs/时迹-开发文档.md)。
-> 最后核对：2026-12-03（v0.9.1）。
+> 最后核对：2026-12-04（v0.9.2）。
 
 ## 1. 项目一句话
 
 「时迹 TimeTrace」：本地优先的个人效率 Android App（备忘录 + 待办 + 专注番茄钟 + 统计热力图 + 坚果云手动同步），Kotlin + Jetpack Compose，8 个 Gradle 模块，minSdk 26 / compileSdk & targetSdk 36。
 
-## 2. 当前状态（核对 2026-12-03）
+## 2. 当前状态（核对 2026-12-04）
 
 | 项 | 值 |
 |---|---|
-| 版本 | **v0.9.1**（versionCode 39），产物 `dist/TimeTrace-0.9.1-quick-lock.apk`，**2,251,319 B（2.15 MiB）** |
+| 版本 | **v0.9.2**（versionCode 40），产物 `dist/TimeTrace-0.9.2-privacy-ui.apk`，**2,267,703 B（2.16 MiB）** |
 | 工具链 | Gradle 9.4.1 / AGP 9.2.1 / Kotlin 2.2.10 / KSP 2.2.10-2.0.2 / Compose BOM 2026.02.01 / JDK 25 |
 | 代码规模 | 主源码 101 个 `.kt` / 约 16,600 行；测试 21 文件 / 约 1,460 行；共 8 个模块 |
 | 测试 | **98 个 JVM 单测 + 15 条设备端测试**（`app` / `core-data` / `core-ui` / `feature-sync`；设备端在 `app/src/androidTest`，含迁移 1→2、2→3 与私密隔离） |
@@ -72,7 +72,7 @@ $aapt2 = 'C:\Example\User\Documents\AndroidSDK\build-tools\36.0.0\aapt2.exe'
 & $adb shell appops set com.timetrace.app SCHEDULE_EXACT_ALARM allow
 
 # 发版前核对产物版本
-& $aapt2 dump badging .\dist\TimeTrace-0.9.1-quick-lock.apk | Select-String 'versionName|versionCode'
+& $aapt2 dump badging .\dist\TimeTrace-0.9.2-privacy-ui.apk | Select-String 'versionName|versionCode'
 ```
 
 模拟器（**必须 `-gpu host`**；`tools/boot-emulator.ps1` 已改成这个）：
@@ -106,7 +106,10 @@ $aapt2 = 'C:\Example\User\Documents\AndroidSDK\build-tools\36.0.0\aapt2.exe'
 14. **热力图分级**：`level = ceil(value * 4 / maxValue)`，0 单独表示无数据。
 15. **默认视觉风格 = 简约**；高开销档选之前弹一次耗电提示，选过不再覆盖。
 16. **隐私备忘录 = 字段级加密 + 口令派生密钥**（`docs/时迹-隐私加密方案.md` 是权威设计）：`notes.isPrivate = 1` 的行只存 AES-GCM 密文（AAD = 备忘 id），明文只出现在解锁后的内存里；KEK 由口令 PBKDF2（200k）派生，随机 vault key 用 KEK 包裹后存 DataStore `timetrace_vault`，恢复码与指纹各包一层。**所有公开查询必须带 `AND isPrivate = 0`**；私密行不进坚果云同步、不进统计，只走备份（备份 v2 带 `vault` 段，换机用同一口令解开）。不要在 UI 层加密，也不要让明文落盘。
-17. **隐私区「一次访问一次解锁」**（0.9.1）：离开隐私页/私密编辑器（路由前缀不是 `privacy`/`private_editor`）立刻 `vault.lock()`；App 切后台也立刻上锁（不再是等 5 分钟）。私密编辑器算隐私区内，进出一条备忘不会重锁。上锁面板**指纹优先**（`biometricEnabled` 时进页面自动唤起一次指纹，口令退到「或输入口令」）。改这三处之前先读 `VaultAutoLock.kt` 与 `AppShell` 里的路由观察。
+17. **隐私区「一次访问一次解锁」**（0.9.1 起）：离开隐私页/私密编辑器（路由前缀不是 `privacy`/`private_editor`）立刻 `vault.lock()`；App 切后台也立刻上锁。私密编辑器算隐私区内，进出一条备忘不会重锁。上锁面板**指纹优先**（`biometricEnabled` 时自动唤起一次指纹，口令退到「或输入口令」）。入口是**备忘录列表顶部下拉约 128dp**（0.9.2 起，`NoteListScreen` 的 `nestedScroll`），设置 · 数据与备份 → 隐私备忘录 是第二条路径；空列表没有可滚动内容，下拉不触发。
+18. **指纹与 Keystore 的两条铁律**（0.9.2 踩出来的，别改回去）：
+    - `setUserAuthenticationRequired(true)` 的密钥，**AAD 必须在认证成功之后才 `updateAAD`**。认证前调用会被 Keystore 记成 `Key user not authenticated`，直到 `doFinal` 才以 `IllegalBlockSizeException` 抛出——症状是"指纹校验通过却提示开启失败"。AAD 现在写进 `storeBiometricWrapping()` 与 `unlockWithBiometric()`。
+    - 指纹弹窗常常是独立窗口，会让 Activity `ON_STOP`；`VaultAutoLock` 因此只在 `!vault.isAuthPromptActive` 时上锁，所有 BiometricPrompt 调用点必须 `beginAuthPrompt()` / `endAuthPrompt()` 成对包起来（`PrivacyScreen` 里的 `authenticateWithBiometric` 用 `onFinished` 在成功/错误/取消/异常四条路径兜底）。
 
 ## 6. 常踩的坑（触发 → 症状 → 正确做法）
 
@@ -156,7 +159,7 @@ $aapt2 = 'C:\Example\User\Documents\AndroidSDK\build-tools\36.0.0\aapt2.exe'
 |---|---|---|
 | `AGENTS.md` | 唯一入口（本文件） | 每次开工 |
 | `README.md` | 使用者视角：功能、安装、与需求文档的差异 | 第二次 |
-| `HANDOFF.md` | 历史 + 决策记录（只追加，3,000+ 行） | 按需：先读最新 §53，再 §52/§51/§50，以及 §5/§6/§39–§45 |
+| `HANDOFF.md` | 历史 + 决策记录（只追加，3,000+ 行） | 按需：先读最新 §54，再 §53/§52/§51，以及 §5/§6/§39–§45 |
 | `docs/时迹-开发文档.md` | 2026-09 原始需求快照（含已暂缓项） | 只在追产品意图时 |
 | `docs/时迹-隐私加密方案.md` | 隐私备忘录加密方案：**已实现**（0.9.0 / 0.9.1 的上锁语义）。威胁模型、三个决策、备份/导入模型、实现记录 | 碰 `isPrivate` / vault / 备份格式前必读；§6 是拍板结果，§8 是文件清单 |
 | `docs/液态玻璃-改造手册.md` | 液态玻璃/毛玻璃的**改造地图**：参数出处、任务→改动点、症状→根因、验证判据 | 任何"栏更糊/更透/渐变带/高光/FAB"的样式需求，先读它，别读 `Backdrop.kt` 全文 |
@@ -164,11 +167,11 @@ $aapt2 = 'C:\Example\User\Documents\AndroidSDK\build-tools\36.0.0\aapt2.exe'
 | `docs/液态玻璃-升级方案（backdrop 2.0.2）.md` | 为用上 `backdrop 2.0.2`（完整效果）的**工具链升级清单与理由**：目标版本矩阵、为什么卡 Kotlin 2.4/compileSdk 37、分阶段步骤、风险与触发条件 | 只有真要升级工具链时读；结论是"AGP 9.5.3 仍捆 Kotlin 2.2.10，唯一通道是 9.6 alpha"，**纯视觉需求不需要升级** |
 | `tools/` | 环境安装、构建、模拟器、UI 驱动、帧测量 | 要复现实机验证时 |
 
-HANDOFF 关键节：§5 设计决定｜§6 坑｜§18 设备端测试｜§26/§29 模糊根因｜§31.3–31.4 栏参数读法｜§33.2 两个参数出处｜§39.4/39.10–39.15 闪烁五轮｜§41–42 结案｜§43 计划盘点｜§44 文件夹归属｜§45 拼音 + 调试选项前身｜§46 调试选项改造 + 文档整理｜§47 渐变带 80/70 + 底栏可见性 + 旧参数 key 作废｜§48 遮罩归零 + 无遮罩下的两栏参数取舍｜§49 实验模式（两种栏样式）+ FAB 去底色｜§50 待办回收站 / 归档页 / 删除撤销 / 准时提醒入口 / 密码自愈｜§51 隐私备忘录（0.9.0）｜§52 隐私区一次访问一次解锁（0.9.1）｜§53 发布包统一进 dist/。
+HANDOFF 关键节：§5 设计决定｜§6 坑｜§18 设备端测试｜§26/§29 模糊根因｜§31.3–31.4 栏参数读法｜§33.2 两个参数出处｜§39.4/39.10–39.15 闪烁五轮｜§41–42 结案｜§43 计划盘点｜§44 文件夹归属｜§45 拼音 + 调试选项前身｜§46 调试选项改造 + 文档整理｜§47 渐变带 80/70 + 底栏可见性 + 旧参数 key 作废｜§48 遮罩归零 + 无遮罩下的两栏参数取舍｜§49 实验模式（两种栏样式）+ FAB 去底色｜§50 待办回收站 / 归档页 / 删除撤销 / 准时提醒入口 / 密码自愈｜§51 隐私备忘录（0.9.0）｜§52 隐私区一次访问一次解锁（0.9.1）｜§53 发布包统一进 dist/｜§54 指纹 AAD 修复 + 隐私页对齐 + 设置·样式 + 下拉入口（0.9.2）。
 
 ## 8. 待办 / 暂缓（别当欠账去补）
 
-- **隐私备忘录**：**0.9.0 已实现**（见 §5 第 16 条与 `docs/时迹-隐私加密方案.md`）。还没做的三件：①"导出明文副本"（目前只能先取消私密）；②私密备忘进坚果云同步（要做需同步 `vault` 记录并处理两端口令冲突）；③指纹在真机上验证（模拟器无已录入指纹，只验证了口令与恢复码两条路）。
+- **隐私备忘录**：**0.9.0 已实现，0.9.2 修好指纹并重做界面**（见 §5 第 16–18 条与 `docs/时迹-隐私加密方案.md`）。还没做的三件：①"导出明文副本"（目前只能先取消私密）；②私密备忘进坚果云同步（要做需同步 `vault` 记录并处理两端口令冲突）；③真机复测指纹（模拟器上已用 `adb emu finger touch` 验证开启与解锁，但真机的 BiometricPrompt 窗口行为仍值得再看一次）。已知限制：空列表没有可滚动内容，下拉手势不触发，此时走 设置 · 数据与备份 → 隐私备忘录。
 - **日记**：与隐私一起讨论过，未定表结构（独立表 + 日历 vs 备忘扩展）。
 
 ### 8.1 功能评估候选（2026-12-01 盘点，按"够不够用"排序；第 1、6 条已修，其余未开工）
@@ -208,5 +211,7 @@ HANDOFF 关键节：§5 设计决定｜§6 坑｜§18 设备端测试｜§26/§2
 - 不要用 `Get-Content`/`Set-Content` 改含中文的源码或文档。
 - 不要把私密备忘的明文写进任何同步文件或备份（备份里只放密文 + `vault` 包裹参数）；也不要从公开查询里去掉 `AND isPrivate = 0`，那是唯一挡住"密文出现在列表/搜索/同步里"的东西。
 - 不要把 Keystore 生物识别包裹当成解锁的唯一路径：它换机就失效，口令派生（+ 恢复码）才是主路径。
+- 不要在指纹认证之前对 auth-required 的 Keystore cipher 调用 `updateAAD()` 或 `doFinal()`（见 §5 第 18 条：会以"校验通过但开启失败"的形式炸）。
+- 不要把「列表样式 / 排序」加回备忘录主页顶栏：它们现在只在 设置 · 样式 一处。
 - 不要在 HANDOFF 中间插新节、不要"顺手重写"旧节；勘误用 ⚠️ 行首标注。
 - 不要把测试数/APK 体积同时写进 README 和 HANDOFF；数字只维护在本文件。
