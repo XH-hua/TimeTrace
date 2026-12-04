@@ -32,7 +32,10 @@ fun VaultAutoLock(vault: VaultRepository) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_START -> scope.launch { vault.autoLockIfIdle() }
-                Lifecycle.Event.ON_STOP -> vault.lock()
+                // A fingerprint prompt is often a separate window, so the Activity really does
+                // stop while it is up. Locking there would wipe the key that enrollment is
+                // about to wrap; the screen tells the vault which prompts it opened.
+                Lifecycle.Event.ON_STOP -> if (!vault.isAuthPromptActive) vault.lock()
                 else -> Unit
             }
         }
