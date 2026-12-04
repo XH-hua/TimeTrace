@@ -1,6 +1,7 @@
 package com.timetrace.feature.note
 
 import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -46,6 +47,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import com.timetrace.core.ui.components.AppSnackbarHost
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -54,12 +56,21 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.timetrace.core.data.model.Note
@@ -129,7 +140,6 @@ fun NoteListScreen(
 
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
-    var optionsOpen by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<Note?>(null) }
     var movingNote by remember { mutableStateOf<Note?>(null) }
     var pendingDelete by remember { mutableStateOf<Note?>(null) }
@@ -160,6 +170,40 @@ fun NoteListScreen(
     val scrollModifier = Modifier.padding(top = chrome.containerTopPadding)
     val listTopPadding = chrome.contentTopPadding + 12.dp
 
+    // 隐私备忘录 entry: pull the list down while it is already at the top. A nested-scroll
+    // connection is used rather than a pointerInput on purpose — the gesture has to coexist
+    // with the list's own scrolling, and only the residual (the part the list could not
+    // consume, which happens exactly at the top edge) should count. Hidden rather than
+    // shown as an icon so the lock does not advertise that private memos exist.
+    val pullTriggerPx = with(LocalDensity.current) { 128.dp.toPx() }
+    var pullDistance by remember { mutableFloatStateOf(0f) }
+    val haptics = LocalHapticFeedback.current
+    val privacyPullConnection = remember(pullTriggerPx, onOpenPrivacy) {
+        object : NestedScrollConnection {
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset {
+                if (source != NestedScrollSource.UserInput) return Offset.Zero
+                if (consumed.y != 0f) {
+                    // A real scroll; a partial pull must not carry over into the next one.
+                    pullDistance = 0f
+                    return Offset.Zero
+                }
+                if (available.y > 0f) {
+                    pullDistance += available.y
+                    if (pullDistance >= pullTriggerPx) {
+                        pullDistance = 0f
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onOpenPrivacy()
+                    }
+                }
+                return Offset.Zero
+            }
+        }
+    }
+
     LaunchedEffect(Unit) {
         viewModel.messages.collect { snackbarHostState.showSnackbar(it) }
     }
@@ -181,7 +225,11 @@ fun NoteListScreen(
         },
         snackbarHost = { AppSnackbarHost(snackbarHostState) }
     ) { _ ->
-        Box(modifier = Modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .nestedScroll(privacyPullConnection)
+        ) {
             // Everything that scrolls is recorded inside FrostedTopChrome, and the chrome
             // that samples it — the bar, and the FAB that floats above this Box — is a
             // later sibling of it.
@@ -198,50 +246,10 @@ fun NoteListScreen(
                             IconButton(onClick = onOpenSearch) {
                                 Icon(Icons.Filled.Search, contentDescription = "搜索")
                             }
-                            // 隐私备忘录 is a destination of its own (it has its own lock
-                            // screen), so it sits next to 搜索 rather than inside 设置.
-                            IconButton(onClick = onOpenPrivacy) {
-                                Icon(Icons.Filled.Lock, contentDescription = "隐私备忘录")
-                            }
-                            // 排序 and 列表样式 are both answers to "how am I looking at this
-                            // list", so they share one small panel. 回收站 and 设置 moved out: the
-                            // first lives in 设置 · 数据与备份, the second is now a gear.
-                            Box {
-                                IconButton(onClick = { optionsOpen = true }) {
-                                    Icon(
-                                        Icons.AutoMirrored.Filled.Sort,
-                                        contentDescription = "排序与列表样式"
-                                    )
-                                }
-                                DropdownMenu(
-                                    expanded = optionsOpen,
-                                    onDismissRequest = { optionsOpen = false }
-                                ) {
-                                    MenuLabel("列表样式")
-                                    NoteLayout.entries.forEach { option ->
-                                        DropdownMenuItem(
-                                            text = { Text(layoutLabel(option)) },
-                                            trailingIcon = checkIf(option == layout),
-                                            onClick = {
-                                                viewModel.setLayout(option)
-                                                optionsOpen = false
-                                            }
-                                        )
-                                    }
-                                    HorizontalDivider()
-                                    MenuLabel("排序")
-                                    NoteSort.entries.forEach { option ->
-                                        DropdownMenuItem(
-                                            text = { Text(sortLabel(option)) },
-                                            trailingIcon = checkIf(option == sort),
-                                            onClick = {
-                                                viewModel.setSort(option)
-                                                optionsOpen = false
-                                            }
-                                        )
-                                    }
-                                }
-                            }
+                            // 隐私备忘录 has no icon any more: it is entered by pulling the
+                            // list down a little (see the nested-scroll connection below).
+                            // Keeping a visible lock would advertise that private memos exist
+                            // to anyone glancing at the screen.
                             IconButton(onClick = onOpenSettings) {
                                 Icon(Icons.Filled.Settings, contentDescription = "设置")
                             }
@@ -369,6 +377,35 @@ fun NoteListScreen(
                                 }
                             }
                         }
+                    }
+                }
+            }
+            // Pull hint (see privacyPullConnection): it only exists while the finger is
+            // actually pulling the list down at the top, so nothing on this page advertises
+            // that private memos exist when nobody is looking for them.
+            if (pullDistance > 0f) {
+                val progress = (pullDistance / pullTriggerPx).coerceIn(0f, 1f)
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = chrome.height + 12.dp)
+                        .alpha(progress)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            Icons.Filled.Lock,
+                            contentDescription = null,
+                            modifier = Modifier.padding(end = 8.dp)
+                        )
+                        Text(
+                            text = "继续下拉进入隐私备忘录",
+                            style = MaterialTheme.typography.labelMedium
+                        )
                     }
                 }
             }

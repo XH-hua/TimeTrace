@@ -2,37 +2,54 @@ package com.timetrace.feature.note
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.timetrace.core.data.model.Folder
 import com.timetrace.core.data.model.Note
+import com.timetrace.core.data.model.NoteColor
+import com.timetrace.core.data.repository.FolderRepository
 import com.timetrace.core.data.repository.PrivateNoteRepository
+import com.timetrace.core.data.settings.AppSettings
+import com.timetrace.core.data.settings.SettingsRepository
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * Editor state for one private memo.
  *
- * Two things differ from [NoteEditorViewModel] because the row is encrypted:
+ * The editor now looks and behaves like [NoteEditorViewModel]'s page — the same 600 ms
+ * autosave, the same colour / pin / archive / folder controls — while keeping the two
+ * differences that come from operating on ciphertext:
  *
- *  - loading can legitimately fail. A locked vault makes [PrivateNoteRepository.getNote] return
- *    null, and the screen must say "this memo cannot be opened" instead of pretending it is
- *    empty and letting the user type over it;
+ *  - loading can legitimately fail. A locked vault makes [PrivateNoteRepository.getNote]
+ *    return null, and the screen must say "this memo cannot be opened" instead of pretending
+ *    it is empty and letting the user type over it;
  *  - a save can fail *after* typing started. When the vault locks mid-edit the write is
  *    refused, and [locked] freezes the fields so the visible text is not silently discarded
  *    while the user keeps typing.
  *
- * The autosave reads and writes the note through [PrivateNoteRepository], which re-encrypts on
- * every write; the debounce and the baseline follow the public editor so opening a memo still
- * does not bump its timestamp.
+ * Every mutation (text, colour, pin, archive, folder) goes through the same
+ * [PrivateNoteRepository.save] path; the split between the debounced text write and the
+ * immediate metadata write only decides *when* the row is written, never *what* it holds:
+ * each write snapshots the current editor state, so a pending text debounce cannot be undone
+ * by a colour tap and vice versa.
  */
 @OptIn(FlowPreview::class)
-class PrivateEditorViewModel(private val privateNotes: PrivateNoteRepository) : ViewModel() {
+class PrivateEditorViewModel(
+    private val privateNotes: PrivateNoteRepository,
+    folderRepository: FolderRepository,
+    settingsRepository: SettingsRepository
+) : ViewModel() {
 
     enum class LoadState { LOADING, READY, UNAVAILABLE }
 
@@ -43,6 +60,32 @@ class PrivateEditorViewModel(private val privateNotes: PrivateNoteRepository) : 
 
     private val _content = MutableStateFlow("")
     val content: StateFlow<String> = _content.asStateFlow()
+
+    private val _isPinned = MutableStateFlow(false)
+    val isPinned: StateFlow<Boolean> = _isPinned.asStateFlow()
+
+    private val _isArchived = MutableStateFlow(false)
+    val isArchived: StateFlow<Boolean> = _isArchived.asStateFlow()
+
+    private val _color = MutableStateFlow(NoteColor.NONE)
+    val color: StateFlow<NoteColor> = _color.asStateFlow()
+
+    private val _folderId = MutableStateFlow<String?>(null)
+    val folderId: StateFlow<String?> = _folderId.asStateFlow()
+
+    // Surfaced under the title when 设置 · 便签日期 asks for them.
+    private val _createdAt = MutableStateFlow(System.currentTimeMillis())
+    val createdAt: StateFlow<Long> = _createdAt.asStateFlow()
+
+    private val _updatedAt = MutableStateFlow(System.currentTimeMillis())
+    val updatedAt: StateFlow<Long> = _updatedAt.asStateFlow()
+
+    private val _folders = MutableStateFlow<List<Folder>>(emptyList())
+    val folders: StateFlow<List<Folder>> = _folders.asStateFlow()
+
+    /** 编辑页显示颜色标记 / 便签日期; read-only preferences, mirrored from DataStore. */
+    val settings: StateFlow<AppSettings> = settingsRepository.settings
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AppSettings())
 
     private val _loadState = MutableStateFlow(LoadState.LOADING)
     val loadState: StateFlow<LoadState> = _loadState.asStateFlow()
@@ -62,7 +105,18 @@ class PrivateEditorViewModel(private val privateNotes: PrivateNoteRepository) : 
     private var baseline = Draft("", "")
     private var loading = false
 
+    /**
+     * Serialises the debounced write and the immediate metadata writes. Two overlapping saves
+     * would be harmless in content (both snapshot the CURRENT state) but could report the
+     * wrong 保存中/已自动保存 pair, so they are simply not allowed to overlap.
+     */
+    private val saveMutex = Mutex()
+
     init {
+        viewModelScope.launch {
+            folderRepository.observeAll().collect { _folders.value = it }
+        }
+
         // Same 600 ms settle the public editor uses; the baseline keeps the load itself from
         // counting as an edit (combine() emits as soon as the fields are populated).
         viewModelScope.launch {
@@ -74,7 +128,7 @@ class PrivateEditorViewModel(private val privateNotes: PrivateNoteRepository) : 
                         !_locked.value &&
                         draft != baseline
                     ) {
-                        persist(draft)
+                        persistAll()
                     }
                 }
         }
@@ -98,6 +152,12 @@ class PrivateEditorViewModel(private val privateNotes: PrivateNoteRepository) : 
                 baseline = Draft(loaded.title, loaded.content)
                 _title.value = loaded.title
                 _content.value = loaded.content
+                _isPinned.value = loaded.isPinned
+                _isArchived.value = loaded.isArchived
+                _color.value = loaded.color
+                _folderId.value = loaded.folderId
+                _createdAt.value = loaded.createdAt
+                _updatedAt.value = loaded.updatedAt
                 _loadState.value = LoadState.READY
             }
             loading = false
@@ -110,6 +170,32 @@ class PrivateEditorViewModel(private val privateNotes: PrivateNoteRepository) : 
 
     fun onContentChange(value: String) {
         _content.value = value
+    }
+
+    /** 置顶 — an immediate write so closing the editor right after the tap keeps it. */
+    fun togglePin() {
+        if (!canEdit()) return
+        _isPinned.value = !_isPinned.value
+        saveNow()
+    }
+
+    fun setColor(color: NoteColor) {
+        if (!canEdit()) return
+        _color.value = color
+        saveNow()
+    }
+
+    fun setArchived(archived: Boolean) {
+        if (!canEdit()) return
+        _isArchived.value = archived
+        saveNow()
+    }
+
+    /** Moves this memo into a folder, or to 未分类 when [folderId] is null. */
+    fun setFolder(folderId: String?) {
+        if (!canEdit()) return
+        _folderId.value = folderId
+        saveNow()
     }
 
     /**
@@ -136,22 +222,48 @@ class PrivateEditorViewModel(private val privateNotes: PrivateNoteRepository) : 
         onResult(ok)
     }
 
-    private suspend fun persist(draft: Draft) {
+    private fun canEdit(): Boolean = _loadState.value == LoadState.READY && !_locked.value
+
+    private fun saveNow() {
+        viewModelScope.launch { persistAll() }
+    }
+
+    /**
+     * Writes one snapshot of the whole editor. Everything the page can change is included, so
+     * the debounced text save and an immediate colour/pin/folder tap can never clobber each
+     * other's fields.
+     */
+    private suspend fun persistAll() {
+        if (!canEdit()) return
         val current = note ?: return
-        _saveState.value = SaveState.SAVING
-        val saved = privateNotes.save(current.copy(title = draft.title, content = draft.content))
-        if (!saved) {
-            // The vault locked between two keystrokes. Stop autosaving and freeze the editor:
-            // re-encrypting with no session key is impossible, so the only honest state is
-            // "your change is not on disk".
-            _locked.value = true
-            _saveState.value = SaveState.IDLE
-            _messages.tryEmit("隐私已上锁，改动没有保存")
-            return
+        saveMutex.withLock {
+            // Re-check inside the lock: the vault may have locked while this call queued.
+            if (_locked.value) return
+            _saveState.value = SaveState.SAVING
+            val snapshot = current.copy(
+                title = _title.value,
+                content = _content.value,
+                isPinned = _isPinned.value,
+                isArchived = _isArchived.value,
+                color = _color.value,
+                folderId = _folderId.value
+            )
+            val saved = privateNotes.save(snapshot)
+            if (!saved) {
+                // The vault locked between two keystrokes. Stop autosaving and freeze the
+                // editor: re-encrypting with no session key is impossible, so the only honest
+                // state is "your change is not on disk".
+                _locked.value = true
+                _saveState.value = SaveState.IDLE
+                _messages.tryEmit("隐私已上锁，改动没有保存")
+                return
+            }
+            val now = System.currentTimeMillis()
+            note = snapshot.copy(updatedAt = now)
+            baseline = Draft(snapshot.title, snapshot.content)
+            _updatedAt.value = now
+            _saveState.value = SaveState.SAVED
         }
-        note = current.copy(title = draft.title, content = draft.content)
-        baseline = draft
-        _saveState.value = SaveState.SAVED
     }
 
     private data class Draft(val title: String, val content: String)
