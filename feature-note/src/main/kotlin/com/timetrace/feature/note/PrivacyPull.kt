@@ -39,95 +39,116 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import com.timetrace.core.data.sync.SyncStatus
+import com.timetrace.core.ui.theme.LocalDynamicAccent
 import com.timetrace.core.ui.theme.LocalMotion
 import com.timetrace.core.ui.theme.Motion
 import kotlin.math.abs
 import kotlin.math.min
+import kotlin.math.sign
 
 /** Height of the sync shelf once the pull-down has opened it. */
 internal val SyncShelfHeight = 40.dp
 
-/** Extra travel past the shelf before 隐私备忘录 is armed. */
-internal val PrivacyStretchHeight = 120.dp
+/**
+ * The rubber band's asymptote. The list approaches it but never reaches it, so the
+ * finger can always keep moving — the whole point of the band.
+ */
+internal val PrivacyPullMax = 240.dp
 
-/** Share of [PrivacyStretchHeight] at which letting go opens the privacy page. */
-private const val ARM_FRACTION = 0.8f
+/**
+ * Softness of the band: at this much finger travel the list has moved half of
+ * [PrivacyPullMax]. Larger = looser, smaller = tighter.
+ */
+internal val PrivacyPullSoftness = 170.dp
+
+/**
+ * Finger travel (not visual offset) at which releasing opens 隐私备忘录. Measured on the
+ * finger rather than on the list because the whole request was for a *longer* gesture:
+ * the list only travels about 160dp by the time this is reached.
+ */
+internal val PrivacyPullArm = 340.dp
 
 /**
  * The list's rubber band, plus the pull-down sync shelf and 隐私备忘录 trigger.
  *
- * One scalar drives two phases so the gesture reads as a single movement:
+ * One scalar, [rawPull], is the finger's accumulated travel past the edge. Everything
+ * visible is derived from it through [rubberBand]:
  *
- * 1. `shelfOffset` grows 0 → [SyncShelfHeight]: the "N 项未同步" shelf expands out of the
- *    top edge and pushes the first card down.
- * 2. `stretchOffset` grows beyond that: the whole list is translated down (up at the
- *    bottom) like a rubber band, revealing the lock hint. Releasing past the arm point
- *    opens 隐私备忘录; releasing earlier springs everything back.
+ * - the shelf is the first [SyncShelfHeight] of the band's visual offset;
+ * - the rest is the list's translation;
+ * - releasing after [PrivacyPullArm] of finger travel opens the privacy page.
  *
- * The shelf is *persistent*, not a peek: it stays open after the finger leaves and folds
- * only when the user drags upwards again, which is the behaviour the MIUI screenshots
- * suggested. Scrolling up spends its first deltas on folding the shelf (and any remaining
- * stretch) before the list itself is allowed to move.
+ * The band is **asymptotic**: `visual = max * raw / (raw + softness)`. It has no hard
+ * cap, so a long pull keeps moving the list a little instead of coming to a stop, but
+ * each additional dp of finger travel moves the list less than the one before. That is
+ * the MIUI-style "it keeps following, but it gets heavy" feel.
  */
 @Stable
 class PrivacyPull internal constructor(
     /** 0 when sync is not configured, which makes the pull go straight to the privacy hint. */
     val shelfMaxPx: Float,
-    private val stretchMaxPx: Float,
-    private val armedAtPx: Float,
+    private val maxVisualPx: Float,
+    private val softnessPx: Float,
+    private val armTravelPx: Float,
     private val atTop: () -> Boolean,
     private val atBottom: () -> Boolean,
     private val onTrigger: () -> Unit,
     private val haptics: HapticFeedback,
     private val motion: Motion
 ) {
-    /** How far the sync shelf is open, in pixels. */
-    var shelfOffset by mutableFloatStateOf(0f)
+    /** Finger travel past the top edge (positive) or past the bottom edge (negative). */
+    var rawPull by mutableFloatStateOf(0f)
         private set
+
+    /** The band's visual offset: what the list actually moves by. */
+    private val visualOffset: Float
+        get() {
+            val raw = rawPull
+            if (raw == 0f) return 0f
+            return sign(raw) * maxVisualPx * abs(raw) / (abs(raw) + softnessPx)
+        }
+
+    /** How far the shelf is open, in pixels. Always 0 for a bottom pull. */
+    val shelfOffset: Float
+        get() = if (rawPull <= 0f) 0f else min(visualOffset, shelfMaxPx)
 
     /** List translation, in pixels: positive pulls the top down, negative the bottom up. */
-    var stretchOffset by mutableFloatStateOf(0f)
-        private set
+    val stretchOffset: Float
+        get() = visualOffset - shelfOffset
 
     /** True once releasing would open 隐私备忘录. */
-    val armed: Boolean get() = stretchOffset >= armedAtPx
+    val armed: Boolean get() = rawPull >= armTravelPx
+
+    /** 0..1 towards the arm point, for the hint's fade. */
+    val armProgress: Float
+        get() = (rawPull / armTravelPx).coerceIn(0f, 1f)
+
+    /** 0..1 how open the shelf is. */
+    val shelfFraction: Float
+        get() = if (shelfMaxPx <= 0f) 0f else (shelfOffset / shelfMaxPx).coerceIn(0f, 1f)
 
     private var armAnnounced = false
-
-    /**
-     * How much of a finger delta turns into translation. 1:1 right at the edge and heavier
-     * the further the band is already stretched, so the list never runs away from the hand.
-     */
-    private fun resistance(current: Float): Float {
-        val share = (abs(current) / stretchMaxPx).coerceIn(0f, 1f)
-        return 1f - 0.55f * share
-    }
 
     val connection: NestedScrollConnection = object : NestedScrollConnection {
 
         override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
             if (source != NestedScrollSource.UserInput) return Offset.Zero
 
-            // Dragging back towards the list folds whatever the pull opened before the
-            // list is allowed to scroll. This is what makes 上滑 collapse the shelf.
+            // Dragging back towards the list unwinds the band before the list is allowed
+            // to scroll. This is what makes 上滑 collapse the shelf.
             if (available.y > 0f) {
-                if (stretchOffset < 0f) {
-                    val take = min(available.y, -stretchOffset)
-                    stretchOffset += take
+                if (rawPull < 0f) {
+                    val take = min(available.y, -rawPull)
+                    rawPull += take
                     return Offset(0f, take)
                 }
                 return Offset.Zero
             }
             if (available.y < 0f) {
-                if (stretchOffset > 0f) {
-                    val take = min(-available.y, stretchOffset)
-                    stretchOffset -= take
-                    if (stretchOffset < armedAtPx) armAnnounced = false
-                    return Offset(0f, -take)
-                }
-                if (shelfOffset > 0f) {
-                    val take = min(-available.y, shelfOffset)
-                    shelfOffset -= take
+                if (rawPull > 0f) {
+                    val take = min(-available.y, rawPull)
+                    rawPull -= take
+                    if (!armed) armAnnounced = false
                     return Offset(0f, -take)
                 }
             }
@@ -143,19 +164,10 @@ class PrivacyPull internal constructor(
 
             if (available.y > 0f) {
                 // The list could not use a downward delta: the finger is pulling the top
-                // edge. Open the shelf first, then the rubber band.
+                // edge. Accumulate it; the visible movement is derived from it.
                 if (!atTop()) return Offset.Zero
-                var rest = available.y
-                if (shelfMaxPx > 0f && shelfOffset < shelfMaxPx) {
-                    val add = min(rest, shelfMaxPx - shelfOffset)
-                    shelfOffset += add
-                    rest -= add
-                }
-                if (rest > 0f) {
-                    stretchOffset = (stretchOffset + rest * resistance(stretchOffset))
-                        .coerceAtMost(stretchMaxPx)
-                    announceArm()
-                }
+                rawPull = (rawPull + available.y).coerceAtMost(maxVisualPx * 50f)
+                announceArm()
                 return Offset(0f, available.y)
             }
 
@@ -165,22 +177,21 @@ class PrivacyPull internal constructor(
                 // drag its only card under the chrome and hide it, so the band is only
                 // offered once there is something to scroll away from.
                 if (!atBottom() || atTop()) return Offset.Zero
-                stretchOffset = (stretchOffset + available.y * resistance(stretchOffset))
-                    .coerceAtLeast(-stretchMaxPx)
+                rawPull = (rawPull + available.y).coerceAtLeast(-maxVisualPx * 50f)
                 return Offset(0f, available.y)
             }
             return Offset.Zero
         }
 
         override suspend fun onPreFling(available: Velocity): Velocity {
-            if (shelfOffset == 0f && stretchOffset == 0f) return Velocity.Zero
+            if (rawPull == 0f) return Velocity.Zero
             // The finger is gone. There is no distance for a fling to travel, so swallow
             // the velocity rather than let the list run while the band springs back.
             return available
         }
 
         override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-            if (shelfOffset == 0f && stretchOffset == 0f) return Velocity.Zero
+            if (rawPull == 0f) return Velocity.Zero
             settle()
             return Velocity.Zero
         }
@@ -196,31 +207,41 @@ class PrivacyPull internal constructor(
     private suspend fun settle() {
         if (armed) {
             // 松开进入: the release is the confirmation, so fire before animating away.
-            shelfOffset = 0f
-            stretchOffset = 0f
+            rawPull = 0f
             armAnnounced = false
             onTrigger()
             return
         }
 
-        val startShelf = shelfOffset
-        val startStretch = stretchOffset
+        val start = rawPull
         // An almost-open shelf finishes opening; a barely-open one folds away. Leaving it
-        // at a fractional height would read as a layout bug.
-        val targetShelf = if (startShelf >= shelfMaxPx * 0.5f) shelfMaxPx else 0f
+        // at a fractional height would read as a layout bug. The target is expressed in
+        // finger travel, so the visible shelf lands exactly on SyncShelfHeight.
+        val target = if (start > 0f && shelfOffset >= shelfMaxPx * 0.5f) {
+            rawForShelfFull()
+        } else {
+            0f
+        }
         animate(
-            initialValue = 0f,
-            targetValue = 1f,
+            initialValue = start,
+            targetValue = target,
             animationSpec = motion.spring<Float>(
                 dampingRatio = 0.72f,
                 stiffness = Spring.StiffnessMedium
             )
-        ) { fraction, _ ->
-            shelfOffset = startShelf + (targetShelf - startShelf) * fraction
-            stretchOffset = startStretch * (1f - fraction)
+        ) { value, _ ->
+            rawPull = value
         }
-        shelfOffset = targetShelf
-        stretchOffset = 0f
+        rawPull = target
+    }
+
+    /**
+     * The finger travel at which the band's visual offset equals the shelf's height.
+     * Solving `max * r / (r + softness) = shelf` for r.
+     */
+    private fun rawForShelfFull(): Float {
+        if (shelfMaxPx <= 0f || maxVisualPx <= shelfMaxPx) return 0f
+        return shelfMaxPx * softnessPx / (maxVisualPx - shelfMaxPx)
     }
 }
 
@@ -244,13 +265,16 @@ internal fun rememberPrivacyPull(
     val currentOnTrigger by rememberUpdatedState(onTrigger)
 
     val shelfMaxPx = if (enabled) with(density) { SyncShelfHeight.toPx() } else 0f
-    val stretchMaxPx = with(density) { PrivacyStretchHeight.toPx() }
+    val maxVisualPx = with(density) { PrivacyPullMax.toPx() }
+    val softnessPx = with(density) { PrivacyPullSoftness.toPx() }
+    val armTravelPx = with(density) { PrivacyPullArm.toPx() }
 
-    return remember(shelfMaxPx, stretchMaxPx, haptics, motion) {
+    return remember(shelfMaxPx, maxVisualPx, softnessPx, armTravelPx, haptics, motion) {
         PrivacyPull(
             shelfMaxPx = shelfMaxPx,
-            stretchMaxPx = stretchMaxPx,
-            armedAtPx = stretchMaxPx * ARM_FRACTION,
+            maxVisualPx = maxVisualPx,
+            softnessPx = softnessPx,
+            armTravelPx = armTravelPx,
             atTop = { currentAtTop() },
             atBottom = { currentAtBottom() },
             onTrigger = { currentOnTrigger() },
@@ -261,10 +285,10 @@ internal fun rememberPrivacyPull(
 }
 
 /**
- * The sync shelf: red "N 项未同步" when the cloud is behind, a quiet "全部已同步" otherwise.
+ * The sync shelf: "N 项未同步" when the cloud is behind, a quiet "全部已同步" otherwise.
  *
- * [fraction] is how open the shelf is (0..1); it fades the row while the height is still
- * growing, so text never appears squeezed into a two-pixel slot.
+ * When 动态取色 is on, the unsynced line uses the theme's primary (the wallpaper accent)
+ * instead of the fixed warning red; the rest of the app still follows the chosen style.
  */
 @Composable
 internal fun SyncShelfBanner(
@@ -273,11 +297,14 @@ internal fun SyncShelfBanner(
     modifier: Modifier = Modifier
 ) {
     val unsynced = status.unsynced
+    // Null unless 动态取色 is on; the watermark accent is used even on 简约, where the
+    // rest of the scheme is deliberately monochrome.
+    val dynamicAccent = LocalDynamicAccent.current
     val text = if (unsynced > 0) "$unsynced 项未同步" else "全部已同步"
-    val color = if (unsynced > 0) {
-        MaterialTheme.colorScheme.error
-    } else {
-        MaterialTheme.colorScheme.primary
+    val color = when {
+        unsynced <= 0 -> MaterialTheme.colorScheme.primary
+        dynamicAccent != null -> dynamicAccent
+        else -> MaterialTheme.colorScheme.error
     }
     val icon = if (unsynced > 0) Icons.Filled.CloudUpload else Icons.Filled.CloudDone
 
@@ -315,15 +342,13 @@ internal fun SyncShelfBanner(
 internal fun PrivacyPullHint(
     stretchPx: Float,
     armed: Boolean,
+    progress: Float,
     modifier: Modifier = Modifier
 ) {
     if (stretchPx <= 0f) return
-    val density = LocalDensity.current
-    val progress = (stretchPx / with(density) { PrivacyStretchHeight.toPx() })
-        .coerceIn(0f, 1f)
 
     Column(
-        modifier = modifier.alpha(progress),
+        modifier = modifier.alpha(progress.coerceIn(0f, 1f)),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Icon(

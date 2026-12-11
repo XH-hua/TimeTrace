@@ -131,6 +131,9 @@ fun NoteListScreen(
     val folders by viewModel.folders.collectAsStateWithLifecycle()
     val folderNames by viewModel.folderNames.collectAsStateWithLifecycle()
     val folderFilter by viewModel.filter.collectAsStateWithLifecycle()
+    // The folder badge is for browsing 全部 / 未分类. Inside one folder every card would
+    // repeat the same name, so it is hidden there; the editor still shows the folder.
+    val showFolderBadge = folderFilter is FolderFilter.All || folderFilter is FolderFilter.Unfiled
     val listTime by viewModel.listTime.collectAsStateWithLifecycle()
     val syncStatus by viewModel.syncStatus.collectAsStateWithLifecycle()
     val motion = LocalMotion.current
@@ -282,15 +285,7 @@ fun NoteListScreen(
                     )
                 }
             ) {
-                // The empty state and the list are two different screens as far as the eye is
-                // concerned, and swapping them in one frame is the one place the app visibly
-                // "reloads". This also covers the first frame after the query returns, which is
-                // when the flash actually happened.
-                Crossfade(
-                    targetState = notes.isEmpty(),
-                    animationSpec = motion.tween(MotionDurations.BASE),
-                    // The rubber band translates the whole list, empty state included; the
-                    // shelf and the lock hint are siblings drawn in the gap this opens.
+                Box(
                     modifier = Modifier
                         .fillMaxSize()
                         // Flat mode has to clip at the chrome bottom: the chip row has no
@@ -299,6 +294,14 @@ fun NoteListScreen(
                         // under the glass.
                         .padding(top = contentInset)
                         .clipToBounds()
+                ) {
+                Crossfade(
+                    targetState = notes.isEmpty(),
+                    animationSpec = motion.tween(MotionDurations.BASE),
+                    // The rubber band translates the whole list, empty state included; the
+                    // shelf and the lock hint are siblings drawn in the gap this opens.
+                    modifier = Modifier
+                        .fillMaxSize()
                         .graphicsLayer { translationY = pull.stretchOffset },
                     label = "notesBody"
                 ) { empty ->
@@ -359,7 +362,11 @@ fun NoteListScreen(
                                             fadeOutSpec = motion.tween(MotionDurations.FAST)
                                         ),
                                         note = note,
-                                        folderName = note.folderId?.let { folderNames[it] },
+                                        folderName = if (showFolderBadge) {
+                                            note.folderId?.let { folderNames[it] }
+                                        } else {
+                                            null
+                                        },
                                         time = shownTime(note),
                                         onClick = { onOpenNote(note.id) },
                                         onLongClick = { selected = note }
@@ -391,7 +398,11 @@ fun NoteListScreen(
                                             fadeOutSpec = motion.tween(MotionDurations.FAST)
                                         ),
                                         note = note,
-                                        folderName = note.folderId?.let { folderNames[it] },
+                                        folderName = if (showFolderBadge) {
+                                            note.folderId?.let { folderNames[it] }
+                                        } else {
+                                            null
+                                        },
                                         time = shownTime(note),
                                         onClick = { onOpenNote(note.id) },
                                         onLongClick = { selected = note }
@@ -415,6 +426,11 @@ fun NoteListScreen(
                                             fadeOutSpec = motion.tween(MotionDurations.FAST)
                                         ),
                                         note = note,
+                                        folderName = if (showFolderBadge) {
+                                            note.folderId?.let { folderNames[it] }
+                                        } else {
+                                            null
+                                        },
                                         time = shownTime(note),
                                         onClick = { onOpenNote(note.id) },
                                         onLongClick = { selected = note }
@@ -425,6 +441,7 @@ fun NoteListScreen(
                         }
                     }
                 }
+                }
             }
             // The sync shelf and the privacy hint both live in the gap the rubber band
             // opens. They are the only things on this page that hint at either, and the
@@ -432,7 +449,7 @@ fun NoteListScreen(
             if (syncStatus.configured && pull.shelfOffset > 0f && pull.shelfMaxPx > 0f) {
                 SyncShelfBanner(
                     status = syncStatus,
-                    fraction = pull.shelfOffset / pull.shelfMaxPx,
+                    fraction = pull.shelfFraction,
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .padding(top = chrome.height + 12.dp)
@@ -454,7 +471,8 @@ fun NoteListScreen(
             ) {
                 PrivacyPullHint(
                     stretchPx = pull.stretchOffset,
-                    armed = pull.armed
+                    armed = pull.armed,
+                    progress = pull.armProgress
                 )
             }
         }

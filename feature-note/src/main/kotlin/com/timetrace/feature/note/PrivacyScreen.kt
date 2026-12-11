@@ -10,8 +10,6 @@ import android.os.Build
 import android.os.CancellationSignal
 import android.view.Window
 import android.view.WindowManager
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
@@ -43,7 +41,6 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteForever
-import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
@@ -111,7 +108,6 @@ import com.timetrace.core.ui.theme.LocalBottomBarInset
 import com.timetrace.core.ui.theme.LocalMotion
 import com.timetrace.core.ui.theme.MotionDurations
 import com.timetrace.core.ui.util.rememberViewModel
-import java.time.LocalDate
 import javax.crypto.Cipher
 import kotlinx.coroutines.launch
 
@@ -137,8 +133,6 @@ fun PrivacyScreen(
     privateNotes: PrivateNoteRepository,
     settingsRepository: SettingsRepository,
     folderRepository: FolderRepository,
-    /** Stamped into the plaintext copy; diagnostics only. */
-    appVersion: String,
     onOpenNote: (String) -> Unit,
     onBack: () -> Unit
 ) {
@@ -169,64 +163,6 @@ fun PrivacyScreen(
 
     var overflowOpen by remember { mutableStateOf(false) }
     var recoveryUnlockOpen by remember { mutableStateOf(false) }
-    var exportOpen by remember { mutableStateOf(false) }
-    var exportRecoveryOpen by remember { mutableStateOf(false) }
-    /**
-     * The plaintext document, built *before* SAF opens. The picker is another app, so it
-     * stops this Activity and the shell's 0.9.1 rule locks the vault while it is up —
-     * opening the file and then reading the notes would therefore always find a locked
-     * vault and write an empty file. Authorised text stays in memory only, and only for
-     * the seconds the picker is on screen.
-     */
-    var pendingPlainExport by remember { mutableStateOf<String?>(null) }
-
-    // The plaintext copy is written through SAF: no storage permission, and the user picks
-    // where a file that contains the private text in the clear will live.
-    val exportLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("application/json")
-    ) { uri ->
-        if (uri == null) {
-            // The user backed out of the picker; do not keep the plaintext around.
-            pendingPlainExport = null
-            return@rememberLauncherForActivityResult
-        }
-        scope.launch {
-            val json = pendingPlainExport
-            pendingPlainExport = null
-            val message = runCatching {
-                val text = json ?: error("导出内容已失效，请重试")
-                context.contentResolver.openOutputStream(uri)?.use { out ->
-                    out.write(text.toByteArray(Charsets.UTF_8))
-                } ?: error("无法写入所选位置")
-                "私密备忘明文副本已导出"
-            }.getOrElse { "导出失败：" + (it.message ?: "未知错误") }
-            snackbarHostState.showSnackbar(message)
-        }
-    }
-
-    // Verification passed: close both authentication dialogs and let the user choose a file.
-    // The document is already in hand; nothing below needs the vault to stay unlocked.
-    val startPlainExport: (String) -> Unit = { json ->
-        pendingPlainExport = json
-        exportOpen = false
-        exportRecoveryOpen = false
-        exportLauncher.launch("timetrace-private-" + LocalDate.now() + ".json")
-    }
-
-    val preparePlainExport: () -> Unit = {
-        scope.launch {
-            val json = viewModel.buildPlainExport(appVersion)
-            if (json == null) {
-                // Only reachable if the vault locked between verification and this call, or
-                // if there is genuinely nothing private to copy.
-                exportOpen = false
-                exportRecoveryOpen = false
-                snackbarHostState.showSnackbar("隐私已上锁或没有私密备忘，请解锁后重试")
-            } else {
-                startPlainExport(json)
-            }
-        }
-    }
 
     LaunchedEffect(Unit) {
         viewModel.messages.collect { snackbarHostState.showSnackbar(it) }
@@ -280,64 +216,6 @@ fun PrivacyScreen(
                 )
             }
             else -> scope.launch { snackbarHostState.showSnackbar("本机暂不支持指纹解锁") }
-        }
-    }
-
-    val verifyExportPassphrase: (String) -> Unit = { passphrase ->
-        viewModel.verifyPassphraseForExport(passphrase) { ok ->
-            if (ok) {
-                preparePlainExport()
-            } else {
-                scope.launch { snackbarHostState.showSnackbar("口令不对") }
-            }
-        }
-    }
-
-    val verifyExportRecovery: (String) -> Unit = { code ->
-        viewModel.verifyRecoveryForExport(code) { ok ->
-            if (ok) {
-                preparePlainExport()
-            } else {
-                scope.launch { snackbarHostState.showSnackbar("恢复码无效") }
-            }
-        }
-    }
-
-    // 导出明文副本 re-authenticates even though the page is already unlocked: the file
-    // leaves the app, so the export itself deserves a fresh proof of ownership.
-    val startBiometricExport: () -> Unit = {
-        val host = activity
-        val cipher = vault.biometricCipher()
-        when {
-            host == null ->
-                scope.launch { snackbarHostState.showSnackbar("无法使用指纹，请用口令验证") }
-            cipher == null ->
-                scope.launch { snackbarHostState.showSnackbar("指纹密钥已失效，请用口令验证") }
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.P -> {
-                vault.beginAuthPrompt()
-                authenticateWithBiometric(
-                    activity = host,
-                    cipher = cipher,
-                    title = "验证以导出明文副本",
-                    onAuthenticated = { authenticated ->
-                        viewModel.verifyBiometricForExport(authenticated) { ok ->
-                            if (ok) {
-                                preparePlainExport()
-                            } else {
-                                scope.launch {
-                                    snackbarHostState.showSnackbar("指纹验证失败，请重试")
-                                }
-                            }
-                        }
-                    },
-                    onUnavailable = { message ->
-                        scope.launch { snackbarHostState.showSnackbar(message) }
-                    },
-                    onFinished = { vault.endAuthPrompt() }
-                )
-            }
-            else ->
-                scope.launch { snackbarHostState.showSnackbar("本机不支持指纹验证，请用口令") }
         }
     }
 
@@ -395,22 +273,6 @@ fun PrivacyScreen(
                                         }
                                     )
                                 }
-                                HorizontalDivider()
-                                // 导出明文副本: the only path that writes private text in
-                                // the clear. It re-authenticates first (see the dialog).
-                                DropdownMenuItem(
-                                    text = { Text("导出明文副本") },
-                                    leadingIcon = {
-                                        Icon(
-                                            Icons.Filled.FileDownload,
-                                            contentDescription = null
-                                        )
-                                    },
-                                    onClick = {
-                                        overflowOpen = false
-                                        exportOpen = true
-                                    }
-                                )
                             }
                         }
                     }
@@ -485,153 +347,6 @@ fun PrivacyScreen(
     recoveryCode?.let { code ->
         RecoveryCodeDialog(code = code, onConfirm = viewModel::dismissRecoveryCode)
     }
-
-    if (exportOpen) {
-        ExportPlainDialog(
-            busy = busy,
-            biometricEnabled = vaultState.biometricEnabled && biometricSupported,
-            onDismiss = { exportOpen = false },
-            onBiometric = startBiometricExport,
-            onPassphrase = verifyExportPassphrase,
-            onRecovery = { exportRecoveryOpen = true }
-        )
-    }
-
-    if (exportRecoveryOpen) {
-        ExportRecoveryDialog(
-            busy = busy,
-            onDismiss = { exportRecoveryOpen = false },
-            onConfirm = verifyExportRecovery
-        )
-    }
-}
-
-/**
- * 导出明文副本 authentication. The warning is not decoration: this is the one file the
- * app writes that anyone can read without the passphrase, so it sits above the controls
- * rather than in a collapsed disclosure.
- */
-@Composable
-private fun ExportPlainDialog(
-    busy: Boolean,
-    biometricEnabled: Boolean,
-    onDismiss: () -> Unit,
-    onBiometric: () -> Unit,
-    onPassphrase: (String) -> Unit,
-    onRecovery: () -> Unit
-) {
-    var passphrase by remember { mutableStateOf("") }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("导出明文副本") },
-        text = {
-            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                Surface(
-                    color = MaterialTheme.colorScheme.errorContainer,
-                    shape = RoundedCornerShape(10.dp)
-                ) {
-                    Text(
-                        "文件里是明文：拿到它的人不需要口令就能读到全部私密备忘。" +
-                            "只在必要时导出，导出后请妥善保管。",
-                        modifier = Modifier.padding(12.dp),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onErrorContainer
-                    )
-                }
-                Spacer(Modifier.height(16.dp))
-
-                if (biometricEnabled) {
-                    Button(
-                        onClick = onBiometric,
-                        enabled = !busy,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(
-                            Icons.Filled.Fingerprint,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text("用指纹验证并导出")
-                    }
-                    Spacer(Modifier.height(16.dp))
-                    Text(
-                        "或输入口令",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(Modifier.height(8.dp))
-                }
-
-                OutlinedTextField(
-                    value = passphrase,
-                    onValueChange = { passphrase = it },
-                    label = { Text("口令") },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = { onPassphrase(passphrase) },
-                enabled = passphrase.isNotEmpty() && !busy
-            ) { Text("验证并导出") }
-        },
-        dismissButton = {
-            Row {
-                TextButton(onClick = onRecovery, enabled = !busy) { Text("用恢复码") }
-                TextButton(onClick = onDismiss) { Text("取消") }
-            }
-        }
-    )
-}
-
-/**
- * Recovery-code verification for the export. It uses the non-destructive unlock: proving
- * identity must not silently reset the passphrase the way 忘记口令 does.
- */
-@Composable
-private fun ExportRecoveryDialog(
-    busy: Boolean,
-    onDismiss: () -> Unit,
-    onConfirm: (String) -> Unit
-) {
-    var code by remember { mutableStateOf("") }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("用恢复码验证") },
-        text = {
-            Column {
-                Text(
-                    "恢复码只用于验证身份，不会修改现有口令。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.height(12.dp))
-                OutlinedTextField(
-                    value = code,
-                    onValueChange = { code = it },
-                    label = { Text("恢复码") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = { onConfirm(code) },
-                enabled = code.isNotBlank() && !busy
-            ) { Text("验证并导出") }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("取消") }
-        }
-    )
 }
 
 // ---- panels ----------------------------------------------------------------------------

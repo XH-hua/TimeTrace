@@ -2,7 +2,6 @@ package com.timetrace.feature.note
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.timetrace.core.data.backup.PrivatePlainBackup
 import com.timetrace.core.data.model.Folder
 import com.timetrace.core.data.model.Note
 import com.timetrace.core.data.model.NoteSort
@@ -26,7 +25,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -257,70 +255,6 @@ class PrivacyViewModel(
     fun deleteForever(id: String) = viewModelScope.launch {
         privateNotes.deleteForever(id)
         _messages.tryEmit("已永久删除")
-    }
-
-    // ---- plaintext export ------------------------------------------------------------
-
-    /**
-     * 导出明文副本 asks for the passphrase again even though the page is already
-     * unlocked: the file leaves the app, so the export itself deserves a fresh proof that
-     * the person holding the phone is the vault's owner.
-     *
-     * [VaultRepository.unlock] unwraps the same vault key the session already holds, so
-     * this is a pure re-authentication — it does not rotate or change anything.
-     */
-    fun verifyPassphraseForExport(passphrase: String, onResult: (Boolean) -> Unit) =
-        viewModelScope.launch {
-            _busy.value = true
-            val ok = try {
-                vault.unlock(passphrase.toCharArray())
-            } finally {
-                _busy.value = false
-            }
-            onResult(ok)
-        }
-
-    /**
-     * The recovery-code path verifies with [VaultRepository.unlockWithRecoveryCode], the
-     * non-destructive one: 重置口令 is a separate operation and must not happen just
-     * because someone chose to prove identity with the code.
-     */
-    fun verifyRecoveryForExport(code: String, onResult: (Boolean) -> Unit) =
-        viewModelScope.launch {
-            _busy.value = true
-            val ok = try {
-                vault.unlockWithRecoveryCode(code)
-            } finally {
-                _busy.value = false
-            }
-            onResult(ok)
-        }
-
-    fun verifyBiometricForExport(cipher: Cipher, onResult: (Boolean) -> Unit) =
-        viewModelScope.launch {
-            _busy.value = true
-            val ok = try {
-                vault.unlockWithBiometric(cipher)
-            } finally {
-                _busy.value = false
-            }
-            onResult(ok)
-        }
-
-    /**
-     * Builds the plaintext document for 导出明文副本. Null means either "no private memo
-     * to export" or "the vault locked while the picker was open"; the caller checks the
-     * status to word the failure.
-     */
-    suspend fun buildPlainExport(appVersion: String): String? {
-        if (vault.state.value.status != VaultStatus.Unlocked) return null
-        val all = privateNotes.observeNotes().first()
-        if (all.isEmpty()) return null
-        return PrivatePlainBackup.encode(
-            notes = all,
-            folderNames = folderNames.value,
-            appVersion = appVersion
-        )
     }
 
     // ---- biometric --------------------------------------------------------------------
