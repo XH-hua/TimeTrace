@@ -14,6 +14,8 @@ import com.timetrace.core.data.settings.AppSettings
 import com.timetrace.core.data.settings.NoteLayout
 import com.timetrace.core.data.settings.NoteListTime
 import com.timetrace.core.data.settings.SettingsRepository
+import com.timetrace.core.data.sync.SyncStatus
+import com.timetrace.core.data.sync.SyncStatusRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -48,7 +50,12 @@ class NoteListViewModel(
     // repository for the seal itself. Kept on the ViewModel rather than the screen so the
     // unlocked check and the failure share one message.
     private val privateNoteRepository: PrivateNoteRepository,
-    private val vault: VaultRepository
+    private val vault: VaultRepository,
+    /**
+     * 坚果云 backlog for the pull-down shelf. A projection in core-data rather than
+     * feature-sync's SyncRepository, so this module never touches the WebDAV client.
+     */
+    private val syncStatusRepository: SyncStatusRepository
 ) : ViewModel() {
 
     private val preferences: StateFlow<AppSettings> = settingsRepository.settings
@@ -101,6 +108,10 @@ class NoteListViewModel(
         .map { it.noteListTime }
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.Eagerly, NoteListTime.UPDATED)
+
+    /** Whether 坚果云 is set up, when it last ran, and how many rows still owe an upload. */
+    val syncStatus: StateFlow<SyncStatus> = syncStatusRepository.observe()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SyncStatus())
 
     val trashCount: StateFlow<Int> = noteRepository.observeTrashCount()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)

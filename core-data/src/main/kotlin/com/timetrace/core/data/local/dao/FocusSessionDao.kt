@@ -51,6 +51,10 @@ interface FocusSessionDao {
     @Query("SELECT * FROM focus_sessions WHERE isDirty = 1")
     suspend fun dirtySessions(): List<FocusSessionEntity>
 
+    /** Rows still waiting to be uploaded, for the pull-down sync banner. */
+    @Query("SELECT COUNT(*) FROM focus_sessions WHERE isDirty = 1")
+    fun observeDirtyCount(): Flow<Int>
+
     @Query("UPDATE focus_sessions SET isDirty = 0, lastSyncedAt = :now, remoteEtag = :etag WHERE id = :id")
     suspend fun markSynced(id: String, etag: String?, now: Long)
 

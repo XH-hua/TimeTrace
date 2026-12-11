@@ -460,6 +460,7 @@ private fun AppShell(container: AppContainer, syncRepository: SyncRepository) {
                         folderRepository = container.folders,
                         vault = container.vault,
                         privateNoteRepository = container.privateNotes,
+                        syncStatusRepository = container.syncStatus,
                         onOpenNote = { id -> navController.navigate(Routes.noteEditor(id)) },
                         onCreateNote = { folderId -> navController.navigate(Routes.noteEditor(null, folderId)) },
                         onOpenSearch = { navController.navigate(Routes.NOTE_SEARCH) },
@@ -542,6 +543,7 @@ private fun AppShell(container: AppContainer, syncRepository: SyncRepository) {
                         privateNotes = container.privateNotes,
                         settingsRepository = container.settings,
                         folderRepository = container.folders,
+                        appVersion = BuildConfig.VERSION_NAME,
                         onOpenNote = { id -> navController.navigate(Routes.privateEditor(id)) },
                         onBack = { navController.popBackStack() }
                     )
@@ -630,6 +632,7 @@ private fun AppShell(container: AppContainer, syncRepository: SyncRepository) {
                             backupExporter = container.backup,
                             backupImporter = container.restore,
                             syncRepository = syncRepository,
+                            vault = container.vault,
                             appVersion = BuildConfig.VERSION_NAME,
                             onBack = { navController.popBackStack() },
                             onOpenSection = { navController.navigate(it.route) },

@@ -73,7 +73,10 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.timetrace.core.data.backup.BackupExporter
 import com.timetrace.core.data.backup.BackupImporter
+import com.timetrace.core.data.backup.PrivatePlainVaultLockedException
+import com.timetrace.core.data.backup.PrivatePlainVaultMissingException
 import com.timetrace.core.data.model.NoteSort
+import com.timetrace.core.data.security.VaultRepository
 import com.timetrace.core.data.settings.AppSettings
 import com.timetrace.core.data.settings.BarTuning
 import com.timetrace.core.data.settings.FocusFlow
@@ -126,6 +129,61 @@ private data class TextPrompt(
     val onConfirm: (String) -> Unit
 )
 
+/**
+ * A 私密备忘明文副本 was picked on an install with no vault. The import aborts *before*
+ * any row is written: without a key the text could only be stored in the clear, which is
+ * exactly what the 隐私备忘录 contract forbids. The user creates the vault and re-picks.
+ */
+private data class VaultImportIssue(val noteCount: Int)
+
+/**
+ * Inline unlock for a private-plain import. This is deliberately not a trip to
+ * 隐私备忘录: leaving the settings route locks the vault again (the 0.9.1 rule), so the
+ * unlock has to happen in the same screen that will run the import.
+ */
+@Composable
+private fun ImportUnlockDialog(
+    busy: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit
+) {
+    var passphrase by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("解锁隐私备忘录") },
+        text = {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                Text(
+                    "文件里的私密备忘要用本机口令重新加密。解锁后立即导入，导入完仍然按\n" +
+                        "原来的规则上锁。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = passphrase,
+                    onValueChange = { passphrase = it },
+                    label = { Text("隐私口令") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onConfirm(passphrase) },
+                enabled = passphrase.isNotEmpty() && !busy
+            ) { Text(if (busy) "解锁中…" else "解锁并导入") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("取消") }
+        }
+    )
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
@@ -134,6 +192,8 @@ fun SettingsScreen(
     backupExporter: BackupExporter,
     backupImporter: BackupImporter,
     syncRepository: SyncRepository,
+    /** Only used by the private-plain import: the vault can be unlocked inline here. */
+    vault: VaultRepository,
     appVersion: String,
     onBack: () -> Unit,
     onOpenSection: (SettingsSection) -> Unit,
@@ -150,9 +210,54 @@ fun SettingsScreen(
     val scope = rememberCoroutineScope()
     var presetDialog by remember { mutableStateOf<PresetDialog?>(null) }
     var confirmImport by remember { mutableStateOf(false) }
+    /** Set when a private-plain file arrived before the vault was ready; shows the guide. */
+    var vaultImportIssue by remember { mutableStateOf<VaultImportIssue?>(null) }
+    /** The private-plain text waiting for an inline unlock; non-null shows the unlock dialog. */
+    var unlockImportText by remember { mutableStateOf<String?>(null) }
+    var unlockingImport by remember { mutableStateOf(false) }
     var textPrompt by remember { mutableStateOf<TextPrompt?>(null) }
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
+
+    /**
+     * One import path for the file picker *and* the retry after an inline unlock.
+     *
+     * Importing plaintext private memos needs the vault key, and 0.9.1's rule locks the
+     * vault the moment a non-privacy route is shown — so sending the user to 隐私备忘录
+     * to unlock would guarantee they come back locked. The retry therefore unlocks right
+     * here, with the same document still in memory.
+     */
+    fun importDocument(text: String) {
+        scope.launch {
+            runCatching { backupImporter.import(text) }
+                .onSuccess { summary ->
+                    val message = if (summary.privatePlain) {
+                        // A plaintext private copy is merged, not a whole-database restore.
+                        "已导入 " + summary.privateNotes + " 条私密备忘（已用本机口令加密）"
+                    } else {
+                        "已恢复 " + summary.notes + " 条备忘" +
+                            (if (summary.privateNotes > 0) "（其中私密 " + summary.privateNotes + " 条）" else "") +
+                            "、" + summary.todos + " 条待办、" +
+                            summary.focusSessions + " 条专注记录、" + summary.tags + " 个标签"
+                    }
+                    snackbarHostState.showSnackbar(message)
+                }
+                .onFailure { error ->
+                    when (error) {
+                        // No vault yet: sending the user through setup is the only option,
+                        // because there is no key to encrypt the imported text with.
+                        is PrivatePlainVaultMissingException ->
+                            vaultImportIssue = VaultImportIssue(error.noteCount)
+                        // A vault exists but is locked. Unlock inline and retry.
+                        is PrivatePlainVaultLockedException ->
+                            unlockImportText = text
+                        else -> snackbarHostState.showSnackbar(
+                            "导入失败：" + (error.message ?: "未知错误")
+                        )
+                    }
+                }
+        }
+    }
 
     // SAF picker: no storage permission needed and the user decides where the file goes.
     val exportLauncher = rememberLauncherForActivityResult(
@@ -178,17 +283,15 @@ fun SettingsScreen(
     ) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
-            val message = runCatching {
-                val text = context.contentResolver.openInputStream(uri)?.use { input ->
+            val text = runCatching {
+                context.contentResolver.openInputStream(uri)?.use { input ->
                     input.readBytes().toString(Charsets.UTF_8)
                 } ?: error("无法读取所选文件")
-                val summary = backupImporter.import(text)
-                "已恢复 " + summary.notes + " 条备忘" +
-                    (if (summary.privateNotes > 0) "（其中私密 " + summary.privateNotes + " 条）" else "") +
-                    "、" + summary.todos + " 条待办、" +
-                    summary.focusSessions + " 条专注记录、" + summary.tags + " 个标签"
-            }.getOrElse { "导入失败：" + (it.message ?: "未知错误") }
-            snackbarHostState.showSnackbar(message)
+            }.getOrElse {
+                snackbarHostState.showSnackbar("导入失败：" + (it.message ?: "未知错误"))
+                return@launch
+            }
+            importDocument(text)
         }
     }
 
@@ -264,13 +367,18 @@ fun SettingsScreen(
             onDismissRequest = { confirmImport = false },
             title = { Text("导入备份") },
             text = {
-                Text(
-                    "导入会用文件内容替换当前的全部数据：备忘录、待办、标签和专注记录\n" +
-                        "都会被覆盖，回收站里的内容也一起替换。\n\n" +
-                        "隐私备忘录也会被文件里的内容替换，连同解锁用的口令参数——导入后要\n" +
-                        "用导出那台设备的口令（或恢复码）解锁，本机原来的口令不再适用。\n\n" +
-                        "这个操作无法撤销，建议先导出一份当前数据。"
-                )
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    Text(
+                        "整库备份会用文件内容替换当前的全部数据：备忘录、待办、标签和专注\n" +
+                            "记录都会被覆盖，回收站里的内容也一起替换。\n\n" +
+                            "整库备份里的隐私备忘录也会被替换，连同解锁用的口令参数——导入后\n" +
+                            "要用导出那台设备的口令（或恢复码）解锁，本机原来的口令不再适用。\n\n" +
+                            "如果选的是「私密备忘明文副本」，则只把这些私密备忘合并进来（用\n" +
+                            "本机口令重新加密），不会清空其他数据；本机还没设置隐私口令时会\n" +
+                            "先请你去设置，设置完再选一次文件即可。\n\n" +
+                            "这个操作无法撤销，建议先导出一份当前数据。"
+                    )
+                }
             },
             confirmButton = {
                 TextButton(onClick = {
@@ -280,6 +388,59 @@ fun SettingsScreen(
             },
             dismissButton = {
                 TextButton(onClick = { confirmImport = false }) { Text("取消") }
+            }
+        )
+    }
+
+    // A plaintext private copy arrived on an install with no vault. Nothing was written:
+    // BackupImporter refuses before touching the database, so the user can create the
+    // vault and pick the file again.
+    vaultImportIssue?.let { issue ->
+        AlertDialog(
+            onDismissRequest = { vaultImportIssue = null },
+            title = { Text("先设置隐私口令") },
+            text = {
+                Text(
+                    "这份文件包含 " + issue.noteCount + " 条私密备忘的明文。导入前要\n" +
+                        "先创建隐私空间，用本机口令把它们重新加密；创建完成后，再\n" +
+                        "选一次这个文件即可。"
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    vaultImportIssue = null
+                    onOpenPrivacy()
+                }) { Text("去设置隐私口令") }
+            },
+            dismissButton = {
+                TextButton(onClick = { vaultImportIssue = null }) { Text("稍后") }
+            }
+        )
+    }
+
+    // The vault exists but was locked when the file was picked. 0.9.1 locks it again as
+    // soon as this settings route is shown, so unlocking in place is the only path that
+    // can actually finish the import — sending the user to 隐私备忘录 would guarantee
+    // they come back locked.
+    unlockImportText?.let { text ->
+        ImportUnlockDialog(
+            busy = unlockingImport,
+            onDismiss = { unlockImportText = null },
+            onConfirm = { passphrase ->
+                scope.launch {
+                    unlockingImport = true
+                    val ok = try {
+                        vault.unlock(passphrase.toCharArray())
+                    } finally {
+                        unlockingImport = false
+                    }
+                    if (ok) {
+                        unlockImportText = null
+                        importDocument(text)
+                    } else {
+                        snackbarHostState.showSnackbar("口令不对")
+                    }
+                }
             }
         )
     }
