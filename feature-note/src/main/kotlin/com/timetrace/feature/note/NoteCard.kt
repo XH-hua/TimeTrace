@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PushPin
@@ -135,6 +136,8 @@ fun NoteCompactRow(
     modifier: Modifier = Modifier,
     query: String = "",
     time: Long = note.updatedAt,
+    /** Shown only while browsing 全部 / 未分类, same rule as [NoteCard]. */
+    folderName: String? = null,
     onClick: () -> Unit,
     onLongClick: () -> Unit = {}
 ) {
@@ -166,6 +169,17 @@ fun NoteCompactRow(
             maxLines = 1,
             modifier = Modifier.weight(1f)
         )
+        folderName?.let {
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = it,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 88.dp)
+            )
+        }
         Spacer(Modifier.width(8.dp))
         Text(
             text = TimeUtils.formatRelative(time),

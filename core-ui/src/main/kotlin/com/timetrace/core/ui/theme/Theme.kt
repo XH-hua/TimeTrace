@@ -39,6 +39,15 @@ val LocalVisualSpec = staticCompositionLocalOf { specFor(VisualStyle.MINIMAL) }
 val LocalBaseColorScheme = staticCompositionLocalOf<ColorScheme?> { null }
 
 /**
+ * The wallpaper accent when 动态取色 is switched on, or null otherwise.
+ *
+ * Deliberately independent of whether the current tier *uses* dynamic colour: the sync
+ * banner has one line the user explicitly wants wallpaper-tinted even on a monochrome
+ * tier. Everything else should keep reading the tier's MaterialTheme.colorScheme.
+ */
+val LocalDynamicAccent = staticCompositionLocalOf<Color?> { null }
+
+/**
  * How much room scrolling tab content must leave at the bottom so its last row stays
  * reachable. The navigation bar floats over the content — that is what lets items slide
  * under the fade — so each list reserves the space itself instead of the shell cutting
@@ -73,6 +82,22 @@ fun TimeTraceTheme(
     val base = rememberBaseScheme(context, darkTheme, wallpaper, spec)
     val scheme = spec.transform(base)
 
+    // A wallpaper accent even when the tier itself refuses wallpaper tinting (简约), for
+    // the one status line that asked to follow 动态取色. Cached per light/dark, not per
+    // frame.
+    val dynamicAccent: Color? = if (dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        remember(darkTheme) {
+            val dynamic = if (darkTheme) {
+                dynamicDarkColorScheme(context)
+            } else {
+                dynamicLightColorScheme(context)
+            }
+            dynamic.primary
+        }
+    } else {
+        null
+    }
+
     // Paint the window from the tier itself rather than trusting the platform window
     // background: every tier then owns its own "paper", including the flat ones.
     val painted = paperModifier(spec, base)
@@ -80,7 +105,8 @@ fun TimeTraceTheme(
     CompositionLocalProvider(
         LocalVisualSpec provides spec,
         LocalVisualCapabilities provides capabilities,
-        LocalBaseColorScheme provides base
+        LocalBaseColorScheme provides base,
+        LocalDynamicAccent provides dynamicAccent
     ) {
         // The shape of this composition must NOT depend on the style.
         //
