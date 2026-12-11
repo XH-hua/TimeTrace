@@ -2,10 +2,14 @@ package com.timetrace.core.data.backup
 
 import androidx.room.withTransaction
 import com.timetrace.core.data.local.TimeTraceDatabase
+import com.timetrace.core.data.local.entity.NoteEntity
 import com.timetrace.core.data.local.entity.NoteTagCrossRef
 import com.timetrace.core.data.local.entity.TodoTagCrossRef
+import com.timetrace.core.data.security.VaultCrypto
 import com.timetrace.core.data.security.VaultMeta
 import com.timetrace.core.data.security.VaultRepository
+import com.timetrace.core.data.security.VaultStatus
+import com.timetrace.core.data.util.Ids
 
 /** What a restore actually put back, for the confirmation message. */
 data class ImportSummary(
@@ -15,8 +19,28 @@ data class ImportSummary(
     val tags: Int,
     val folders: Int,
     /** Subset of [notes] that came back as 隐私备忘录 (ciphertext, needs the same passphrase). */
-    val privateNotes: Int = 0
+    val privateNotes: Int = 0,
+    /**
+     * True when the file was a 私密备忘明文副本 rather than a whole-database backup. Such a
+     * file is merged (private rows only) instead of replacing every table.
+     */
+    val privatePlain: Boolean = false
 )
+
+/**
+ * A plaintext private copy was picked on an install that has no vault yet.
+ *
+ * The rows cannot be written before a vault exists: the notes table's contract for
+ * `isPrivate = 1` is "title/content hold ciphertext", and a plaintext insert would break
+ * every reader (and leak the memo). The UI catches this, sends the user through
+ * 隐私备忘录 setup, and lets them pick the file again.
+ */
+class PrivatePlainVaultMissingException(val noteCount: Int) :
+    IllegalStateException("导入私密备忘前需要先设置隐私口令")
+
+/** The vault exists but is locked: there is no session key to encrypt the imported text. */
+class PrivatePlainVaultLockedException :
+    IllegalStateException("请先在隐私备忘录里解锁，再导入私密备份")
 
 /**
  * Restores a document written by [BackupExporter].
@@ -46,6 +70,9 @@ class BackupImporter(
 
         val format = root.str("format")
             ?: throw JsonParseException("备份文件缺少 format 字段")
+        // A plaintext private copy is a different contract (merge private rows, no vault
+        // block); it must never go through the replace-everything path below.
+        if (format == PRIVATE_PLAIN_FORMAT) return importPlainPrivate(root)
         if (format != BACKUP_FORMAT) {
             throw JsonParseException("这不是时迹的备份文件（format=" + format + "）")
         }
@@ -63,6 +90,76 @@ class BackupImporter(
         // same key material, otherwise every private memo in the restore is unreadable.
         if (vaultMeta != null) vault?.adoptFromBackup(vaultMeta)
         return summary
+    }
+
+    /**
+     * Merges a plaintext private copy: each memo is encrypted under the *local* vault key
+     * and upserted by id, so re-importing the same file updates instead of duplicating.
+     *
+     * Nothing is deleted: a copy is a way to move those memos around, not a statement that
+     * every other private memo should disappear. The whole merge runs in one transaction so
+     * a malformed row cannot leave half the list re-encrypted.
+     */
+    private suspend fun importPlainPrivate(root: JsonValue.Obj): ImportSummary {
+        val notes = PrivatePlainBackup.decode(root)
+        val repo = vault ?: throw PrivatePlainVaultMissingException(notes.size)
+        when (repo.state.value.status) {
+            VaultStatus.NotConfigured -> throw PrivatePlainVaultMissingException(notes.size)
+            VaultStatus.Locked -> throw PrivatePlainVaultLockedException()
+            VaultStatus.Unlocked -> Unit
+        }
+        // The status can say Unlocked while a concurrent lock is wiping the key; taking a
+        // local reference makes the encryption below use one consistent key.
+        val key = repo.sessionKey ?: throw PrivatePlainVaultLockedException()
+
+        val folders = database.folderDao().allIncludingDeleted().filterNot { it.isDeleted }
+        val foldersById = folders.associateBy { it.id }
+        val foldersByName = folders.associateBy { it.name }
+        val noteDao = database.noteDao()
+
+        return database.withTransaction {
+            var imported = 0
+            for (plain in notes) {
+                val existing = noteDao.findById(plain.id)
+                // Turning a public memo private through an upsert would both lose the
+                // public copy and surprise the user; a fresh id keeps both.
+                val id = if (existing != null && !existing.isPrivate) Ids.newId() else plain.id
+                val aad = id.toByteArray(Charsets.UTF_8)
+                val folderId = plain.folderId?.takeIf { foldersById.containsKey(it) }
+                    ?: plain.folderName?.let { foldersByName[it]?.id }
+
+                noteDao.upsert(
+                    NoteEntity(
+                        id = id,
+                        title = VaultCrypto.sealText(key, plain.title, aad),
+                        content = VaultCrypto.sealText(key, plain.content, aad),
+                        createdAt = plain.createdAt,
+                        updatedAt = plain.updatedAt,
+                        isPinned = plain.isPinned,
+                        isArchived = plain.isArchived,
+                        isDeleted = false,
+                        deletedAt = null,
+                        reminderAt = null,
+                        color = plain.color,
+                        folderId = folderId,
+                        isPrivate = true,
+                        remoteEtag = null,
+                        lastSyncedAt = null,
+                        isDirty = true
+                    )
+                )
+                imported++
+            }
+            ImportSummary(
+                notes = imported,
+                todos = 0,
+                focusSessions = 0,
+                tags = 0,
+                folders = 0,
+                privateNotes = imported,
+                privatePlain = true
+            )
+        }
     }
 
     private suspend fun replaceEverything(root: JsonValue.Obj): ImportSummary {
