@@ -14,6 +14,7 @@ import com.timetrace.core.data.repository.TodoReminderScheduler
 import com.timetrace.core.data.repository.TodoRepository
 import com.timetrace.core.data.security.VaultRepository
 import com.timetrace.core.data.settings.SettingsRepository
+import com.timetrace.core.data.sync.SyncStatusRepository
 
 /**
  * Hand-rolled dependency container. The app is small enough that a DI framework would
@@ -67,4 +68,19 @@ class AppContainer(
         FolderRepository(database.folderDao(), database.noteDao())
     }
     val settings: SettingsRepository by lazy { SettingsRepository(appContext) }
+
+    /**
+     * Read-only view of the sync backlog, for the memo list's pull-down shelf. Separate
+     * from feature-sync's SyncRepository so feature-note does not have to depend on the
+     * WebDAV client.
+     */
+    val syncStatus: SyncStatusRepository by lazy {
+        SyncStatusRepository(
+            settings = settings,
+            noteDao = database.noteDao(),
+            todoDao = database.todoDao(),
+            folderDao = database.folderDao(),
+            focusDao = database.focusDao()
+        )
+    }
 }

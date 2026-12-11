@@ -1,7 +1,6 @@
 package com.timetrace.feature.note
 
 import androidx.compose.animation.Crossfade
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -13,14 +12,17 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.items
+import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Add
@@ -47,7 +49,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import com.timetrace.core.ui.components.AppSnackbarHost
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -56,21 +57,17 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.graphicsLayer
+import com.timetrace.core.data.sync.SyncStatusRepository
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.timetrace.core.data.model.Note
@@ -109,6 +106,8 @@ fun NoteListScreen(
     /** 隐私备忘录 vault state; a memo can only be made private while it is unlocked. */
     vault: VaultRepository,
     privateNoteRepository: PrivateNoteRepository,
+    /** 坚果云 backlog for the pull-down shelf; see SyncStatusRepository. */
+    syncStatusRepository: SyncStatusRepository,
     onOpenNote: (String) -> Unit,
     /** The folder chip currently selected, or null for 全部/未分类. */
     onCreateNote: (folderId: String?) -> Unit,
@@ -122,7 +121,8 @@ fun NoteListScreen(
             settingsRepository,
             folderRepository,
             privateNoteRepository,
-            vault
+            vault,
+            syncStatusRepository
         )
     }
     val notes by viewModel.notes.collectAsStateWithLifecycle()
@@ -132,6 +132,7 @@ fun NoteListScreen(
     val folderNames by viewModel.folderNames.collectAsStateWithLifecycle()
     val folderFilter by viewModel.filter.collectAsStateWithLifecycle()
     val listTime by viewModel.listTime.collectAsStateWithLifecycle()
+    val syncStatus by viewModel.syncStatus.collectAsStateWithLifecycle()
     val motion = LocalMotion.current
 
     /** 设置 · 列表显示时间 picks which timestamp a card prints. */
@@ -161,48 +162,64 @@ fun NoteListScreen(
     val statusBarInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val chrome = rememberTopChrome(seedHeight = statusBarInset + 112.dp)
 
-    // Where the scrolling content starts. Frosted, the list runs the full height and
-    // reserves the chrome as *scroll* padding, so cards slide under the frost — that is
-    // the whole effect. Flat, the chrome is opaque and the chip row has no surface of its
-    // own, so a card sliding under it would ghost straight through the chips: there the
-    // scroll area simply starts below the chrome, exactly as it did before. Both numbers
-    // come from TopChrome, which is where the reasoning lives.
-    val scrollModifier = Modifier.padding(top = chrome.containerTopPadding)
+    // Where the scrolling content starts. Frosted, the chrome is translucent and the
+    // content owns the inset, so cards slide under the glass — that is the whole effect.
+    // Flat, the chrome is opaque and the chip row has no surface of its own, so content
+    // must start *below* it and be clipped there: otherwise a bottom rubber-band pull
+    // would drag a card up through the chips. The Box below applies that clip; the lists
+    // no longer pad themselves, so there is exactly one inset.
+    val contentInset = chrome.containerTopPadding
     val listTopPadding = chrome.contentTopPadding + 12.dp
 
-    // 隐私备忘录 entry: pull the list down while it is already at the top. A nested-scroll
-    // connection is used rather than a pointerInput on purpose — the gesture has to coexist
-    // with the list's own scrolling, and only the residual (the part the list could not
-    // consume, which happens exactly at the top edge) should count. Hidden rather than
-    // shown as an icon so the lock does not advertise that private memos exist.
-    val pullTriggerPx = with(LocalDensity.current) { 128.dp.toPx() }
-    var pullDistance by remember { mutableFloatStateOf(0f) }
-    val haptics = LocalHapticFeedback.current
-    val privacyPullConnection = remember(pullTriggerPx, onOpenPrivacy) {
-        object : NestedScrollConnection {
-            override fun onPostScroll(
-                consumed: Offset,
-                available: Offset,
-                source: NestedScrollSource
-            ): Offset {
-                if (source != NestedScrollSource.UserInput) return Offset.Zero
-                if (consumed.y != 0f) {
-                    // A real scroll; a partial pull must not carry over into the next one.
-                    pullDistance = 0f
-                    return Offset.Zero
-                }
-                if (available.y > 0f) {
-                    pullDistance += available.y
-                    if (pullDistance >= pullTriggerPx) {
-                        pullDistance = 0f
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        onOpenPrivacy()
-                    }
-                }
-                return Offset.Zero
-            }
+    // 隐私备忘录 entry: pull the list down while it is already at the top. The same
+    // gesture first opens the sync shelf (see PrivacyPull) and then arms the privacy page
+    // on release. A nested-scroll connection is used rather than a pointerInput on
+    // purpose — the gesture has to coexist with the list's own scrolling, and only the
+    // residual (the part the list could not consume, which happens exactly at an edge)
+    // should count. Hidden rather than shown as an icon so the lock does not advertise
+    // that private memos exist.
+    val density = LocalDensity.current
+    val waterfallState = rememberLazyStaggeredGridState()
+    val listState = rememberLazyListState()
+    val compactState = rememberLazyListState()
+    // The empty branch is a LazyColumn with no range: a zero-range scrollable is what
+    // lets the pull gesture exist there at all (the old hint simply never fired on an
+    // empty list).
+    val emptyState = rememberLazyListState()
+
+    val atTop: () -> Boolean = {
+        if (notes.isEmpty()) {
+            !emptyState.canScrollBackward
+        } else when (layout) {
+            NoteLayout.WATERFALL -> !waterfallState.canScrollBackward
+            NoteLayout.LIST -> !listState.canScrollBackward
+            NoteLayout.COMPACT -> !compactState.canScrollBackward
         }
     }
+    val atBottom: () -> Boolean = {
+        if (notes.isEmpty()) {
+            !emptyState.canScrollForward
+        } else when (layout) {
+            NoteLayout.WATERFALL -> !waterfallState.canScrollForward
+            NoteLayout.LIST -> !listState.canScrollForward
+            NoteLayout.COMPACT -> !compactState.canScrollForward
+        }
+    }
+
+    val pull = rememberPrivacyPull(
+        // The shelf only exists once 坚果云 has been set up; without an account the pull
+        // goes straight to the privacy hint instead of showing a number that could never
+        // be cleared.
+        enabled = syncStatus.configured,
+        atTop = atTop,
+        atBottom = atBottom,
+        onTrigger = onOpenPrivacy
+    )
+    // Height the first card is pushed down by while the shelf is open. The shelf draws
+    // *over* the gap, so the padding has to grow with it. Both are clamped at zero: the
+    // bottom band pulls the list up, and a Modifier.height must never be negative.
+    val shelfHeight = with(density) { pull.shelfOffset.coerceAtLeast(0f).toDp() }
+    val stretchHeight = with(density) { pull.stretchOffset.coerceAtLeast(0f).toDp() }
 
     LaunchedEffect(Unit) {
         viewModel.messages.collect { snackbarHostState.showSnackbar(it) }
@@ -228,7 +245,7 @@ fun NoteListScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .nestedScroll(privacyPullConnection)
+                .nestedScroll(pull.connection)
         ) {
             // Everything that scrolls is recorded inside FrostedTopChrome, and the chrome
             // that samples it — the bar, and the FAB that floats above this Box — is a
@@ -272,30 +289,57 @@ fun NoteListScreen(
                 Crossfade(
                     targetState = notes.isEmpty(),
                     animationSpec = motion.tween(MotionDurations.BASE),
-                    modifier = Modifier.fillMaxSize(),
+                    // The rubber band translates the whole list, empty state included; the
+                    // shelf and the lock hint are siblings drawn in the gap this opens.
+                    modifier = Modifier
+                        .fillMaxSize()
+                        // Flat mode has to clip at the chrome bottom: the chip row has no
+                        // surface of its own, so a bottom pull would otherwise drag a card
+                        // up through it. Frosted mode's inset is 0 and cards still slide
+                        // under the glass.
+                        .padding(top = contentInset)
+                        .clipToBounds()
+                        .graphicsLayer { translationY = pull.stretchOffset },
                     label = "notesBody"
                 ) { empty ->
                     if (empty) {
-                        Box(
-                            modifier = Modifier.fillMaxSize().padding(top = chrome.height),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            EmptyState(
-                                icon = Icons.Outlined.Edit,
-                                title = "还没有备忘",
-                                subtitle = "点右下角「+」记下第一件事"
+                        // A zero-range scrollable: without it an empty list has nothing to
+                        // consume the gesture and the pull-down entry can never fire.
+                        LazyColumn(
+                            state = emptyState,
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(
+                                top = listTopPadding + shelfHeight,
+                                bottom = 12.dp + bottomInset
                             )
+                        ) {
+                            item {
+                                Box(
+                                    modifier = Modifier
+                                        .fillParentMaxHeight(0.85f)
+                                        .fillMaxWidth(),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    EmptyState(
+                                        icon = Icons.Outlined.Edit,
+                                        title = "还没有备忘",
+                                        subtitle = "点右下角「+」记下第一件事"
+                                    )
+                                }
+                            }
                         }
                     } else {
                         when (layout) {
                             NoteLayout.WATERFALL -> LazyVerticalStaggeredGrid(
                                 columns = StaggeredGridCells.Fixed(2),
-                                modifier = Modifier.fillMaxSize().then(scrollModifier),
+                                state = waterfallState,
+                                modifier = Modifier.fillMaxSize(),
                                 contentPadding = PaddingValues(
                                     start = 12.dp,
                                     // The first card starts below the chrome; every card after it
-                                    // scrolls under the frost.
-                                    top = listTopPadding,
+                                    // scrolls under the frost. While the sync shelf is open it
+                                    // adds its own height on top.
+                                    top = listTopPadding + shelfHeight,
                                     end = 12.dp,
                                     bottom = 12.dp + bottomInset
                                 ),
@@ -324,10 +368,11 @@ fun NoteListScreen(
                             }
 
                             NoteLayout.LIST -> LazyColumn(
-                                modifier = Modifier.fillMaxSize().then(scrollModifier),
+                                state = listState,
+                                modifier = Modifier.fillMaxSize(),
                                 contentPadding = PaddingValues(
                                     start = 12.dp,
-                                    top = listTopPadding,
+                                    top = listTopPadding + shelfHeight,
                                     end = 12.dp,
                                     bottom = 12.dp + bottomInset
                                 ),
@@ -355,9 +400,10 @@ fun NoteListScreen(
                             }
 
                             NoteLayout.COMPACT -> LazyColumn(
-                                modifier = Modifier.fillMaxSize().then(scrollModifier),
+                                state = compactState,
+                                modifier = Modifier.fillMaxSize(),
                                 contentPadding = PaddingValues(
-                                    top = listTopPadding,
+                                    top = listTopPadding + shelfHeight,
                                     bottom = 12.dp + bottomInset
                                 )
                             ) {
@@ -380,34 +426,36 @@ fun NoteListScreen(
                     }
                 }
             }
-            // Pull hint (see privacyPullConnection): it only exists while the finger is
-            // actually pulling the list down at the top, so nothing on this page advertises
-            // that private memos exist when nobody is looking for them.
-            if (pullDistance > 0f) {
-                val progress = (pullDistance / pullTriggerPx).coerceIn(0f, 1f)
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant,
+            // The sync shelf and the privacy hint both live in the gap the rubber band
+            // opens. They are the only things on this page that hint at either, and the
+            // shelf only exists while it is open — a resting list advertises nothing.
+            if (syncStatus.configured && pull.shelfOffset > 0f && pull.shelfMaxPx > 0f) {
+                SyncShelfBanner(
+                    status = syncStatus,
+                    fraction = pull.shelfOffset / pull.shelfMaxPx,
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .padding(top = chrome.height + 12.dp)
-                        .alpha(progress)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            Icons.Filled.Lock,
-                            contentDescription = null,
-                            modifier = Modifier.padding(end = 8.dp)
-                        )
-                        Text(
-                            text = "继续下拉进入隐私备忘录",
-                            style = MaterialTheme.typography.labelMedium
-                        )
-                    }
-                }
+                        .fillMaxWidth()
+                        .height(shelfHeight)
+                )
+            }
+            // Centred in the band's gap, so it reads as "the list has been pulled open
+            // and something is waiting in the space". Clipped while that space is still
+            // too short for the whole column.
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = chrome.height + 12.dp + shelfHeight)
+                    .fillMaxWidth()
+                    .height(stretchHeight)
+                    .clipToBounds(),
+                contentAlignment = Alignment.Center
+            ) {
+                PrivacyPullHint(
+                    stretchPx = pull.stretchOffset,
+                    armed = pull.armed
+                )
             }
         }
     }

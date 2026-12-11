@@ -116,6 +116,14 @@ interface NoteDao {
     @Query("SELECT * FROM notes WHERE isDirty = 1 AND isPrivate = 0")
     suspend fun dirtyNotes(): List<NoteEntity>
 
+    /**
+     * Rows still waiting to be uploaded, for the pull-down sync banner. Private memos are
+     * excluded: they are deliberately kept off the cloud, so counting them would show a
+     * number that can never reach zero.
+     */
+    @Query("SELECT COUNT(*) FROM notes WHERE isDirty = 1 AND isPrivate = 0")
+    fun observeDirtyCount(): Flow<Int>
+
     // ---- 隐私备忘录 ---------------------------------------------------------------
     //
     // Everything above excludes isPrivate rows; these are the only queries that see them.

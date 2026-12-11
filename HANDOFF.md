@@ -3069,6 +3069,69 @@ id=4201 channel=focus_timer  importance=2 … flags=…|SILENT
 
 - `versionCode 39 → 40`，`versionName 0.9.1 → 0.9.2`，产物 `dist/TimeTrace-0.9.2-privacy-ui.apk`。
 
+## 55. v0.9.3 — 橡皮筋下拉 + 同步横幅 + 私密明文导出/导入
+
+### 55.1 用户要的四件事
+
+1. 下拉进隐私页改成 MIUI 那种**两端橡皮筋**：滚到最顶或最底还能继续拉，像拉伸。
+2. 下拉一小段后出现「x 项未同步」红字（截图里的 `42 items haven't been synced`）。用户补充：横幅是**折叠的**，默认隐藏；在顶部继续下拉展开，往上滑自动折叠。
+3. 隐私备忘的**明文导出**；导出前要验证口令、指纹或恢复码。
+4. 导入端：如果本机还没设置隐私口令，先拦下导入、引导去设置，再重新导入。
+
+### 55.2 手势：PrivacyPull
+
+- `feature-note/PrivacyPull.kt` 一个 `NestedScrollConnection` 驱动两段：
+  - `shelfOffset` 0 → 40dp：同步横幅从顶边展开，并推动第一张卡片；
+  - `stretchOffset` 0 → 120dp：整张列表上下平移，露出锁 + 提示。
+- **松手进入**：`stretchOffset` 到 96dp（120 的 80%）才算 armed，`onPostFling` 里触发；中途回拉会先把 stretch/shelf 吃掉再让列表滚动。
+- 回弹：`onPostFling` 里用 `Motion.spring`；`onPreFling` 吞掉速度，避免列表和回弹抢手势。减少动效时 spring 变 snap。
+- 阻力系数 `1 - 0.55 * |offset| / max`，边缘 1:1、越拉越重；跨过 armed 阈值时一次 `LongPress` 触觉。
+- **底部**：短列表（`atTop` 同时为真）不做负向拉伸——否则唯一的卡片会被拖进顶栏；长列表在底边才弹。
+- **裁剪**（踩出来的）：简约风的 chip 行没有底板，负向平移会把卡片顶进 chips 里。现在 `FrostedTopChrome` 内容外多了一层 `padding(top = chrome.containerTopPadding) + clipToBounds`，位移发生在这层里面；平铺模式不再给三个列表加 `scrollModifier`，避免双份 inset。
+- **空列表**：空态改成只有一个 item 的 `LazyColumn`（零滚动范围）。0.9.2 的「空列表下拉不触发」限制因此消失。
+
+### 55.3 同步横幅
+
+- `core-data/sync/SyncStatusRepository`：四个 DAO 的 `observeDirtyCount()`（notes 带 `isPrivate = 0`），`configured = syncAccount 非空 && syncPasswordSet`。合并后 `distinctUntilChanged`。
+- 只在**已配置坚果云**时出现；`N 项未同步` 用 `error` 红，0 时 `全部已同步` 用 `primary`，右侧云图标。
+- 展开后保持（`settle` 的目标是 40dp）；上滑先折叠横幅，再轮到列表滚动。
+- 计数不含标签：tags 表没有 `isDirty` 列（LWW 合并），没有可报的待办状态。
+- ⚠️ 用户说过横幅细节还想再谈（展开/折叠的动画、红字样式、是否常驻）。当前是第一版：下拉展开、保持、上滑折叠。
+
+### 55.4 明文导出
+
+- `core-data/backup/PrivatePlainBackup.kt`：`timetrace-private-plain` v1。只含**在用的**私密备忘（`isDeleted = 0`），明文 title/content + createdAt/updatedAt/置顶/归档/color/folderId/folderName；**没有** vault 段、标签、回收站、口令材料。
+- 入口：隐私页 ⋯ →「导出明文副本」。验证三条路：
+  - 口令：`vault.unlock`（重新解同一把 vault key，不改任何东西）；
+  - 指纹：`biometricCipher()` → `BiometricPrompt` → `unlockWithBiometric`；
+  - 恢复码：`unlockWithRecoveryCode`（**不是** `resetWithRecoveryCode`，不会重置口令）。
+- **0 字节文件那个坑**：SAF 选择器是另一个 App，会把 Activity 停掉；0.9.1 的「停就上锁」立刻清掉 session key。原实现是选完文件再读私密备忘，回来时已是 Locked，`buildPlainExport` 返回 null，SAF 先建的空文件留成 0 B。修法：**验证通过后先在内存里生成 JSON**，再打开选择器；写入不再依赖 vault。用户取消选择器时清掉内存里的明文。
+- 文件名 `timetrace-private-<LocalDate>.json`。
+
+### 55.5 明文导入
+
+- `BackupImporter` 先看 `format`：整库备份走原来的 replace-everything；`timetrace-private-plain` 走新分支，**按 id 合并**（upsert），不删任何东西。
+- 每条用**本机** vault key 重新加密（AAD = id）后写 `isPrivate = 1`、`isDirty = 1`；如果同 id 是公开备忘，换成新 id，避免把公开行悄悄变成私密行。
+- 文件夹：先按 `folderId` 匹配现有文件夹，再按 `folderName`，都没有就未分类；不会自动新建文件夹。
+- vault `NotConfigured` → `PrivatePlainVaultMissingException`，UI 弹「先设置隐私口令」，文件一行都还没写；用户去隐私页创建后再选一次文件。
+- vault `Locked` → 设置页**内嵌解锁弹窗**。不能让用户「去隐私备忘录解锁再回来」：离开 `settings` 路由就立刻重锁（0.9.1 规则），永远回不到已解锁状态。解锁成功后用内存里保存的文件文本重试导入。
+- 导入完仍按原规则上锁；已导入的私密备忘 `updatedAt` 保留文件里的值（所以列表显示的是导出时的时间）。
+
+### 55.6 验证
+
+- 104 个 JVM 单测全绿（新增 `PrivatePlainBackupTest` 6 条：字段往返、转义、空文件、格式拒绝、颜色越界、无文件夹）。
+- 模拟器（timetrace36，`-gpu host`）：
+  - 空列表下拉 → 隐私页（旧限制消失）；
+  - 顶部按住下拉 → 横幅「1 项未同步」→ 继续下拉 →「松开进入隐私备忘录」→ 松手进隐私页；
+  - 长列表滚到底、按住上拉 → 整张列表上移、顶部被裁剪、底部露白；松手回弹；
+  - 明文导出：保存出的文件 460 B，内容 `SecretHello`，无 vault 段；
+  - `pm clear` 后导入同一文件 → 拦下「先设置隐私口令」；建好 vault 再导入 → 内嵌解锁 → 私密列表出现 `SecretHello`（时间戳仍是文件里的 8 分钟前）。
+- 未验证：真机 SAF / 文件管理器差异；**指纹导出路径**（模拟器没录指纹）；**恢复码导出路径**（只走代码审阅，未在设备上点过）。
+
+### 55.7 产物
+
+- `versionCode 40 → 41`，`versionName 0.9.2 → 0.9.3`，产物 `dist/TimeTrace-0.9.3-elastic-pull.apk`。
+
 
 
 

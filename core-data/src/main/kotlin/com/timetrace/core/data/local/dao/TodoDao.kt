@@ -101,6 +101,10 @@ interface TodoDao {
     @Query("SELECT * FROM todos WHERE isDirty = 1")
     suspend fun dirtyTodos(): List<TodoEntity>
 
+    /** Rows still waiting to be uploaded, for the pull-down sync banner. */
+    @Query("SELECT COUNT(*) FROM todos WHERE isDirty = 1")
+    fun observeDirtyCount(): Flow<Int>
+
     @Query("UPDATE todos SET isDirty = 0, lastSyncedAt = :now, remoteEtag = :etag WHERE id = :id")
     suspend fun markSynced(id: String, etag: String?, now: Long)
 

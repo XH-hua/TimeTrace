@@ -41,6 +41,10 @@ interface FolderDao {
     @Query("SELECT * FROM folders WHERE isDirty = 1")
     suspend fun dirtyFolders(): List<FolderEntity>
 
+    /** Rows still waiting to be uploaded, for the pull-down sync banner. */
+    @Query("SELECT COUNT(*) FROM folders WHERE isDirty = 1")
+    fun observeDirtyCount(): Flow<Int>
+
     // ---- restore -----------------------------------------------------------------
 
     @Query("DELETE FROM folders")
