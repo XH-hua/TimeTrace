@@ -3100,6 +3100,8 @@ id=4201 channel=focus_timer  importance=2 … flags=…|SILENT
 
 ### 55.4 明文导出
 
+> ⚠️ 0.9.4 已撤回本节与 55.5 的单独导出/导入（见 §56.3）；保留原文仅作 0.9.3 历史。
+
 - `core-data/backup/PrivatePlainBackup.kt`：`timetrace-private-plain` v1。只含**在用的**私密备忘（`isDeleted = 0`），明文 title/content + createdAt/updatedAt/置顶/归档/color/folderId/folderName；**没有** vault 段、标签、回收站、口令材料。
 - 入口：隐私页 ⋯ →「导出明文副本」。验证三条路：
   - 口令：`vault.unlock`（重新解同一把 vault key，不改任何东西）；
@@ -3109,6 +3111,8 @@ id=4201 channel=focus_timer  importance=2 … flags=…|SILENT
 - 文件名 `timetrace-private-<LocalDate>.json`。
 
 ### 55.5 明文导入
+
+> ⚠️ 0.9.4 已撤回（见 §56.3）。
 
 - `BackupImporter` 先看 `format`：整库备份走原来的 replace-everything；`timetrace-private-plain` 走新分支，**按 id 合并**（upsert），不删任何东西。
 - 每条用**本机** vault key 重新加密（AAD = id）后写 `isPrivate = 1`、`isDirty = 1`；如果同 id 是公开备忘，换成新 id，避免把公开行悄悄变成私密行。
@@ -3131,6 +3135,53 @@ id=4201 channel=focus_timer  importance=2 … flags=…|SILENT
 ### 55.7 产物
 
 - `versionCode 40 → 41`，`versionName 0.9.2 → 0.9.3`，产物 `dist/TimeTrace-0.9.3-elastic-pull.apk`。
+
+## 56. v0.9.4 — 渐近式橡皮筋 + 撤回单独导出 + 文件夹徽标 + 动态色横幅
+
+### 56.1 用户反馈（看过 0.9.3 实物之后）
+
+1. 进隐私的行程偏短；希望列表一直能拉、越拉越沉，而不是到某个距离就拉不动（手指走一段，列表实际位移比手指短）。
+2. 隐私页不要单独导出；导出只保留 设置 · 数据与备份 的备份。
+3. 文件夹徽标：只在「全部 / 未分类」显示；进具体文件夹后，该文件夹的便签不显示文件夹标签；编辑页仍显示。
+4. 同步横幅暂时保持现有样式；开启动态取色时，「N 项未同步」用动态色。
+
+### 56.2 渐近式橡皮筋
+
+- 旧实现是**增量阻尼 + 硬上限 120dp**：到顶就停，armed 约 130dp 手指行程——用户说的"拉不动"就是这个上限。
+- 新实现只累计手指行程 `rawPull`，可见位移由一条渐近函数导出：
+  `visual = 240dp × raw / (raw + 170dp)`。
+  没有硬上限：raw 越大，每多 1dp 手指带来的位移越小，但永远不是 0。
+- armed 点改成**手指行程 340dp**（此时 visual 约 160dp），比旧版长 2.6 倍左右；横幅仍是 visual 的前 40dp，raw≈34dp 就展开到位。
+- 日志实测（420dpi，慢速 swipe）：`raw 1448 → visual 481.6`、`raw 1569 → visual 490.9` —— 超过旧上限之后仍在增长，只是增量变小。
+- 松手回弹：在 `onPostFling` 里对 **raw** 做 spring，视觉沿同一条曲线收回；banner 的保持/上滑折叠逻辑不变。
+- 底部用同一公式的负向；短列表（`atTop` 同时为真）仍不做负向拉伸，避免唯一卡片被拖进顶栏。
+- ⚠️ 裁剪仍用 0.9.3 的外层 `Box(padding(top=inset).clipToBounds())` + 内层 `Crossfade(graphicsLayer{translationY})`。试过把 padding/clip/graphicsLayer 合成 Crossfade 的单条 modifier，位移完全失效（截图三帧一模一样），已回退——不要为了缩进去改这个结构。
+
+### 56.3 撤回「单独导出私密便签」
+
+- 删除：隐私页 ⋯ 的「导出明文副本」、导出验证对话框、`PrivatePlainBackup`（格式 + 测试）、`BackupImporter` 的 private-plain 分支与两个异常、设置页的「先设置隐私口令 / 内嵌解锁」拦截、`feature-note` 为 SAF 加的 `activity-compose` 依赖。
+- 现在唯一的导出：**设置 · 数据与备份 → 导出备份**（整库 JSON；私密备忘仍是密文 + `vault` 包裹参数）。隐私页没有导出入口。
+- 0.9.3 的「SAF 把 App 切后台 → 自动上锁 → 0 字节文件」坑随代码一起消失。
+- ⚠️ 0.9.3 生成过的 `timetrace-private-*.json` 在 0.9.4 不再可导入；这是有意的（格式随功能撤回，未发布给真实用户）。
+
+### 56.4 文件夹徽标
+
+- `NoteListScreen`：`showFolderBadge = filter is All || Unfiled`；两个 `NoteCard` 调用点在具体文件夹下传 `folderName = null`。
+- `NoteCompactRow` 新增 `folderName`，紧凑列表也在应显示时给一个小号文件夹名。
+- 编辑页不动：仍显示所属文件夹（用户明确要求）。
+- 模拟器验证：Work 文件夹内卡片无 Work 徽标；切「全部」后出现「Work」chip。
+
+### 56.5 动态色横幅
+
+- `core-ui/theme/Theme.kt` 新增 `LocalDynamicAccent`：`dynamicColor` 开启且 Android 12+ 时提供壁纸的 `primary`，**即使当前视觉风格是简约**（简约的 `honoursDynamicColor = false`，平时会整体忽略动态色）。
+- `SyncShelfBanner`：未同步且 accent 非空 → 用 accent；否则用 error 红；0 条仍用 primary。
+- 未在真机验证取色观感（模拟器默认简约、没有动态壁纸）；代码路径只有这一处分支。
+
+### 56.6 验证
+
+- 98 个 JVM 单测全绿（删除了 6 条明文副本测试）。
+- 模拟器：慢速 swipe 的 raw/visual 日志；松手进入隐私页；空列表下拉；Work/全部 两种筛选的徽标截图；新建文件夹 → 新建便签 → 切筛选。
+- 产物：`versionCode 41 → 42`，`versionName 0.9.3 → 0.9.4`，产物 `dist/TimeTrace-0.9.4-pull-feel.apk`。
 
 
 
