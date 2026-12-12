@@ -84,9 +84,11 @@ import com.timetrace.core.data.repository.FolderRepository
 import com.timetrace.core.ui.components.ConfirmDialog
 import com.timetrace.core.ui.components.EmptyState
 import com.timetrace.core.ui.components.FrostedFab
+import com.timetrace.core.ui.components.LocalLiquidGlassFab
 import com.timetrace.core.ui.theme.FrostedTopChrome
 import com.timetrace.core.ui.theme.LocalBottomBarInset
 import com.timetrace.core.ui.theme.LocalMotion
+import com.timetrace.core.ui.theme.LocalVisualCapabilities
 import com.timetrace.core.ui.theme.MotionDurations
 import com.timetrace.core.ui.theme.barContainerColor
 import com.timetrace.core.ui.theme.containerTopPadding
@@ -143,6 +145,9 @@ fun NoteListScreen(
     val syncStatus by viewModel.syncStatus.collectAsStateWithLifecycle()
     val syncing by viewModel.syncing.collectAsStateWithLifecycle()
     val motion = LocalMotion.current
+    // 液态玻璃 FAB needs the screen recording even on a flat tier: the button samples the
+    // same layer the chrome would record, and on 简约 / Material 3 there is otherwise none.
+    val liquidFab = LocalLiquidGlassFab.current && LocalVisualCapabilities.current.liquidGlass
 
     /** 设置 · 列表显示时间 picks which timestamp a card prints. */
     fun shownTime(note: Note): Long =
@@ -258,6 +263,7 @@ fun NoteListScreen(
             FrostedTopChrome(
                 state = chrome,
                 backdrop = screenBackdrop,
+                forceRecording = liquidFab,
                 bar = {
                     TopAppBar(
                         title = { Text("备忘录") },

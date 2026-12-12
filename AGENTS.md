@@ -1,7 +1,7 @@
 # AGENTS.md — 时迹 TimeTrace 接手须知
 
 > **唯一入口**：当前版本、命令、坑、待办、发布流程都只在这里维护。历史与"为什么"去 [HANDOFF.md](HANDOFF.md)（只追加、不重写旧节）；使用者视角看 [README.md](README.md)；原始需求快照在 [docs/时迹-开发文档.md](docs/时迹-开发文档.md)。
-> 最后核对：2026-12-12（v0.9.5）。
+> 最后核对：2026-12-12（v0.9.6）。
 
 ## 1. 项目一句话
 
@@ -11,9 +11,9 @@
 
 | 项 | 值 |
 |---|---|
-| 版本 | **v0.9.5**（versionCode 43），产物 `dist/TimeTrace-0.9.5-sync-line.apk`，**2,267,703 B（2.16 MiB）** |
+| 版本 | **v0.9.6**（versionCode 44），产物 `dist/TimeTrace-0.9.6-liquid-fab.apk`，**2,284,375 B（2.18 MiB）** |
 | 工具链 | Gradle 9.4.1 / AGP 9.2.1 / Kotlin 2.2.10 / KSP 2.2.10-2.0.2 / Compose BOM 2026.02.01 / JDK 25 |
-| 代码规模 | 主源码 104 个 `.kt` / 约 18,100 行；JVM 测试 15 文件 / 约 910 行；设备端 6 文件 / 约 550 行；共 8 个模块 |
+| 代码规模 | 主源码 105 个 `.kt` / 约 18,300 行；JVM 测试 15 文件 / 约 910 行；设备端 6 文件 / 约 550 行；共 8 个模块 |
 | 测试 | **98 个 JVM 单测 + 15 条设备端测试**（`app` / `core-data` / `core-ui` / `feature-sync`；设备端在 `app/src/androidTest`，含迁移 1→2、2→3 与私密隔离） |
 | 签名 | `keystore/timetrace-release.jks`（**必须另行备份**；丢失后无法覆盖安装） |
 | git | `C:\usedata\Git\cmd\git.exe`（不在 PATH）；每个功能一个提交，文档随代码同一提交 |
@@ -72,7 +72,7 @@ $aapt2 = 'C:\Users\Xietao\Documents\AndroidSDK\build-tools\36.0.0\aapt2.exe'
 & $adb shell appops set com.timetrace.app SCHEDULE_EXACT_ALARM allow
 
 # 发版前核对产物版本
-& $aapt2 dump badging .\dist\TimeTrace-0.9.5-sync-line.apk | Select-String 'versionName|versionCode'
+& $aapt2 dump badging .\dist\TimeTrace-0.9.6-liquid-fab.apk | Select-String 'versionName|versionCode'
 ```
 
 模拟器（**必须 `-gpu host`**；`tools/boot-emulator.ps1` 已改成这个）：
@@ -111,6 +111,7 @@ $aapt2 = 'C:\Users\Xietao\Documents\AndroidSDK\build-tools\36.0.0\aapt2.exe'
     - `setUserAuthenticationRequired(true)` 的密钥，**AAD 必须在认证成功之后才 `updateAAD`**。认证前调用会被 Keystore 记成 `Key user not authenticated`，直到 `doFinal` 才以 `IllegalBlockSizeException` 抛出——症状是"指纹校验通过却提示开启失败"。AAD 现在写进 `storeBiometricWrapping()` 与 `unlockWithBiometric()`。
     - 指纹弹窗常常是独立窗口，会让 Activity `ON_STOP`；`VaultAutoLock` 因此只在 `!vault.isAuthPromptActive` 时上锁，所有 BiometricPrompt 调用点必须 `beginAuthPrompt()` / `endAuthPrompt()` 成对包起来（`PrivacyScreen` 里的 `authenticateWithBiometric` 用 `onFinished` 在成功/错误/取消/异常四条路径兜底）。
 19. **同步线在 feature-note、同步实现在 app**：`feature-note` 不许依赖 `feature-sync`；`NoteListScreen` 只接一个 `onSyncNow: suspend () -> String`，由 `MainActivity` 传 `{ syncRepository.syncNow().describe() }`。同步状态放在 `NoteListViewModel` 的 `viewModelScope`，**不要**放屏幕的 `rememberCoroutineScope`——打开便签或切 Tab 会把它取消，一次网络同步就被砍在半路。
+20. **液态玻璃 FAB = `backdrop:1.0.6` + 复用已有录制层**（0.9.6）：设置 · 样式 → 悬浮按钮（默认 / 液态玻璃），持久化 `fab_style`。**不要升 2.0.2**（要 compileSdk 37 + Kotlin 2.4）；**不要照库的 `layerBackdrop` 再录一份全屏**——`LiquidGlassFab.RecordedBackdrop` 用按钮与 `BackdropState` 的 `positionInRoot` 差值平移已有的录制层，和 `FrostedFill` 共用同一份取样。液态玻璃需要 API 33（`VisualCapabilities.liquidGlass`），低于门槛自动走默认 FAB。因为简约 / Material 3 原本不录屏，`FrostedTopChrome(forceRecording = …)` 只在用户选了这个 FAB 样式时才强制录一份；不选就没有额外成本。效果顺序必须是 `vibrancy()` → `blur()` → `lens()`（反过来会夹边发暗）。
 
 ## 6. 常踩的坑（触发 → 症状 → 正确做法）
 
@@ -160,20 +161,20 @@ $aapt2 = 'C:\Users\Xietao\Documents\AndroidSDK\build-tools\36.0.0\aapt2.exe'
 |---|---|---|
 | `AGENTS.md` | 唯一入口（本文件） | 每次开工 |
 | `README.md` | 使用者视角：功能、安装、与需求文档的差异 | 第二次 |
-| `HANDOFF.md` | 历史 + 决策记录（只追加，3,000+ 行） | 按需：先读最新 §58，再 §57/§56/§55，以及 §5/§6/§39–§45 |
+| `HANDOFF.md` | 历史 + 决策记录（只追加，3,000+ 行） | 按需：先读最新 §59，再 §58/§57/§56，以及 §5/§6/§39–§45 |
 | `docs/时迹-开发文档.md` | 2026-09 原始需求快照（含已暂缓项） | 只在追产品意图时 |
 | `docs/时迹-隐私加密方案.md` | 隐私备忘录加密方案：**已实现**（0.9.0 / 0.9.1 的上锁语义）。威胁模型、三个决策、备份/导入模型、实现记录 | 碰 `isPrivate` / vault / 备份格式前必读；§6 是拍板结果，§8 是文件清单 |
-| `docs/时迹-待开发清单（0.9.5）.md` | 0.9.5 已完成：同步线进顶栏（常显、可点击同步）、下拉提示到一半才弹落；**剩下**：设置 · 样式的 **FAB 样式**（默认 / 液态玻璃，不是底部导航栏）与文件夹置顶 | 压缩对话后接手；开工前先读 |
+| `docs/时迹-待开发清单（0.9.5）.md` | 0.9.5 完成同步线/点击同步/下拉提示；0.9.6 完成 **FAB 液态玻璃样式**；**只剩**文件夹置顶 | 压缩对话后接手；开工前先读 |
 | `docs/液态玻璃-改造手册.md` | 液态玻璃/毛玻璃的**改造地图**：参数出处、任务→改动点、症状→根因、验证判据 | 任何"栏更糊/更透/渐变带/高光/FAB"的样式需求，先读它，别读 `Backdrop.kt` 全文 |
 | `docs/液态玻璃-重构评估（Backdrop）.md` | 把液态玻璃换成 `Kyant0/AndroidLiquidGlass`（Backdrop 库）的**评估与三套方案**，含实测的工具链兼容性 | 用户再提"换那个液态玻璃库"时先读它，别重推（2.0.2 需 Kotlin 2.4 + compileSdk 37；1.0.6 实测可用） |
 | `docs/液态玻璃-升级方案（backdrop 2.0.2）.md` | 为用上 `backdrop 2.0.2`（完整效果）的**工具链升级清单与理由**：目标版本矩阵、为什么卡 Kotlin 2.4/compileSdk 37、分阶段步骤、风险与触发条件 | 只有真要升级工具链时读；结论是"AGP 9.5.3 仍捆 Kotlin 2.2.10，唯一通道是 9.6 alpha"，**纯视觉需求不需要升级** |
 | `tools/` | 环境安装、构建、模拟器、UI 驱动、帧测量 | 要复现实机验证时 |
 
-HANDOFF 关键节：§5 设计决定｜§6 坑｜§18 设备端测试｜§26/§29 模糊根因｜§31.3–31.4 栏参数读法｜§33.2 两个参数出处｜§39.4/39.10–39.15 闪烁五轮｜§41–42 结案｜§43 计划盘点｜§44 文件夹归属｜§45 拼音 + 调试选项前身｜§46 调试选项改造 + 文档整理｜§47 渐变带 80/70 + 底栏可见性 + 旧参数 key 作废｜§48 遮罩归零 + 无遮罩下的两栏参数取舍｜§49 实验模式（两种栏样式）+ FAB 去底色｜§50 待办回收站 / 归档页 / 删除撤销 / 准时提醒入口 / 密码自愈｜§51 隐私备忘录（0.9.0）｜§52 隐私区一次访问一次解锁（0.9.1）｜§53 发布包统一进 dist/｜§54 指纹 AAD 修复 + 隐私页对齐 + 设置·样式 + 下拉入口（0.9.2）｜§55 橡皮筋下拉 + 同步横幅 + 私密明文导出/导入（0.9.3，导出部分见 §56 撤回）｜§56 渐近式橡皮筋 + 撤回单独导出 + 文件夹徽标 + 动态色横幅（0.9.4）。
+HANDOFF 关键节：§5 设计决定｜§6 坑｜§18 设备端测试｜§26/§29 模糊根因｜§31.3–31.4 栏参数读法｜§33.2 两个参数出处｜§39.4/39.10–39.15 闪烁五轮｜§41–42 结案｜§43 计划盘点｜§44 文件夹归属｜§45 拼音 + 调试选项前身｜§46 调试选项改造 + 文档整理｜§47 渐变带 80/70 + 底栏可见性 + 旧参数 key 作废｜§48 遮罩归零 + 无遮罩下的两栏参数取舍｜§49 实验模式（两种栏样式）+ FAB 去底色｜§50 待办回收站 / 归档页 / 删除撤销 / 准时提醒入口 / 密码自愈｜§51 隐私备忘录（0.9.0）｜§52 隐私区一次访问一次解锁（0.9.1）｜§53 发布包统一进 dist/｜§54 指纹 AAD 修复 + 隐私页对齐 + 设置·样式 + 下拉入口（0.9.2）｜§55 橡皮筋下拉 + 同步横幅 + 私密明文导出/导入（0.9.3，导出部分见 §56 撤回）｜§56 渐近式橡皮筋 + 撤回单独导出 + 文件夹徽标 + 动态色横幅（0.9.4）｜§57 下一版记录｜§58 同步线进顶栏 + 点击同步 + 下拉提示（0.9.5）｜§59 FAB 液态玻璃样式（0.9.6）。
 
 ## 8. 待办 / 暂缓（别当欠账去补）
 
-- **下一版开发清单（0.9.5 起）**：见 `docs/时迹-待开发清单（0.9.5）.md`。**0.9.5 已完成**：同步线搬进顶栏（配置坚果云后常显、**可点击立即同步**）、下拉提示改为**到一半（170dp 行程）才出现并弹落**。**剩下未实现**：设置 · 样式里的 **FAB 样式**（默认 / 液态玻璃，用户已更正——这是右下角新建按钮，**不是底部导航栏**；库先看 `io.github.kyant0:backdrop` 1.0.6）；文件夹置顶（暂缓）。
+- **下一版开发清单（0.9.5 起）**：见 `docs/时迹-待开发清单（0.9.5）.md`。**0.9.5 已完成**：同步线搬进顶栏（配置坚果云后常显、**可点击立即同步**）、下拉提示改为**到一半（170dp 行程）才出现并弹落**。**0.9.6 已完成**：设置 · 样式 → **悬浮按钮（FAB）液态玻璃样式**（`backdrop:1.0.6`，默认 / 液态玻璃，两个 FAB 都跟随）。**现在只剩**：文件夹置顶（暂缓，先定复用 `sortOrder` 还是新增 `isPinned`）。
 - **隐私备忘录**：**0.9.0 已实现，0.9.2 修好指纹并重做界面，0.9.4 调整下拉手感、撤回单独的明文导出**（见 §5 第 16–18 条与 `docs/时迹-隐私加密方案.md`）。导出**统一只有 设置 · 数据与备份 → 导出备份**：整库 JSON，私密备忘以密文 + `vault` 包裹参数写入，不提供单独的隐私明文导出。还没做的两件：①私密备忘进坚果云同步（要做需同步 `vault` 记录并处理两端口令冲突）；②真机复测指纹（模拟器上已用 `adb emu finger touch` 验证开启与解锁，但真机的 BiometricPrompt 窗口行为仍值得再看一次）。
 - **日记**：与隐私一起讨论过，未定表结构（独立表 + 日历 vs 备忘扩展）。
 
