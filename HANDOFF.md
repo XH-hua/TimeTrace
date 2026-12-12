@@ -3183,6 +3183,37 @@ id=4201 channel=focus_timer  importance=2 … flags=…|SILENT
 - 模拟器：慢速 swipe 的 raw/visual 日志；松手进入隐私页；空列表下拉；Work/全部 两种筛选的徽标截图；新建文件夹 → 新建便签 → 切筛选。
 - 产物：`versionCode 41 → 42`，`versionName 0.9.3 → 0.9.4`，产物 `dist/TimeTrace-0.9.4-pull-feel.apk`。
 
+## 57. 下一版待开发记录（0.9.5 起，**未实现**）
+
+> 2026-12-12 记录，基线 v0.9.4（commit `1a88a1f`）。完整需求、现状、约束与验收见
+> `docs/时迹-待开发清单（0.9.5）.md`；本节只留索引，细节以那份文件为准。
+
+### 57.1 用户新提的四项
+
+1. **下拉进隐私的提示**：改成“下拉接近一半时才出现”，提示文字要像**从上面往下跳出来**（位移动画，不只是淡入）。
+2. **「xx 项未同步」上移**：放到**文件夹 chip 行上面**（顶栏里），做成全局一条，不在每个分类下重复。
+3. **同步横幅点击同步**：当前 **没有接**——`SyncShelfBanner` 没有 `clickable`，用户点了没反应；要接 `SyncRepository.syncNow()`，带同步中/结果提示。
+4. **文件夹置顶**：仅作记录，近期不实现。
+
+### 57.2 名字对齐（用户要求）
+
+- “tab 栏” = **底部导航栏**：`MainActivity` 的 `Scaffold(bottomBar)`，Material3 `NavigationBar` + 四个 `NavigationBarItem`。
+- “添加便签那个按钮” = **FAB（悬浮操作按钮）**，`core-ui/components/FrostedFab.kt`，在 `NoteListScreen` 的 `floatingActionButton` 槽；**不是 tab 栏的一部分**。
+- 顶栏 = `FrostedTopChrome`；文件夹一行 = `FolderChipRow`；同步横幅 = `SyncShelfBanner`。
+
+### 57.3 底部导航栏样式（设置 · 样式）
+
+- 计划新增“底部导航栏样式”：**默认（当前）/ 液态玻璃**（`Kyant0/AndroidLiquidGlass`）。
+- 库的关键事实（详见 `docs/液态玻璃-重构评估（Backdrop）.md`）：不是 App 而是 `io.github.kyant0:backdrop`；**不提供现成底栏组件**，demo 的 `LiquidBottomTabs` 要自己抄；`2.0.2` 需要 compileSdk 37 + Kotlin 2.4，当前 AGP 9.5.3 / Kotlin 2.2.10 **走不通**，`1.0.6` 已实测可编译；`RenderEffect` 31+、`lens`/高光 33+；没有本项目的渐变带和降采样。
+- 建议先做 `1.0.6` 的 A/B 原型或“融合”，默认分支不动；**FAB 是否也跟着切换待拍板**。
+
+### 57.4 建议接手顺序
+
+1. 同步横幅上移 + 点击同步（同一块 UI，先定位置再接 `syncNow`）。
+2. 下拉提示时机 + 从上方跳出的动画。
+3. 底部导航栏样式原型（先 1.0.6，不动默认）。
+4. 文件夹置顶（最后；先定 `sortOrder` 还是新列）。
+
 
 
 
