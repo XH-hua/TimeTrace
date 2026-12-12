@@ -10,8 +10,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 
 /**
- * What the memo list's pull-down shelf prints: whether 坚果云 is set up, when it last ran,
- * and how many local rows are still waiting to be uploaded.
+ * What the memo list's top-chrome sync line prints: whether 坚果云 is set up, when it last
+ * ran, and how many local rows are still waiting to be uploaded.
  *
  * [unsynced] deliberately leaves out 隐私备忘录 — those rows never go to the cloud, so a
  * count that included them could never reach zero. Tags are not counted either: the tags
