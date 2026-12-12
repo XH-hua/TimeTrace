@@ -106,8 +106,13 @@ fun NoteListScreen(
     /** 隐私备忘录 vault state; a memo can only be made private while it is unlocked. */
     vault: VaultRepository,
     privateNoteRepository: PrivateNoteRepository,
-    /** 坚果云 backlog for the pull-down shelf; see SyncStatusRepository. */
+    /** 坚果云 backlog for the sync line in the top chrome; see SyncStatusRepository. */
     syncStatusRepository: SyncStatusRepository,
+    /**
+     * Manual sync, owned by the app shell because SyncRepository lives in feature-sync.
+     * Returns the one-line report; the screen only has to put it in a snackbar.
+     */
+    onSyncNow: suspend () -> String,
     onOpenNote: (String) -> Unit,
     /** The folder chip currently selected, or null for 全部/未分类. */
     onCreateNote: (folderId: String?) -> Unit,
@@ -136,6 +141,7 @@ fun NoteListScreen(
     val showFolderBadge = folderFilter is FolderFilter.All || folderFilter is FolderFilter.Unfiled
     val listTime by viewModel.listTime.collectAsStateWithLifecycle()
     val syncStatus by viewModel.syncStatus.collectAsStateWithLifecycle()
+    val syncing by viewModel.syncing.collectAsStateWithLifecycle()
     val motion = LocalMotion.current
 
     /** 设置 · 列表显示时间 picks which timestamp a card prints. */
@@ -159,11 +165,13 @@ fun NoteListScreen(
     // screen's chrome, and a layer cannot be sampled while it is being recorded.
     val screenBackdrop = rememberBackdropState()
     // Seeded with the height the chrome is designed around — status bar + 64dp app bar +
-    // 48dp chip row — so the very first frame is already right; the measurement then takes
-    // over, and selecting a folder adds a second line to the chrome and the list follows it
-    // instead of hiding under it.
+    // 32dp sync line (when 坚果云 is set up) + 48dp chip row — so the very first frame is
+    // already right; the measurement then takes over, and selecting a folder adds a second
+    // line to the chrome and the list follows it instead of hiding under it.
     val statusBarInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val chrome = rememberTopChrome(seedHeight = statusBarInset + 112.dp)
+    val chrome = rememberTopChrome(
+        seedHeight = statusBarInset + 112.dp + if (syncStatus.configured) SyncStatusRowHeight else 0.dp
+    )
 
     // Where the scrolling content starts. Frosted, the chrome is translucent and the
     // content owns the inset, so cards slide under the glass — that is the whole effect.
@@ -174,13 +182,13 @@ fun NoteListScreen(
     val contentInset = chrome.containerTopPadding
     val listTopPadding = chrome.contentTopPadding + 12.dp
 
-    // 隐私备忘录 entry: pull the list down while it is already at the top. The same
-    // gesture first opens the sync shelf (see PrivacyPull) and then arms the privacy page
-    // on release. A nested-scroll connection is used rather than a pointerInput on
-    // purpose — the gesture has to coexist with the list's own scrolling, and only the
-    // residual (the part the list could not consume, which happens exactly at an edge)
-    // should count. Hidden rather than shown as an icon so the lock does not advertise
-    // that private memos exist.
+    // 隐私备忘录 entry: pull the list down while it is already at the top. The pull
+    // translates the list from the first pixel and arms the privacy page on release once
+    // the finger has travelled PrivacyPullArm. A nested-scroll connection is used rather
+    // than a pointerInput on purpose — the gesture has to coexist with the list's own
+    // scrolling, and only the residual (the part the list could not consume, which happens
+    // exactly at an edge) should count. Hidden rather than shown as an icon so the lock
+    // does not advertise that private memos exist.
     val density = LocalDensity.current
     val waterfallState = rememberLazyStaggeredGridState()
     val listState = rememberLazyListState()
@@ -210,18 +218,12 @@ fun NoteListScreen(
     }
 
     val pull = rememberPrivacyPull(
-        // The shelf only exists once 坚果云 has been set up; without an account the pull
-        // goes straight to the privacy hint instead of showing a number that could never
-        // be cleared.
-        enabled = syncStatus.configured,
         atTop = atTop,
         atBottom = atBottom,
         onTrigger = onOpenPrivacy
     )
-    // Height the first card is pushed down by while the shelf is open. The shelf draws
-    // *over* the gap, so the padding has to grow with it. Both are clamped at zero: the
-    // bottom band pulls the list up, and a Modifier.height must never be negative.
-    val shelfHeight = with(density) { pull.shelfOffset.coerceAtLeast(0f).toDp() }
+    // The gap the band opens. Clamped at zero: the bottom band pulls the list up, and a
+    // Modifier.height must never be negative.
     val stretchHeight = with(density) { pull.stretchOffset.coerceAtLeast(0f).toDp() }
 
     LaunchedEffect(Unit) {
@@ -275,6 +277,17 @@ fun NoteListScreen(
                             }
                         }
                     )
+                    // The global sync line: one row for the whole page, above the folder
+                    // chips. It is part of the chrome rather than of the list, so it is
+                    // not repeated under each category and the count cannot drift out of
+                    // sight when the list is scrolled.
+                    if (syncStatus.configured) {
+                        SyncStatusRow(
+                            status = syncStatus,
+                            syncing = syncing,
+                            onSync = { viewModel.syncNow(onSyncNow) }
+                        )
+                    }
                     FolderChipRow(
                         folders = folders,
                         filter = folderFilter,
@@ -299,7 +312,7 @@ fun NoteListScreen(
                     targetState = notes.isEmpty(),
                     animationSpec = motion.tween(MotionDurations.BASE),
                     // The rubber band translates the whole list, empty state included; the
-                    // shelf and the lock hint are siblings drawn in the gap this opens.
+                    // lock hint is a sibling drawn in the gap this opens.
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer { translationY = pull.stretchOffset },
@@ -312,7 +325,7 @@ fun NoteListScreen(
                             state = emptyState,
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(
-                                top = listTopPadding + shelfHeight,
+                                top = listTopPadding,
                                 bottom = 12.dp + bottomInset
                             )
                         ) {
@@ -340,9 +353,8 @@ fun NoteListScreen(
                                 contentPadding = PaddingValues(
                                     start = 12.dp,
                                     // The first card starts below the chrome; every card after it
-                                    // scrolls under the frost. While the sync shelf is open it
-                                    // adds its own height on top.
-                                    top = listTopPadding + shelfHeight,
+                                    // scrolls under the frost.
+                                    top = listTopPadding,
                                     end = 12.dp,
                                     bottom = 12.dp + bottomInset
                                 ),
@@ -379,7 +391,7 @@ fun NoteListScreen(
                                 modifier = Modifier.fillMaxSize(),
                                 contentPadding = PaddingValues(
                                     start = 12.dp,
-                                    top = listTopPadding + shelfHeight,
+                                    top = listTopPadding,
                                     end = 12.dp,
                                     bottom = 12.dp + bottomInset
                                 ),
@@ -414,7 +426,7 @@ fun NoteListScreen(
                                 state = compactState,
                                 modifier = Modifier.fillMaxSize(),
                                 contentPadding = PaddingValues(
-                                    top = listTopPadding + shelfHeight,
+                                    top = listTopPadding,
                                     bottom = 12.dp + bottomInset
                                 )
                             ) {
@@ -443,27 +455,13 @@ fun NoteListScreen(
                 }
                 }
             }
-            // The sync shelf and the privacy hint both live in the gap the rubber band
-            // opens. They are the only things on this page that hint at either, and the
-            // shelf only exists while it is open — a resting list advertises nothing.
-            if (syncStatus.configured && pull.shelfOffset > 0f && pull.shelfMaxPx > 0f) {
-                SyncShelfBanner(
-                    status = syncStatus,
-                    fraction = pull.shelfFraction,
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(top = chrome.height + 12.dp)
-                        .fillMaxWidth()
-                        .height(shelfHeight)
-                )
-            }
-            // Centred in the band's gap, so it reads as "the list has been pulled open
-            // and something is waiting in the space". Clipped while that space is still
-            // too short for the whole column.
+            // The privacy hint lives in the gap the rubber band opens — the only thing on
+            // this page that hints at the private section, and only after the pull is
+            // halfway to the arm point.
             Box(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .padding(top = chrome.height + 12.dp + shelfHeight)
+                    .padding(top = chrome.height + 12.dp)
                     .fillMaxWidth()
                     .height(stretchHeight)
                     .clipToBounds(),
@@ -472,7 +470,7 @@ fun NoteListScreen(
                 PrivacyPullHint(
                     stretchPx = pull.stretchOffset,
                     armed = pull.armed,
-                    progress = pull.armProgress
+                    progress = pull.hintProgress
                 )
             }
         }

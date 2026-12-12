@@ -3203,6 +3203,8 @@ id=4201 channel=focus_timer  importance=2 … flags=…|SILENT
 
 ### 57.3 底部导航栏样式（设置 · 样式）
 
+> ⚠️ 2026-12-12 用户更正：这里说的“tab 栏”其实是指**右下角 FAB**（新建便签那个按钮），不是底部导航栏。要加的是**FAB 样式**（默认 / 液态玻璃），底栏不动。库的评估结论不变；尚未实现。见 §58.6。
+
 - 计划新增“底部导航栏样式”：**默认（当前）/ 液态玻璃**（`Kyant0/AndroidLiquidGlass`）。
 - 库的关键事实（详见 `docs/液态玻璃-重构评估（Backdrop）.md`）：不是 App 而是 `io.github.kyant0:backdrop`；**不提供现成底栏组件**，demo 的 `LiquidBottomTabs` 要自己抄；`2.0.2` 需要 compileSdk 37 + Kotlin 2.4，当前 AGP 9.5.3 / Kotlin 2.2.10 **走不通**，`1.0.6` 已实测可编译；`RenderEffect` 31+、`lens`/高光 33+；没有本项目的渐变带和降采样。
 - 建议先做 `1.0.6` 的 A/B 原型或“融合”，默认分支不动；**FAB 是否也跟着切换待拍板**。
@@ -3213,6 +3215,54 @@ id=4201 channel=focus_timer  importance=2 … flags=…|SILENT
 2. 下拉提示时机 + 从上方跳出的动画。
 3. 底部导航栏样式原型（先 1.0.6，不动默认）。
 4. 文件夹置顶（最后；先定 `sortOrder` 还是新列）。
+
+## 58. v0.9.5 — 顶栏同步线（可点击）+ 下拉提示到一半才弹落
+
+> 2026-12-12。用户指定先做 57 里的第 1、2 项（同步线上移 + 点击同步；下拉提示时机 + 下落动画）；
+> 同时更正“tab 栏样式”指的是 **FAB**，不是底部导航栏（只记录，本轮没做）。
+
+### 58.1 同步线从“下拉展开的 shelf”变成顶栏的一条
+
+- 删掉 `PrivacyPull` 的整段 shelf 机制：`SyncShelfHeight`、`shelfMaxPx`、`shelfOffset`、`shelfFraction`、`rawForShelfFull()`；`settle()` 只剩“回弹到 0”或“armed 触发”两种结局。
+- 顶栏 `FrostedTopChrome(bar = …)` 的顺序变成 **TopAppBar → SyncStatusRow → FolderChipRow**；`SyncShelfBanner` 改名 `SyncStatusRow`，搬进新文件 `feature-note/SyncStatusRow.kt`。
+- 只在**已配置坚果云**时出现；配置后**常显**（0 条时显示「全部已同步」）。两个理由：0 条时隐藏会让列表跟着计数上下跳 32dp；既然要“全局一条”，它就不该是个按条件出现/消失的横幅。
+- 列表的内边距不再加 `shelfHeight`：`chrome.contentTopPadding` 因为顶栏被测量而自动包含这一行（种子高度从 112dp 改成 112dp + 32dp）。毛玻璃档仍是“内容从栏下滑过”，平铺档仍是“内容从栏下开始”，两种都不需要额外调整。
+- 下拉手势因此**没有两段式**了：第一像素起就整张列表跟手下移（`stretchOffset = visualOffset`），armed 仍是 340dp 手指行程、松手才进入隐私页。
+
+### 58.2 点击同步
+
+- `NoteListScreen` 新增 `onSyncNow: suspend () -> String`；`MainActivity` 传 `{ syncRepository.syncNow().describe() }`。模块约束没破：`feature-note` 仍不依赖 `feature-sync`。
+- 同步状态放在 `NoteListViewModel`（`syncing: StateFlow<Boolean>` + `syncNow(sync)`，跑在 `viewModelScope`）：放屏幕的协程会在打开便签/切 Tab 时被取消，把一次网络同步砍在半路；结果走已有的 `_messages` → snackbar。
+- `SyncStatusRow`：`clickable(enabled = !syncing, onClickLabel = "立即同步")`；右侧写「立即同步」+ CloudUpload/CloudDone（这是为了修“没人知道它能点”）；同步中整行禁用、文字「正在同步…」、右侧换成 16dp 转圈。
+- 验收：假账号点击 → 转圈约 1 秒 → snackbar「创建目录失败：401 Unauthorized（账号或应用密码不正确）」，计数仍 3；连点只跑一次；未配置账号时整行不存在。
+
+### 58.3 下拉提示：到一半才出现，从上方弹落
+
+- 新增 `PrivacyPullHintFrom = 0.5f`（走到 armed 的一半才出现）、`PrivacyPullHintFade = 0.12f`（随后 12% 里淡入）、`PrivacyPullHintDrop = 28.dp`。
+- “一半”的巧合：`softness = 170dp = arm/2`，所以 raw 走到一半时列表位移恰好也是 `PrivacyPullMax/2`（120dp）——按手指还是按位移理解都是“一半”。
+- `PrivacyPullHint` 在 `progress <= 0` 时**直接返回**（离开组合），再次进入时是全新组合：从上方 28dp 处开始、用 `dampingRatio = 0.42 / StiffnessMediumLow` 的弹簧落回（会稍微过冲）。减少动效时从 0 开始、动画为 snap。文案到 armed 才翻成「松开进入隐私备忘录」。
+- 静态截图看不到“落”的过程，用 raw 连拍（5.2fps）抓到一帧：提示的暗色像素块在第 1 帧比最终位置高 60px，第 2 帧已到位——位移真实存在。
+
+### 58.4 验证
+
+- 98 个 JVM 单测全绿（本轮没有新增测试；`feature-note` 仍没有 test 源集）；`:app:lintVitalRelease` 通过。
+- 模拟器（timetrace36，420dpi，`-gpu host`）：
+  - 阈值左右各一张：raw 420px 空白（无提示）、raw 480px 提示淡入、raw 650px 完整提示、raw 1000px 文案翻成「松开…」；松手进入隐私页（首次显示“创建隐私空间”，截图被 FLAG_SECURE 挡成全黑）。
+  - 点击同步：截到「正在同步…」+ 转圈；失败 snackbar 内容如上。
+  - 把 `notes.isDirty` 清零后重启：顶栏显示「全部已同步」（黑色 primary；未同步时是动态取色的蓝）。
+- Release 冒烟：安装 0.9.5、四 Tab、设置页显示「版本 0.9.5」；通知权限用 `pm grant` 规避系统弹窗坐标偏移。
+- 截图：`tools/captures/v095-07-list-with-sync-row.png`（同步线位置）、`v095-08-syncing.png`（同步中）、`v095-13-sync-t27.png`（失败 snackbar）、`v095-21-pull-650.png` / `v095-22-pull-1000.png`（提示两态）、`tools/captures/burst/f1.png` 与 `f3.png`（下落两帧）。
+
+### 58.5 产物
+
+- `versionCode 42 → 43`，`versionName 0.9.4 → 0.9.5`，产物 `dist/TimeTrace-0.9.5-sync-line.apk`（2,267,703 B，与 0.9.4 同尺寸但 SHA-256 不同）。
+
+### 58.6 没做的
+
+- **FAB 样式**（默认 / 液态玻璃）：用户更正后的需求，见 §57.3 的 ⚠️；仍未实现。
+- **文件夹置顶**：未实现。
+- 同步线是否该在 0 条时也常显，目前的选择是“是”；如果用户觉得啰嗦，只需把 `if (syncStatus.configured)` 改成 `configured && unsynced > 0`，代价是列表会随计数跳 32dp。
+
 
 
 

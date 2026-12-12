@@ -1,19 +1,19 @@
 # AGENTS.md — 时迹 TimeTrace 接手须知
 
 > **唯一入口**：当前版本、命令、坑、待办、发布流程都只在这里维护。历史与"为什么"去 [HANDOFF.md](HANDOFF.md)（只追加、不重写旧节）；使用者视角看 [README.md](README.md)；原始需求快照在 [docs/时迹-开发文档.md](docs/时迹-开发文档.md)。
-> 最后核对：2026-12-11（v0.9.4）。
+> 最后核对：2026-12-12（v0.9.5）。
 
 ## 1. 项目一句话
 
 「时迹 TimeTrace」：本地优先的个人效率 Android App（备忘录 + 待办 + 专注番茄钟 + 统计热力图 + 坚果云手动同步），Kotlin + Jetpack Compose，8 个 Gradle 模块，minSdk 26 / compileSdk & targetSdk 36。
 
-## 2. 当前状态（核对 2026-12-11）
+## 2. 当前状态（核对 2026-12-12）
 
 | 项 | 值 |
 |---|---|
-| 版本 | **v0.9.4**（versionCode 42），产物 `dist/TimeTrace-0.9.4-pull-feel.apk`，**2,267,703 B（2.16 MiB）** |
+| 版本 | **v0.9.5**（versionCode 43），产物 `dist/TimeTrace-0.9.5-sync-line.apk`，**2,267,703 B（2.16 MiB）** |
 | 工具链 | Gradle 9.4.1 / AGP 9.2.1 / Kotlin 2.2.10 / KSP 2.2.10-2.0.2 / Compose BOM 2026.02.01 / JDK 25 |
-| 代码规模 | 主源码 103 个 `.kt` / 约 18,000 行；测试 15 文件 / 约 910 行；共 8 个模块 |
+| 代码规模 | 主源码 104 个 `.kt` / 约 18,100 行；JVM 测试 15 文件 / 约 910 行；设备端 6 文件 / 约 550 行；共 8 个模块 |
 | 测试 | **98 个 JVM 单测 + 15 条设备端测试**（`app` / `core-data` / `core-ui` / `feature-sync`；设备端在 `app/src/androidTest`，含迁移 1→2、2→3 与私密隔离） |
 | 签名 | `keystore/timetrace-release.jks`（**必须另行备份**；丢失后无法覆盖安装） |
 | git | `C:\Example\Tools\Git\cmd\git.exe`（不在 PATH）；每个功能一个提交，文档随代码同一提交 |
@@ -72,7 +72,7 @@ $aapt2 = 'C:\Example\User\Documents\AndroidSDK\build-tools\36.0.0\aapt2.exe'
 & $adb shell appops set com.timetrace.app SCHEDULE_EXACT_ALARM allow
 
 # 发版前核对产物版本
-& $aapt2 dump badging .\dist\TimeTrace-0.9.4-pull-feel.apk | Select-String 'versionName|versionCode'
+& $aapt2 dump badging .\dist\TimeTrace-0.9.5-sync-line.apk | Select-String 'versionName|versionCode'
 ```
 
 模拟器（**必须 `-gpu host`**；`tools/boot-emulator.ps1` 已改成这个）：
@@ -106,10 +106,11 @@ $aapt2 = 'C:\Example\User\Documents\AndroidSDK\build-tools\36.0.0\aapt2.exe'
 14. **热力图分级**：`level = ceil(value * 4 / maxValue)`，0 单独表示无数据。
 15. **默认视觉风格 = 简约**；高开销档选之前弹一次耗电提示，选过不再覆盖。
 16. **隐私备忘录 = 字段级加密 + 口令派生密钥**（`docs/时迹-隐私加密方案.md` 是权威设计）：`notes.isPrivate = 1` 的行只存 AES-GCM 密文（AAD = 备忘 id），明文只出现在解锁后的内存里；KEK 由口令 PBKDF2（200k）派生，随机 vault key 用 KEK 包裹后存 DataStore `timetrace_vault`，恢复码与指纹各包一层。**所有公开查询必须带 `AND isPrivate = 0`**；私密行不进坚果云同步、不进统计，只走备份（备份 v2 带 `vault` 段，换机用同一口令解开）。不要在 UI 层加密，也不要让明文落盘。
-17. **隐私区「一次访问一次解锁」**（0.9.1 起）：离开隐私页/私密编辑器（路由前缀不是 `privacy`/`private_editor`）立刻 `vault.lock()`；App 切后台也立刻上锁。私密编辑器算隐私区内，进出一条备忘不会重锁。上锁面板**指纹优先**（`biometricEnabled` 时自动唤起一次指纹，口令退到「或输入口令」）。入口是**备忘录列表顶部下拉**（0.9.4 起为**渐近式橡皮筋**：`visual = 240dp × raw/(raw + 170dp)`，raw 是手指累计行程，没有硬上限；松手进入的 armed 点在 **340dp 手指行程**，此时列表约移动 160dp；先展开同步横幅，再出现「松开进入隐私备忘录」，**松手才进入**；`PrivacyPull.kt`）。设置 · 数据与备份 → 隐私备忘录 是第二条路径。**空列表也能下拉**（空态是一个零滚动范围的 LazyColumn）。同步横幅只在已配置坚果云时出现，计公开的备忘/待办/文件夹/专注记录；展开后保持，向上滑先折叠再滚列表。开启动态取色时横幅红字改用**壁纸强调色**（`LocalDynamicAccent`，即使简约风格本身忽略动态色）。
+17. **隐私区「一次访问一次解锁」**（0.9.1 起）：离开隐私页/私密编辑器（路由前缀不是 `privacy`/`private_editor`）立刻 `vault.lock()`；App 切后台也立刻上锁。私密编辑器算隐私区内，进出一条备忘不会重锁。上锁面板**指纹优先**（`biometricEnabled` 时自动唤起一次指纹，口令退到「或输入口令」）。入口是**备忘录列表顶部下拉**（0.9.4 起为**渐近式橡皮筋**：`visual = 240dp × raw/(raw + 170dp)`，raw 是手指累计行程，没有硬上限；松手进入的 armed 点在 **340dp 手指行程**，此时列表约移动 160dp；**0.9.5 起没有“先展开同步横幅”那一段**，第一像素就整张列表跟手；锁提示到**一半行程（170dp）**才出现并从上方向下弹落，**松手才进入**；`PrivacyPull.kt`）。设置 · 数据与备份 → 隐私备忘录 是第二条路径。**空列表也能下拉**（空态是一个零滚动范围的 LazyColumn）。同步线（`SyncStatusRow`）在**顶栏里**（TopAppBar 与文件夹 chip 行之间），只在已配置坚果云时出现、配置后常显（0 条「全部已同步」），**点击即手动同步**（同步中转圈、结果走 snackbar）；计公开的备忘/待办/文件夹/专注记录。开启动态取色时未同步数字改用**壁纸强调色**（`LocalDynamicAccent`，即使简约风格本身忽略动态色）。
 18. **指纹与 Keystore 的两条铁律**（0.9.2 踩出来的，别改回去）：
     - `setUserAuthenticationRequired(true)` 的密钥，**AAD 必须在认证成功之后才 `updateAAD`**。认证前调用会被 Keystore 记成 `Key user not authenticated`，直到 `doFinal` 才以 `IllegalBlockSizeException` 抛出——症状是"指纹校验通过却提示开启失败"。AAD 现在写进 `storeBiometricWrapping()` 与 `unlockWithBiometric()`。
     - 指纹弹窗常常是独立窗口，会让 Activity `ON_STOP`；`VaultAutoLock` 因此只在 `!vault.isAuthPromptActive` 时上锁，所有 BiometricPrompt 调用点必须 `beginAuthPrompt()` / `endAuthPrompt()` 成对包起来（`PrivacyScreen` 里的 `authenticateWithBiometric` 用 `onFinished` 在成功/错误/取消/异常四条路径兜底）。
+19. **同步线在 feature-note、同步实现在 app**：`feature-note` 不许依赖 `feature-sync`；`NoteListScreen` 只接一个 `onSyncNow: suspend () -> String`，由 `MainActivity` 传 `{ syncRepository.syncNow().describe() }`。同步状态放在 `NoteListViewModel` 的 `viewModelScope`，**不要**放屏幕的 `rememberCoroutineScope`——打开便签或切 Tab 会把它取消，一次网络同步就被砍在半路。
 
 ## 6. 常踩的坑（触发 → 症状 → 正确做法）
 
@@ -159,10 +160,10 @@ $aapt2 = 'C:\Example\User\Documents\AndroidSDK\build-tools\36.0.0\aapt2.exe'
 |---|---|---|
 | `AGENTS.md` | 唯一入口（本文件） | 每次开工 |
 | `README.md` | 使用者视角：功能、安装、与需求文档的差异 | 第二次 |
-| `HANDOFF.md` | 历史 + 决策记录（只追加，3,000+ 行） | 按需：先读最新 §56，再 §55/§54/§53，以及 §5/§6/§39–§45 |
+| `HANDOFF.md` | 历史 + 决策记录（只追加，3,000+ 行） | 按需：先读最新 §58，再 §57/§56/§55，以及 §5/§6/§39–§45 |
 | `docs/时迹-开发文档.md` | 2026-09 原始需求快照（含已暂缓项） | 只在追产品意图时 |
 | `docs/时迹-隐私加密方案.md` | 隐私备忘录加密方案：**已实现**（0.9.0 / 0.9.1 的上锁语义）。威胁模型、三个决策、备份/导入模型、实现记录 | 碰 `isPrivate` / vault / 备份格式前必读；§6 是拍板结果，§8 是文件清单 |
-| `docs/时迹-待开发清单（0.9.5）.md` | 下一版待开发：下拉提示时机/动画、同步横幅上移 + 点击同步、文件夹置顶、底部导航栏样式；**只记录未实现** | 压缩对话后接手；开工前先读 |
+| `docs/时迹-待开发清单（0.9.5）.md` | 0.9.5 已完成：同步线进顶栏（常显、可点击同步）、下拉提示到一半才弹落；**剩下**：设置 · 样式的 **FAB 样式**（默认 / 液态玻璃，不是底部导航栏）与文件夹置顶 | 压缩对话后接手；开工前先读 |
 | `docs/液态玻璃-改造手册.md` | 液态玻璃/毛玻璃的**改造地图**：参数出处、任务→改动点、症状→根因、验证判据 | 任何"栏更糊/更透/渐变带/高光/FAB"的样式需求，先读它，别读 `Backdrop.kt` 全文 |
 | `docs/液态玻璃-重构评估（Backdrop）.md` | 把液态玻璃换成 `Kyant0/AndroidLiquidGlass`（Backdrop 库）的**评估与三套方案**，含实测的工具链兼容性 | 用户再提"换那个液态玻璃库"时先读它，别重推（2.0.2 需 Kotlin 2.4 + compileSdk 37；1.0.6 实测可用） |
 | `docs/液态玻璃-升级方案（backdrop 2.0.2）.md` | 为用上 `backdrop 2.0.2`（完整效果）的**工具链升级清单与理由**：目标版本矩阵、为什么卡 Kotlin 2.4/compileSdk 37、分阶段步骤、风险与触发条件 | 只有真要升级工具链时读；结论是"AGP 9.5.3 仍捆 Kotlin 2.2.10，唯一通道是 9.6 alpha"，**纯视觉需求不需要升级** |
@@ -172,7 +173,7 @@ HANDOFF 关键节：§5 设计决定｜§6 坑｜§18 设备端测试｜§26/§2
 
 ## 8. 待办 / 暂缓（别当欠账去补）
 
-- **下一版开发清单（0.9.5 起，只记录未实现）**：见 `docs/时迹-待开发清单（0.9.5）.md`。已记录：下拉进隐私的提示时机（接近一半）+ 文字从上方跳出的动画；「xx 项未同步」上移到文件夹 chip 行上方并做成全局一条；同步横幅**点击同步**（当前没有接，点击无反应）；文件夹置顶（暂缓）；设置 · 样式里新增**底部导航栏样式**（默认 / 液态玻璃，库先看 `io.github.kyant0:backdrop` 1.0.6）。
+- **下一版开发清单（0.9.5 起）**：见 `docs/时迹-待开发清单（0.9.5）.md`。**0.9.5 已完成**：同步线搬进顶栏（配置坚果云后常显、**可点击立即同步**）、下拉提示改为**到一半（170dp 行程）才出现并弹落**。**剩下未实现**：设置 · 样式里的 **FAB 样式**（默认 / 液态玻璃，用户已更正——这是右下角新建按钮，**不是底部导航栏**；库先看 `io.github.kyant0:backdrop` 1.0.6）；文件夹置顶（暂缓）。
 - **隐私备忘录**：**0.9.0 已实现，0.9.2 修好指纹并重做界面，0.9.4 调整下拉手感、撤回单独的明文导出**（见 §5 第 16–18 条与 `docs/时迹-隐私加密方案.md`）。导出**统一只有 设置 · 数据与备份 → 导出备份**：整库 JSON，私密备忘以密文 + `vault` 包裹参数写入，不提供单独的隐私明文导出。还没做的两件：①私密备忘进坚果云同步（要做需同步 `vault` 记录并处理两端口令冲突）；②真机复测指纹（模拟器上已用 `adb emu finger touch` 验证开启与解锁，但真机的 BiometricPrompt 窗口行为仍值得再看一次）。
 - **日记**：与隐私一起讨论过，未定表结构（独立表 + 日历 vs 备忘扩展）。
 

@@ -52,7 +52,7 @@ class NoteListViewModel(
     private val privateNoteRepository: PrivateNoteRepository,
     private val vault: VaultRepository,
     /**
-     * 坚果云 backlog for the pull-down shelf. A projection in core-data rather than
+     * 坚果云 backlog for the top chrome's sync line. A projection in core-data rather than
      * feature-sync's SyncRepository, so this module never touches the WebDAV client.
      */
     private val syncStatusRepository: SyncStatusRepository
@@ -112,6 +112,36 @@ class NoteListViewModel(
     /** Whether 坚果云 is set up, when it last ran, and how many rows still owe an upload. */
     val syncStatus: StateFlow<SyncStatus> = syncStatusRepository.observe()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SyncStatus())
+
+    /**
+     * True while the top chrome's sync line is running. Kept on the ViewModel rather than
+     * in the screen: the request has to finish even if the user opens a memo (or another
+     * tab) while it is in flight, and a composition-scoped coroutine would be cancelled
+     * the moment this screen left the frame.
+     */
+    private val _syncing = MutableStateFlow(false)
+    val syncing: StateFlow<Boolean> = _syncing.asStateFlow()
+
+    /**
+     * Runs the manual sync handed in by the app shell and reports the outcome through the
+     * same snackbar channel as the other list actions.
+     *
+     * [sync] is a parameter instead of a constructor dependency because SyncRepository
+     * lives in feature-sync, which this module must not depend on — the app wires the two
+     * together. Re-entrant taps are ignored rather than queued: two concurrent runs
+     * against a rate-limited WebDAV account would just race each other.
+     */
+    fun syncNow(sync: suspend () -> String) {
+        if (_syncing.value) return
+        _syncing.value = true
+        viewModelScope.launch {
+            try {
+                _messages.tryEmit(runCatching { sync() }.getOrElse { it.message ?: "同步失败" })
+            } finally {
+                _syncing.value = false
+            }
+        }
+    }
 
     val trashCount: StateFlow<Int> = noteRepository.observeTrashCount()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
