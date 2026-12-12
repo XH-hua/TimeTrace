@@ -62,9 +62,11 @@ import androidx.navigation.navArgument
 import com.timetrace.core.data.di.AppContainer
 import com.timetrace.core.data.settings.AppSettings
 import com.timetrace.core.data.settings.BarTuning
+import com.timetrace.core.data.settings.FabStyle
 import com.timetrace.core.data.settings.ThemeMode
 import com.timetrace.core.data.settings.VisualStyle as SettingsVisualStyle
 import com.timetrace.core.data.util.TimeUtils
+import com.timetrace.core.ui.components.LocalLiquidGlassFab
 import com.timetrace.core.ui.theme.ChromeEdge
 import com.timetrace.core.ui.theme.FrostedFill
 import com.timetrace.core.ui.theme.LocalBottomBarInset
@@ -233,7 +235,12 @@ class MainActivity : ComponentActivity() {
                             dynamicColor = settings.dynamicColor,
                             visualStyle = settings.visualStyle.toThemeStyle()
                         ) {
-                            CompositionLocalProvider(LocalVisualTuning provides visualTuning) {
+                            CompositionLocalProvider(
+                                LocalVisualTuning provides visualTuning,
+                                // 设置 · 样式 → 悬浮按钮样式. The FAB still falls back on its
+                                // own when the tier or the device cannot supply a backdrop.
+                                LocalLiquidGlassFab provides (settings.fabStyle == FabStyle.LIQUID_GLASS)
+                            ) {
                                 Surface(modifier = Modifier.fillMaxSize(), color = Color.Transparent) {
                                     NotificationPermissionRequest()
                                     AppShell(container = container, syncRepository = syncRepository)

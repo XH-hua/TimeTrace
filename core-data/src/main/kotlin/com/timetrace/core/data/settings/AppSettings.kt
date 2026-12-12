@@ -9,6 +9,16 @@ enum class ThemeMode { SYSTEM, LIGHT, DARK }
 enum class NoteLayout { WATERFALL, LIST, COMPACT }
 
 /**
+ * How the floating new-memo button is drawn. Persisted by name, so entries may be added
+ * but an existing name must not change.
+ *
+ * [LIQUID_GLASS] is opt-in and only renders where the device and the current visual tier
+ * can feed it a recorded backdrop (Android 13+, 毛玻璃/液态玻璃); everywhere else the
+ * button keeps the [DEFAULT] look rather than showing a clear rectangle.
+ */
+enum class FabStyle { DEFAULT, LIQUID_GLASS }
+
+/**
  * Visual style tier; heavier effects are reserved for capable devices. The name is
  * persisted in DataStore, so entries may be added but an existing name must not change.
  */
@@ -159,6 +169,9 @@ data class AppSettings(
 
     val noteSort: NoteSort = NoteSort.UPDATED_DESC,
     val noteLayout: NoteLayout = NoteLayout.WATERFALL,
+
+    /** 设置 · 样式 → 悬浮按钮样式. */
+    val fabStyle: FabStyle = FabStyle.DEFAULT,
 
     /**
      * Show the colour mark inside the note editor, not just on the list card. On by
