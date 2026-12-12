@@ -3263,6 +3263,64 @@ id=4201 channel=focus_timer  importance=2 … flags=…|SILENT
 - **文件夹置顶**：未实现。
 - 同步线是否该在 0 条时也常显，目前的选择是“是”；如果用户觉得啰嗦，只需把 `if (syncStatus.configured)` 改成 `configured && unsynced > 0`，代价是列表会随计数跳 32dp。
 
+## 59. v0.9.6 — 悬浮按钮（FAB）的液态玻璃样式
+
+> 2026-12-12。用户做完 0.9.5 后追加：“对于 fab 更改也做一下吧”。这里说的 FAB 是右下角新建按钮，**不是底部导航栏**（见 §57.3 的 ⚠️ / §58.6）。
+
+### 59.1 结果
+
+- 设置 · 样式新增「悬浮按钮」分节：**默认** / **液态玻璃 · Beta**；持久化 `fab_style`（`FabStyle.DEFAULT` / `LIQUID_GLASS`），默认 `DEFAULT`，升级不改变现状。
+- 备忘录页与待办页的 FAB 都跟随；`MainActivity` 通过 `LocalLiquidGlassFab` 把设置提供下去，`FrostedFab` 在两条渲染路径间切换。
+- 默认路径**完全没动**：`FrostedFill` + 1 dp 描边 + 落位动画；简约 / Material 3 下仍是平铺按钮。
+- 液态玻璃路径用 `Kyant0/AndroidLiquidGlass`（`io.github.kyant0:backdrop:1.0.6`）：`drawBackdrop` + `vibrancy()` + `blur(6dp)` + `lens(10dp, 18dp, chromaticAberration)` + `Highlight.Default`（SDF 高光环），形状沿用 `FloatingActionButtonDefaults.shape`。
+
+### 59.2 为什么是 1.0.6，以及只依赖不抄源码
+
+- `2.0.2` 需要 `compileSdk 37` + Kotlin 2.4，当前 AGP 9.2.1 / Kotlin 2.2.10 进不来；`1.0.6` 是普通 Android AAR，`minCompileSdk 36`，本轮重新实测可编译（见 `docs/液态玻璃-重构评估（Backdrop）.md` §4/§8）。
+- 只用了库的公开 API，没有抄 demo 的 `LiquidButton`/`InteractiveHighlight`（后者依赖 2.x 的 shader API）。因此没有 `@OptIn(ExperimentalTime)`、没有 AGSL 自写文件；R8 也只需保住直接引用到的类。
+- 新依赖的传递依赖只有 `io.github.kyant0:shapes:1.2.0`；release APK 从 2,267,703 B 涨到 2,284,375 B（+16.7 KB）。
+
+### 59.3 复用已有的录制层（关键实现）
+
+- 库原本要求用 `Modifier.layerBackdrop` 自己录一份全屏层；照做会让同一屏每帧多一次全屏离屏绘制。
+- 这里写了一个 `RecordedBackdrop : Backdrop`：`drawBackdrop` 会把按钮自己的 `LayoutCoordinates` 传进来，用 `button.positionInRoot() - state.originInRoot` 把 `BackdropState` 已经录好的层平移到按钮下面再 `drawLayer`。所以取样对齐和现有 `FrostedFill` 是同一套坐标，不新增全屏层。
+- `backdrop` 的 `isCoordinatesDependent = true`，让库每次绘制都把坐标传进来。
+
+### 59.4 所有视觉档都能用：`FrostedTopChrome(forceRecording)`
+
+- 一开始只在 毛玻璃 / 液态玻璃 档生效（只有这两档会录屏给顶栏取样）；简约（默认档）下选了也没反应，这会被当成 bug。
+- 现在 `FrostedTopChrome` 多一个 `forceRecording: Boolean`：当 FAB 选了液态玻璃且系统支持时，即使当前档位本身不需要取样，也照样 `backdropSource` 录一份。代价是这一档多一次全屏离屏绘制，**只在显式选择时发生**；不选则完全回到原成本。
+- `NoteListScreen` / `TodoDayScreen` 各自读 `LocalLiquidGlassFab` + `LocalVisualCapabilities`，把同一个布尔传给 `FrostedTopChrome` 和 `FrostedFab`。
+
+### 59.5 降级与取舍
+
+- 系统门槛：`VisualCapabilities.liquidGlass`（RenderEffect 且 API 33+）。低于门槛时 `FrostedFab` 自动走默认路径，设置页显示「液态玻璃需要 Android 13 及以上；当前系统版本下按钮保持默认样式。」
+- 形状没有改成 demo 的胶囊：换形状会同时改布局、insets 与 FAB 的落位动画，不在“加一个样式开关”的范围里。
+- **Material 容器必须让开**：`FrostedFab` 原来只在 `frosted`（档位有模糊半径）时把 `FloatingActionButton` 的容器设成透明。简约档 `fabBlurRadius()` 为 null，于是 Material 的白色 container + elevation 直接盖在玻璃表面上——第一版在简约档看起来是一块实心白按钮，就是这个原因。现在用 `selfDrawn = liquid || frosted` 判断容器透明与 elevation 0。
+- 库的 `Shadow` 会被我们自己给表面加的形状裁剪吃掉，因此 `shadow = null`。但**发丝线要保留**（1 dp `panelBorderColor()`，和默认 FAB 同一条）：`Highlight.Default` 是白色高光环，在空白白页上它和 0.26 的 `surface` 都看不见，第一版因此只剩一个悬空的「+」；有了发丝线，按钮在纯白背景上也有边界。表面额外套一层 `graphicsLayer { clip = true; shape }`，因为库的效果链会填满整个矩形层，不裁会露出方角模糊。
+- 效果顺序必须是 `vibrancy()` → `blur()` → `lens()`：`blur` 只有在 `renderEffect != null` 时才为边缘留 padding（库的 `Blur.kt`）；反过来会得到发暗的夹边。
+
+### 59.6 验证
+
+- 98 个 JVM 单测全绿；`:app:lintVitalRelease` 通过。
+- 模拟器（Android 16 / API 36，420dpi）：
+  - 默认样式与 0.9.5 截图一致；
+  - 液态玻璃 + 简约：卡片文字从 FAB 下面透出且被模糊；重启后保持；
+  - 液态玻璃 + 毛玻璃：生效；待办页 FAB 同样跟随；
+  - 切回默认立即恢复（截图对比边框/模糊差异）；
+  - 点击 FAB 进入新建页；设置页说明只在 API < 33 出现。
+- Release（R8 + 资源压缩）安装后开启液态玻璃：正常渲染、可点击、进程存活，无崩溃。
+- 截图：`tools/captures/v096-01-default-fab.png`（默认）、`v096-09-liquid-fab.png` + `v096-10-fab-zoom.png`（毛玻璃档）、`v096-21-minimal-scrolled.png`（简约档 + 文字从玻璃下透出）、`v096-24-liquid-persisted.png`（重启保持）、`v096-40-minimal-liquid-fixed.png`（修好透明容器后的简约档）、`v096-43-release-hairline.png`（最终 release：空白页上也有发丝线）。`v096-31-release-liquid-fab.png` 是修容器前的旧图，只用来对照“为什么会只剩一个加号”。
+
+### 59.7 产物
+
+- `versionCode 43 → 44`，`versionName 0.9.5 → 0.9.6`，产物 `dist/TimeTrace-0.9.6-liquid-fab.apk`（2,284,375 B）。
+
+### 59.8 没做的
+
+- **文件夹置顶**：仍未实现（见 §57.4 / 待开发清单第 4 项）。
+- 液态玻璃 FAB 的真机观感与耗电未测（模拟器不能代表真实 GPU）；R8 只验证了能画能点，没有做长时间滚动压测。
+
 
 
 

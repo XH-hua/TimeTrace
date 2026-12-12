@@ -70,10 +70,12 @@ import com.timetrace.core.data.repository.TodoRepository
 import com.timetrace.core.data.util.TimeUtils
 import com.timetrace.core.ui.components.EmptyState
 import com.timetrace.core.ui.components.FrostedFab
+import com.timetrace.core.ui.components.LocalLiquidGlassFab
 import com.timetrace.core.ui.components.TagChip
 import com.timetrace.core.ui.theme.FrostedTopChrome
 import com.timetrace.core.ui.theme.LocalBottomBarInset
 import com.timetrace.core.ui.theme.LocalMotion
+import com.timetrace.core.ui.theme.LocalVisualCapabilities
 import com.timetrace.core.ui.theme.MotionDurations
 import com.timetrace.core.ui.theme.barContainerColor
 import com.timetrace.core.ui.theme.containerTopPadding
@@ -115,6 +117,9 @@ fun TodoDayScreen(
     // here: they stay put and the list slides under them.
     val statusBarInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val chrome = rememberTopChrome(seedHeight = statusBarInset + 112.dp)
+    // 液态玻璃 FAB samples the same recording as the chrome, so the recording must run
+    // even on a flat tier; otherwise the button would have nothing behind it.
+    val liquidFab = LocalLiquidGlassFab.current && LocalVisualCapabilities.current.liquidGlass
 
     LaunchedEffect(message) {
         message?.let {
@@ -147,6 +152,7 @@ fun TodoDayScreen(
             FrostedTopChrome(
                 state = chrome,
                 backdrop = backdrop,
+                forceRecording = liquidFab,
                 bar = {
                     TopAppBar(
                         title = { Text("待办") },

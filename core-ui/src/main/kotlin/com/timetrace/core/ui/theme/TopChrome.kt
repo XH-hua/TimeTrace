@@ -94,6 +94,14 @@ fun rememberTopChrome(seedHeight: Dp): TopChrome {
 fun BoxScope.FrostedTopChrome(
     state: TopChrome,
     backdrop: BackdropState,
+    /**
+     * Record [content] even when the chrome itself is flat.
+     *
+     * The liquid-glass FAB samples the same recording as the chrome; on 简约 / Material 3
+     * the chrome has no blur and would otherwise skip recording, leaving the button with
+     * an empty backdrop. Opting into that FAB style is what turns the extra pass on.
+     */
+    forceRecording: Boolean = false,
     bar: @Composable ColumnScope.() -> Unit,
     content: @Composable BoxScope.() -> Unit
 ) {
@@ -105,7 +113,7 @@ fun BoxScope.FrostedTopChrome(
             // transparent, the sharp live pixels win against the blur, and the bar stops
             // looking frosted at all.
             .then(
-                if (state.frosted) {
+                if (state.frosted || forceRecording) {
                     Modifier.backdropSource(backdrop)
                 } else {
                     Modifier

@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import com.timetrace.core.ui.theme.BackdropState
 import com.timetrace.core.ui.theme.FrostedFill
 import com.timetrace.core.ui.theme.LocalMotion
+import com.timetrace.core.ui.theme.LocalVisualCapabilities
 import com.timetrace.core.ui.theme.chromeHighlight
 import com.timetrace.core.ui.theme.fabBlurRadius
 import com.timetrace.core.ui.theme.fabTint
@@ -49,6 +50,13 @@ fun FrostedFab(
     val radius = fabBlurRadius()
     val shape = FloatingActionButtonDefaults.shape
     val frosted = radius != null
+    // 液态玻璃 needs the API-33 lens/highlight path. The recording it samples is forced on
+    // by the screens that own the backdrop, so every visual tier can feed it; on older
+    // devices the button keeps the tier's normal frost.
+    val liquid = LocalLiquidGlassFab.current && LocalVisualCapabilities.current.liquidGlass
+    // Both branches draw their own surface; letting Material's opaque container sit on top
+    // would hide the glass entirely on a tier without a blur radius of its own.
+    val selfDrawn = liquid || frosted
     var originInRoot by remember { mutableStateOf(Offset.Zero) }
     val motion = LocalMotion.current
 
@@ -80,13 +88,21 @@ fun FrostedFab(
                 scaleY = scale
                 translationX = (1f - arrival) * 56.dp.toPx()
             }
-            .clip(shape)
-            // A hairline, because a frosted button has no shadow to lift it off the page
-            // and over a light list an untinted one is nearly invisible.
+            // The liquid face clips its sample itself, so the outer box is not clipped —
+            // the SDF rim and this hairline have to paint outside it. The hairline stays
+            // because glass over a blank white page would otherwise be only a "+" with no
+            // visible button: the library's highlight is a white ring too.
+            .then(if (liquid) Modifier else Modifier.clip(shape))
             .border(1.dp, panelBorderColor(), shape)
             .onGloballyPositioned { originInRoot = it.positionInRoot() }
     ) {
-        if (radius != null) {
+        if (liquid) {
+            LiquidGlassFabSurface(
+                state = state,
+                fabShape = shape,
+                modifier = Modifier.matchParentSize()
+            )
+        } else if (radius != null) {
             FrostedFill(
                 state = state,
                 panelOriginInRoot = originInRoot,
@@ -98,16 +114,16 @@ fun FrostedFab(
         FloatingActionButton(
             onClick = onClick,
             shape = shape,
-            containerColor = if (frosted) Color.Transparent else FloatingActionButtonDefaults.containerColor,
+            containerColor = if (selfDrawn) Color.Transparent else FloatingActionButtonDefaults.containerColor,
             // The default shadow is a filled, blurred rounded rect. With a transparent
             // container it stops being a shadow and becomes a grey blob visible straight
             // through the button, which is exactly what a frosted FAB must not have.
-            elevation = if (frosted) {
+            elevation = if (selfDrawn) {
                 FloatingActionButtonDefaults.elevation(0.dp, 0.dp, 0.dp, 0.dp)
             } else {
                 FloatingActionButtonDefaults.elevation()
             },
-            contentColor = if (frosted) {
+            contentColor = if (selfDrawn) {
                 MaterialTheme.colorScheme.onSurface
             } else {
                 MaterialTheme.colorScheme.onPrimaryContainer

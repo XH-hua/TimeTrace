@@ -38,6 +38,10 @@ dependencies {
     api(libs.androidx.compose.ui.tooling.preview)
     debugApi(libs.androidx.compose.ui.tooling)
 
+    // 液态玻璃 FAB: the Kyant0 backdrop library. Deliberately pinned at 1.0.6 — 2.x
+    // requires compileSdk 37 + Kotlin 2.4, which this toolchain does not have.
+    implementation(libs.kyant.backdrop)
+
     // The motion vocabulary is the one piece of the theme with behaviour worth asserting:
     // 减少动效 is a promise that every spec collapses, and it is checked by test rather
     // than by eye.

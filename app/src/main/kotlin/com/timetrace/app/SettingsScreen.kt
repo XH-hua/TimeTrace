@@ -76,6 +76,7 @@ import com.timetrace.core.data.backup.BackupImporter
 import com.timetrace.core.data.model.NoteSort
 import com.timetrace.core.data.settings.AppSettings
 import com.timetrace.core.data.settings.BarTuning
+import com.timetrace.core.data.settings.FabStyle
 import com.timetrace.core.data.settings.FocusFlow
 import com.timetrace.core.data.settings.NoteDateDisplay
 import com.timetrace.core.data.settings.NoteLayout
@@ -893,6 +894,10 @@ private fun ColumnScope.StyleSection(
     settingsRepository: SettingsRepository,
     scope: CoroutineScope
 ) {
+    val capabilities = LocalVisualCapabilities.current
+    // Refraction and the SDF rim need API 33; below that the FAB falls back on its own.
+    val liquidFabAvailable = capabilities.liquidGlass
+
     SectionHeader(title = "列表")
     SettingsRow(title = "列表样式", subtitle = noteLayoutLabel(settings.noteLayout))
     FlowRow(
@@ -920,6 +925,36 @@ private fun ColumnScope.StyleSection(
                 label = { Text(noteSortLabel(option)) }
             )
         }
+    }
+
+    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
+    // 悬浮按钮 = the FAB in the bottom-right corner (新建笔记 / 新建待办). It is not the
+    // bottom navigation bar — that row keeps the visual tier's own treatment.
+    SectionHeader(title = "悬浮按钮")
+    SettingsRow(
+        title = "样式",
+        subtitle = fabStyleSubtitle(settings.fabStyle)
+    )
+    FlowRow(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        FabStyle.entries.forEach { style ->
+            FilterChip(
+                selected = settings.fabStyle == style,
+                onClick = { scope.launch { settingsRepository.setFabStyle(style) } },
+                label = { Text(fabStyleLabel(style)) }
+            )
+        }
+    }
+    if (settings.fabStyle == FabStyle.LIQUID_GLASS && !liquidFabAvailable) {
+        Text(
+            text = "液态玻璃需要 Android 13 及以上；当前系统版本下按钮保持默认样式。",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+        )
     }
 
     HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
@@ -992,6 +1027,16 @@ private fun noteSortLabel(sort: NoteSort): String = when (sort) {
     NoteSort.UPDATED_DESC -> "按更新时间"
     NoteSort.CREATED_DESC -> "按创建时间"
     NoteSort.TITLE_ASC -> "按标题"
+}
+
+private fun fabStyleLabel(style: FabStyle): String = when (style) {
+    FabStyle.DEFAULT -> "默认"
+    FabStyle.LIQUID_GLASS -> "液态玻璃 · Beta"
+}
+
+private fun fabStyleSubtitle(style: FabStyle): String = when (style) {
+    FabStyle.DEFAULT -> "与当前视觉风格一致：模糊面 + 1 dp 描边"
+    FabStyle.LIQUID_GLASS -> "折射玻璃：边缘折射、色散与高光环；右下角按钮会变成一块玻璃片"
 }
 
 @Composable

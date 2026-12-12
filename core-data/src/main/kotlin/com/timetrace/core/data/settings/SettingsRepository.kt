@@ -49,6 +49,8 @@ class SettingsRepository(context: Context) {
                 ?: defaults.noteSort,
             noteLayout = prefs[KEY_NOTE_LAYOUT]?.let { runCatching { NoteLayout.valueOf(it) }.getOrNull() }
                 ?: defaults.noteLayout,
+            fabStyle = prefs[KEY_FAB_STYLE]?.let { runCatching { FabStyle.valueOf(it) }.getOrNull() }
+                ?: defaults.fabStyle,
             showNoteColorInEditor = prefs[KEY_COLOR_IN_EDITOR] ?: defaults.showNoteColorInEditor,
             noteDateDisplay = prefs[KEY_NOTE_DATES]
                 ?.let { runCatching { NoteDateDisplay.valueOf(it) }.getOrNull() }
@@ -98,6 +100,7 @@ class SettingsRepository(context: Context) {
 
     suspend fun setNoteSort(sort: NoteSort) = put(KEY_NOTE_SORT, sort.name)
     suspend fun setNoteLayout(layout: NoteLayout) = put(KEY_NOTE_LAYOUT, layout.name)
+    suspend fun setFabStyle(style: FabStyle) = put(KEY_FAB_STYLE, style.name)
 
     suspend fun setShowNoteColorInEditor(enabled: Boolean) = put(KEY_COLOR_IN_EDITOR, enabled)
     suspend fun setNoteDateDisplay(display: NoteDateDisplay) = put(KEY_NOTE_DATES, display.name)
@@ -182,6 +185,8 @@ class SettingsRepository(context: Context) {
         val KEY_FOCUS_FLOW = stringPreferencesKey("focus_flow")
         val KEY_NOTE_SORT = stringPreferencesKey("note_sort")
         val KEY_NOTE_LAYOUT = stringPreferencesKey("note_layout")
+        /** 0.9.6: 设置 · 样式 → 悬浮按钮样式（默认 / 液态玻璃）。 */
+        val KEY_FAB_STYLE = stringPreferencesKey("fab_style")
         val KEY_COLOR_IN_EDITOR = booleanPreferencesKey("show_note_color_in_editor")
         val KEY_NOTE_DATES = stringPreferencesKey("note_date_display")
         val KEY_NOTE_LIST_TIME = stringPreferencesKey("note_list_time")
