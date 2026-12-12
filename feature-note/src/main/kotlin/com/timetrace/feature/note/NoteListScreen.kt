@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -170,13 +171,10 @@ fun NoteListScreen(
     // screen's chrome, and a layer cannot be sampled while it is being recorded.
     val screenBackdrop = rememberBackdropState()
     // Seeded with the height the chrome is designed around — status bar + 64dp app bar +
-    // 32dp sync line (when 坚果云 is set up) + 48dp chip row — so the very first frame is
-    // already right; the measurement then takes over, and selecting a folder adds a second
-    // line to the chrome and the list follows it instead of hiding under it.
+    // 48dp chip row. The sync drawer is collapsed to zero height at rest, so it is not in
+    // the seed; when it opens, the measurement grows the chrome and the list follows.
     val statusBarInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val chrome = rememberTopChrome(
-        seedHeight = statusBarInset + 112.dp + if (syncStatus.configured) SyncStatusRowHeight else 0.dp
-    )
+    val chrome = rememberTopChrome(seedHeight = statusBarInset + 112.dp)
 
     // Where the scrolling content starts. Frosted, the chrome is translucent and the
     // content owns the inset, so cards slide under the glass — that is the whole effect.
@@ -223,10 +221,17 @@ fun NoteListScreen(
     }
 
     val pull = rememberPrivacyPull(
+        // Without 坚果云 there is no drawer to open, so the finger travel goes straight
+        // into the list and the privacy hint.
+        enabled = syncStatus.configured,
         atTop = atTop,
         atBottom = atBottom,
         onTrigger = onOpenPrivacy
     )
+    // Height of the sync drawer inside the chrome. It is also what the list's top inset
+    // accounts for through the measured chrome height, so the first card is pushed down
+    // exactly once (padding) while the band translates the rest.
+    val shelfHeight = with(density) { pull.shelfOffset.coerceAtLeast(0f).toDp() }
     // The gap the band opens. Clamped at zero: the bottom band pulls the list up, and a
     // Modifier.height must never be negative.
     val stretchHeight = with(density) { pull.stretchOffset.coerceAtLeast(0f).toDp() }
@@ -283,16 +288,29 @@ fun NoteListScreen(
                             }
                         }
                     )
-                    // The global sync line: one row for the whole page, above the folder
-                    // chips. It is part of the chrome rather than of the list, so it is
-                    // not repeated under each category and the count cannot drift out of
-                    // sight when the list is scrolled.
-                    if (syncStatus.configured) {
-                        SyncStatusRow(
-                            status = syncStatus,
-                            syncing = syncing,
-                            onSync = { viewModel.syncNow(onSyncNow) }
-                        )
+                    // The sync drawer: collapsed to zero height until the list is pulled
+                    // past the top. It sits inside the chrome above the folder chips, so
+                    // opening it pushes the chips (and the list inset) down instead of
+                    // covering them. Compose the row only while it is open so a collapsed
+                    // drawer has no clickable or semantic node.
+                    if (syncStatus.configured && shelfHeight > 0.dp) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(shelfHeight)
+                                .clipToBounds()
+                        ) {
+                            SyncStatusRow(
+                                status = syncStatus,
+                                syncing = syncing,
+                                onSync = { viewModel.syncNow(onSyncNow) },
+                                // The drawer Box is shorter than the row while it opens.
+                                // Keep the row at its real height and let the Box clip it,
+                                // so the text is revealed from the top instead of being
+                                // squashed into a fraction of its height.
+                                modifier = Modifier.requiredHeight(SyncStatusRowHeight)
+                            )
+                        }
                     }
                     FolderChipRow(
                         folders = folders,
@@ -462,8 +480,9 @@ fun NoteListScreen(
                 }
             }
             // The privacy hint lives in the gap the rubber band opens — the only thing on
-            // this page that hints at the private section, and only after the pull is
-            // halfway to the arm point.
+            // this page that hints at the private section, and only while releasing would
+            // actually enter. There is no "keep pulling" state: the hint is the release
+            // confirmation.
             Box(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
@@ -473,11 +492,9 @@ fun NoteListScreen(
                     .clipToBounds(),
                 contentAlignment = Alignment.Center
             ) {
-                PrivacyPullHint(
-                    stretchPx = pull.stretchOffset,
-                    armed = pull.armed,
-                    progress = pull.hintProgress
-                )
+                if (pull.armed) {
+                    PrivacyPullHint(stretchPx = pull.stretchOffset)
+                }
             }
         }
     }
