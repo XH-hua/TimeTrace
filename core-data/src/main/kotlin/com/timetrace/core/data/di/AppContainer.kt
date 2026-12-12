@@ -70,7 +70,7 @@ class AppContainer(
     val settings: SettingsRepository by lazy { SettingsRepository(appContext) }
 
     /**
-     * Read-only view of the sync backlog, for the memo list's pull-down shelf. Separate
+     * Read-only view of the sync backlog, for the memo list's top-chrome sync line. Separate
      * from feature-sync's SyncRepository so feature-note does not have to depend on the
      * WebDAV client.
      */

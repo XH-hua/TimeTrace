@@ -461,6 +461,11 @@ private fun AppShell(container: AppContainer, syncRepository: SyncRepository) {
                         vault = container.vault,
                         privateNoteRepository = container.privateNotes,
                         syncStatusRepository = container.syncStatus,
+                        // The sync line in the top chrome runs the same manual sync as
+                        // 设置 · 坚果云同步 →「立即同步」. feature-note cannot see
+                        // SyncRepository (it lives in feature-sync), so the app hands the
+                        // call down as a suspend lambda and the screen only reports it.
+                        onSyncNow = { syncRepository.syncNow().describe() },
                         onOpenNote = { id -> navController.navigate(Routes.noteEditor(id)) },
                         onCreateNote = { folderId -> navController.navigate(Routes.noteEditor(null, folderId)) },
                         onOpenSearch = { navController.navigate(Routes.NOTE_SEARCH) },
