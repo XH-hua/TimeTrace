@@ -26,9 +26,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -199,7 +199,7 @@ fun SettingsScreen(
                 title = { Text(section.title) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.Filled.ArrowBack, contentDescription = "返回")
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回")
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -358,7 +358,7 @@ private fun ColumnScope.RootSection(
         title = "外观",
         subtitle = "主题、动态取色、视觉风格、减少动效",
         onClick = { onOpenSection(SettingsSection.APPEARANCE) },
-        trailing = { Icon(Icons.Filled.ChevronRight, contentDescription = null) }
+        trailing = { Icon(Icons.Outlined.ChevronRight, contentDescription = null) }
     )
     // 样式 is the "how do memos look and in what order" page: the list layout, the sort and
     // the memo-display switches used to be split between the editor's settings page and a
@@ -367,31 +367,31 @@ private fun ColumnScope.RootSection(
         title = "样式",
         subtitle = "便签显示、列表样式与排序",
         onClick = { onOpenSection(SettingsSection.STYLE) },
-        trailing = { Icon(Icons.Filled.ChevronRight, contentDescription = null) }
+        trailing = { Icon(Icons.Outlined.ChevronRight, contentDescription = null) }
     )
     SettingsRow(
         title = "专注",
         subtitle = "时长、休息、每日目标、阶段流转",
         onClick = { onOpenSection(SettingsSection.FOCUS) },
-        trailing = { Icon(Icons.Filled.ChevronRight, contentDescription = null) }
+        trailing = { Icon(Icons.Outlined.ChevronRight, contentDescription = null) }
     )
     SettingsRow(
         title = "数据与备份",
         subtitle = "回收站、归档、导出与导入备份",
         onClick = { onOpenSection(SettingsSection.DATA) },
-        trailing = { Icon(Icons.Filled.ChevronRight, contentDescription = null) }
+        trailing = { Icon(Icons.Outlined.ChevronRight, contentDescription = null) }
     )
     SettingsRow(
         title = "坚果云同步",
         subtitle = "账号、应用密码、手动同步",
         onClick = { onOpenSection(SettingsSection.SYNC) },
-        trailing = { Icon(Icons.Filled.ChevronRight, contentDescription = null) }
+        trailing = { Icon(Icons.Outlined.ChevronRight, contentDescription = null) }
     )
     SettingsRow(
         title = "调试选项",
         subtitle = "模糊实现、渐变带与实验模式，可能随时变化",
         onClick = { onOpenSection(SettingsSection.DEBUG) },
-        trailing = { Icon(Icons.Filled.ChevronRight, contentDescription = null) }
+        trailing = { Icon(Icons.Outlined.ChevronRight, contentDescription = null) }
     )
 
     HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
@@ -551,7 +551,7 @@ private fun ColumnScope.DebugSection(
                 enabled = editable,
                 modifier = Modifier.padding(start = 8.dp)
             ) {
-                Icon(Icons.Filled.RestartAlt, contentDescription = null)
+                Icon(Icons.Outlined.RestartAlt, contentDescription = null)
                 Text(text = "恢复默认值", modifier = Modifier.padding(start = 8.dp))
             }
             Spacer(Modifier.height(8.dp))
@@ -1279,7 +1279,7 @@ private fun ColumnScope.DataSection(
         title = "隐私备忘录",
         subtitle = "口令加密的私密备忘；锁定后连有多少条都不显示",
         onClick = onOpenPrivacy,
-        trailing = { Icon(Icons.Filled.ChevronRight, contentDescription = null) }
+        trailing = { Icon(Icons.Outlined.ChevronRight, contentDescription = null) }
     )
 
     HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
@@ -1289,7 +1289,7 @@ private fun ColumnScope.DataSection(
         title = "备忘回收站",
         subtitle = "查看和恢复已删除的备忘",
         onClick = onOpenTrash,
-        trailing = { Icon(Icons.Filled.ChevronRight, contentDescription = null) }
+        trailing = { Icon(Icons.Outlined.ChevronRight, contentDescription = null) }
     )
     // A swiped todo used to disappear for good: the rows were soft deleted but nothing
     // listed them again. Same retention window as the memo bin — the cleanup in
@@ -1298,7 +1298,7 @@ private fun ColumnScope.DataSection(
         title = "待办回收站",
         subtitle = "查看和恢复已删除的待办",
         onClick = onOpenTodoTrash,
-        trailing = { Icon(Icons.Filled.ChevronRight, contentDescription = null) }
+        trailing = { Icon(Icons.Outlined.ChevronRight, contentDescription = null) }
     )
     SettingsRow(
         title = "自动清理",
@@ -1327,7 +1327,7 @@ private fun ColumnScope.DataSection(
         title = "查看归档",
         subtitle = "已归档的备忘不显示在列表里，可以在这里找回来",
         onClick = onOpenArchive,
-        trailing = { Icon(Icons.Filled.ChevronRight, contentDescription = null) }
+        trailing = { Icon(Icons.Outlined.ChevronRight, contentDescription = null) }
     )
 
     HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))

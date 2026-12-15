@@ -26,11 +26,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Pause
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.SkipNext
+import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -283,7 +283,7 @@ fun FocusScreen(
                             onClick = { viewModel.startPendingPhase(context) },
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Icon(Icons.Filled.PlayArrow, contentDescription = null)
+                            Icon(Icons.Outlined.PlayArrow, contentDescription = null)
                             Spacer(Modifier.size(8.dp))
                             Text("开始休息")
                         }
@@ -292,7 +292,7 @@ fun FocusScreen(
                             onClick = { viewModel.start(context, selectedTodo, selectedMinutes, FocusKind.FOCUS) },
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Icon(Icons.Filled.SkipNext, contentDescription = null)
+                            Icon(Icons.Outlined.SkipNext, contentDescription = null)
                             Spacer(Modifier.size(8.dp))
                             Text("跳过休息，直接开始专注")
                         }
@@ -344,7 +344,7 @@ fun FocusScreen(
                             },
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Icon(Icons.Filled.PlayArrow, contentDescription = null)
+                            Icon(Icons.Outlined.PlayArrow, contentDescription = null)
                             Spacer(Modifier.size(8.dp))
                             Text("开始专注")
                         }
@@ -358,7 +358,7 @@ fun FocusScreen(
                                 modifier = Modifier.weight(1f)
                             ) {
                                 Icon(
-                                    imageVector = if (timer.isRunning) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                    imageVector = if (timer.isRunning) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
                                     contentDescription = null
                                 )
                                 Spacer(Modifier.size(8.dp))
@@ -368,14 +368,14 @@ fun FocusScreen(
                                 onClick = { viewModel.skip(context) },
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Icon(Icons.Filled.SkipNext, contentDescription = null)
+                                Icon(Icons.Outlined.SkipNext, contentDescription = null)
                                 Spacer(Modifier.size(8.dp))
                                 Text("跳过")
                             }
                         }
                         Spacer(Modifier.height(8.dp))
                         TextButton(onClick = { confirmAbandon = true }, modifier = Modifier.fillMaxWidth()) {
-                            Icon(Icons.Filled.Stop, contentDescription = null)
+                            Icon(Icons.Outlined.Stop, contentDescription = null)
                             Spacer(Modifier.size(8.dp))
                             Text("放弃本轮")
                         }
@@ -455,7 +455,7 @@ fun FocusScreen(
                                     modifier = Modifier.weight(1f)
                                 )
                                 if (todo.isDone) {
-                                    Icon(Icons.Filled.Check, contentDescription = null)
+                                    Icon(Icons.Outlined.Check, contentDescription = null)
                                 }
                             }
                         }
