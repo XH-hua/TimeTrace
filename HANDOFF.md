@@ -3455,3 +3455,13 @@ id=4201 channel=focus_timer  importance=2 … flags=…|SILENT
 - Release 安装后依次进入备忘录、待办、专注、统计、设置；设置显示“版本 1.0.0”，logcat 无 `FATAL EXCEPTION`。
 - `versionCode 45 → 46`，`versionName 0.9.7 → 1.0.0`，产物 `dist/TimeTrace-1.0.0-release.apk`，**2,371,767 B**，SHA-256 `267D84EF677593E395425968FDEE22454C1F66D6E5AB9260B6E79D291F2D0166`。
 - 1.0 之后仍建议按优先级补：自动本地滚动备份（含最近一份恢复入口）、文件夹置顶/排序、专注历史明细、跨天待办总览；这些都不需要继续阻塞当前 1.0 正式版。
+
+## 64. v1.0.0 编号撤回，继续以 v0.9.8 构建（2026-12-15）
+
+⚠️ §63 的版本号、产物名、体积与 SHA-256 记录作废；这一节只纠正版本线，§63 里的代码修复与数据可靠性结论继续有效。
+
+- 用户决定当前仍可能有 bug 要迭代，不把这一轮直接标成 1.0。`versionName` 从刚构建的 `1.0.0` 改为 `0.9.8`，`versionCode` 保留 46，确保可以覆盖安装 0.9.7；功能代码不再改动。
+- 删除 `dist/TimeTrace-1.0.0-release.apk`，重新构建签名 Release，产物改为 `dist/TimeTrace-0.9.8-polish.apk`。
+- `aapt2 dump badging` 核对：`versionCode=46`、`versionName=0.9.8`；`assembleRelease` 与 `lintVitalRelease` 通过。
+- 最终产物 **2,371,767 B**，SHA-256 `FFA7084802D6E78AB90A9E5B6646CF0CBEE7651D5E267132CF04FE283460B82F`。
+- 功能验证沿用 §63：JVM 103 条、设备端 16 条全过；这一轮只改版本名并重新打包，没有重跑设备套件。
