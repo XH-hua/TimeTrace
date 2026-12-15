@@ -3429,3 +3429,29 @@ id=4201 channel=focus_timer  importance=2 … flags=…|SILENT
 - Release 安装后启动、四个 Tab、设置页均通过；设置显示“版本 0.9.7”，logcat 无 `FATAL EXCEPTION`。
 - `versionCode 44 → 45`，`versionName 0.9.6 → 0.9.7`，产物 `dist/TimeTrace-0.9.7-privacy-refresh.apk`，SHA-256 `2DF98435AB319E606FCAE19A7757A75BD39D855657CC7C9B380D2BD04413F5AF`。
 - 当前分支 `codex/replace-liquid-glass`；APK 与 `keystore/` 仍不入库。
+
+## 63. v1.0.0 — 正式版前的视觉与数据可靠性收尾（2026-12-15）
+
+用户反馈液态玻璃有三处直接观感问题：底栏 Tab 长按会出现矩形方框，顶栏像有一圈边框而只希望保留下边线，列表在最底部继续上拉回弹时顶部「N 项未同步」会闪出一下；同时要求做一次 1.0 前检索。本轮保留现有信息架构，修掉这些可见问题和两条数据可靠性缺口，再发布 1.0.0。
+
+### 63.1 液态玻璃与回弹
+
+- **底栏长按方框**：`LiquidGlassBottomBar` 的 `selectable` 仍使用 Material 默认 indication，水波是一个不受胶囊形状裁剪的矩形。现在每个 Tab 仍各自持有 `MutableInteractionSource` 与完整点击/无障碍语义，但 `indication = null`；选中态由已经存在的滑动玻璃片表达。
+- **顶栏整圈边框**：库的 `drawBackdrop` 默认叠加 `Highlight.Default` 与 `Shadow.Default`，它们在形状全部边界绘制。新增 `KyantGlassRole.TOP_CHROME`：只对顶栏把高光与阴影关掉，底栏仍保留默认材质；顶栏在 `onDrawFront` 里用 `drawPath` 只画底部两个 28dp 圆角和它们之间的 1dp 下边线，颜色取当前主题的 `outline`，所以动态取色和深浅色都生效。
+- **底部回弹闪同步抽屉**：`PrivacyPull.settle()` 原先统一用 `dampingRatio = 0.72`，负的下拉量弹回 0 时越过零点成为正数，`shelfOffset` 因而短暂大于 0。现在回弹改为临界阻尼 `1f`，并加 `clampSettleValue` 作为最后一道同侧钳制；`PrivacyPullTest` 直接断言负向弹簧的过冲值不能进入正区。
+
+### 63.2 数据可靠性
+
+- **搜索历史持久化**：`SettingsRepository` 新增 `search_history_v1` DataStore 值和流；查询词逐条用 URL-safe Base64 编码，避免空格、换行或分隔符污染格式。最近 10 条、去重、重复项移到最前，`clearSearchHistory()` 真正写回；搜索页继续沿用原 UI。`SearchHistoryTest` 覆盖 Unicode/分隔符往返、去重上限和损坏项容错。
+- **导入后提醒不一致**：备份替换的是 Room 待办表，但 `AlarmManager` 的 PendingIntent 独立存在；旧提醒会留在系统里，新导入的提醒则要等维护任务才注册。`BackupImporter` 现在接收 core-data 原有的 `TodoReminderScheduler` 接口，数据库事务成功后撤销导入前所有待提醒 ID，再注册备份中的待办；事务失败时不碰现存闹钟。`BackupReminderRestoreTest` 在真实 Room 内存库上验证 old → new 的完整替换。
+- **备份文件 I/O**：设置页导出/导入的 ContentResolver 读写和整份 JSON 解析移到 `Dispatchers.IO`，大备份不再占用主线程。
+- 设置「关于」移除已经完成的“动画”待办，避免 1.0 页内仍把已实现功能写成后续计划。
+
+### 63.3 验证与产物
+
+- JVM 单测 **103 条**全过（`:app` / `:core-data` / `:core-ui` / `:feature-note` / `:feature-sync`）；设备端 **16 条**在 `timetrace36`（Android 16 / API 36）全过。
+- `:app:assembleDebug`、`:app:assembleRelease`、`:app:lintVitalRelease` 均通过。
+- 模拟器 Debug 实测液态玻璃深浅色：顶栏只有圆角下缘的细线，没有顶部/两侧整圈边框；按住底栏 Tab 期间截图与静止画面字节数一致，没有矩形水波纹。截图：`tools/captures/v100-glass-home.png`、`v100-glass-home-dark.png`、`v100-bottom-held.png`。
+- Release 安装后依次进入备忘录、待办、专注、统计、设置；设置显示“版本 1.0.0”，logcat 无 `FATAL EXCEPTION`。
+- `versionCode 45 → 46`，`versionName 0.9.7 → 1.0.0`，产物 `dist/TimeTrace-1.0.0-release.apk`，**2,371,767 B**，SHA-256 `267D84EF677593E395425968FDEE22454C1F66D6E5AB9260B6E79D291F2D0166`。
+- 1.0 之后仍建议按优先级补：自动本地滚动备份（含最近一份恢复入口）、文件夹置顶/排序、专注历史明细、跨天待办总览；这些都不需要继续阻塞当前 1.0 正式版。
