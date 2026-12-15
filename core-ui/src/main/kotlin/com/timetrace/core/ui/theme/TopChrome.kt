@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -125,6 +126,10 @@ fun BoxScope.FrostedTopChrome(
     }
 
     val density = LocalDensity.current
+    val liquidGlass = LocalVisualSpec.current.style == VisualStyle.LIQUID_GLASS
+    val liquidShape = remember {
+        RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp)
+    }
     Box(
         modifier = Modifier
             .align(Alignment.TopStart)
@@ -137,15 +142,24 @@ fun BoxScope.FrostedTopChrome(
         // Composed before the bar so it is drawn behind it: the frost is the chrome's
         // background, not a wash over its text.
         if (state.frosted) {
-            FrostedFill(
-                state = backdrop,
-                panelOriginInRoot = state.originInRoot,
-                blurRadius = topBarBlurRadius() ?: 0.dp,
-                heavyBlurRadius = topBarHeavyBlurRadius(),
-                ramp = topBarBlurRamp(ChromeEdge.BOTTOM),
-                scrim = chromeFill(ChromeEdge.BOTTOM),
-                highlight = chromeHighlight()
-            )
+            if (liquidGlass) {
+                KyantGlassSurface(
+                    state = backdrop,
+                    shape = liquidShape,
+                    role = KyantGlassRole.CHROME,
+                    modifier = Modifier.matchParentSize()
+                )
+            } else {
+                FrostedFill(
+                    state = backdrop,
+                    panelOriginInRoot = state.originInRoot,
+                    blurRadius = topBarBlurRadius() ?: 0.dp,
+                    heavyBlurRadius = topBarHeavyBlurRadius(),
+                    ramp = topBarBlurRamp(ChromeEdge.BOTTOM),
+                    scrim = chromeFill(ChromeEdge.BOTTOM),
+                    highlight = chromeHighlight()
+                )
+            }
         }
         Column(content = bar)
     }
