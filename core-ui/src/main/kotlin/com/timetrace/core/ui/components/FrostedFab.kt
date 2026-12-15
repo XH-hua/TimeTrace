@@ -26,6 +26,8 @@ import com.timetrace.core.ui.theme.BackdropState
 import com.timetrace.core.ui.theme.FrostedFill
 import com.timetrace.core.ui.theme.LocalMotion
 import com.timetrace.core.ui.theme.LocalVisualCapabilities
+import com.timetrace.core.ui.theme.LocalVisualSpec
+import com.timetrace.core.ui.theme.VisualStyle
 import com.timetrace.core.ui.theme.chromeHighlight
 import com.timetrace.core.ui.theme.fabBlurRadius
 import com.timetrace.core.ui.theme.fabTint
@@ -53,7 +55,9 @@ fun FrostedFab(
     // 液态玻璃 needs the API-33 lens/highlight path. The recording it samples is forced on
     // by the screens that own the backdrop, so every visual tier can feed it; on older
     // devices the button keeps the tier's normal frost.
-    val liquid = LocalLiquidGlassFab.current && LocalVisualCapabilities.current.liquidGlass
+    val liquid = (
+        LocalLiquidGlassFab.current || LocalVisualSpec.current.style == VisualStyle.LIQUID_GLASS
+    ) && LocalVisualCapabilities.current.liquidGlass
     // Both branches draw their own surface; letting Material's opaque container sit on top
     // would hide the glass entirely on a tier without a blur radius of its own.
     val selfDrawn = liquid || frosted
@@ -88,12 +92,15 @@ fun FrostedFab(
                 scaleY = scale
                 translationX = (1f - arrival) * 56.dp.toPx()
             }
-            // The liquid face clips its sample itself, so the outer box is not clipped —
-            // the SDF rim and this hairline have to paint outside it. The hairline stays
-            // because glass over a blank white page would otherwise be only a "+" with no
-            // visible button: the library's highlight is a white ring too.
-            .then(if (liquid) Modifier else Modifier.clip(shape))
-            .border(1.dp, panelBorderColor(), shape)
+            // AndroidLiquidGlass paints its own SDF rim and shadow. The old hairline belongs
+            // only to the project's frost tiers and would double that rim on a liquid face.
+            .then(
+                if (liquid) {
+                    Modifier
+                } else {
+                    Modifier.clip(shape).border(1.dp, panelBorderColor(), shape)
+                }
+            )
             .onGloballyPositioned { originInRoot = it.positionInRoot() }
     ) {
         if (liquid) {

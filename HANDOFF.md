@@ -3371,8 +3371,29 @@ id=4201 channel=focus_timer  importance=2 … flags=…|SILENT
   - 含抽屉段的整体行程手感。
 - 这些通过后再决定是否升 0.9.7 / 出包；之后只剩文件夹置顶。
 
+## 61. 液态玻璃整体切换到 Kyant0/AndroidLiquidGlass（2026-12-15，未发版）
 
+用户给出 `https://github.com/Kyant0/AndroidLiquidGlass`，要求把软件内原版液态玻璃样式全部换成这个仓库的样式，并允许同步修改文档。工作区已有 Git，因此本轮不重新初始化；在 `codex/replace-liquid-glass` 分支实施，仓库本地身份改为 `Xietao <xietao898022@outlook.com>`。版本号未动，仍是 0.9.6 / 44。
 
+### 61.1 范围和实现
 
+- 继续使用已经在项目里的 `io.github.kyant0:backdrop:1.0.6`。2.0.2 仍要求 compileSdk 37 + Kotlin 2.4，本轮没有为了视觉替换升级整套工具链；1.0.6 已包含本次需要的 `drawBackdrop`、`vibrancy`、`blur`、`lens`、SDF 高光和阴影。
+- 新增 `core-ui/theme/KyantGlass.kt` 作为唯一材质出口：`KyantGlassSurface` 按 `CHROME / SELECTED_TAB / FLOATING_BUTTON` 配置效果，顺序固定为 `vibrancy → blur → lens`。原 `LiquidGlassFab.kt` 里的 `RecordedBackdrop` 移到此处并继续复用 `BackdropState`，所以顶栏、底栏、选中片和 FAB 共用一份录制，不会为每块玻璃再录整屏。
+- 顶栏：`FrostedTopChrome` 在 `VisualStyle.LIQUID_GLASS` 分支不再调用 `FrostedFill`，改画库的 `drawBackdrop` 玻璃片；下角 28dp，内容高度仍由原有测量决定。
+- 底栏：新增 `LiquidGlassBottomBar.kt`。液态档下是 64dp 高的悬浮胶囊，左右 16dp、底部 8dp；选中片也是库玻璃面，位置随 Tab 动画移动并遵守“减少动效”。`MainActivity` 的 `bottomBarInset` 同步改为 `72dp + 系统导航 inset`，否则最后一行会被胶囊挡住。
+- FAB：主视觉档选“液态玻璃”时自动使用库表面；其他档仍可由设置里的 FAB 专用开关强制启用。液态 FAB 使用 `blur(2dp)` + `lens(12dp, 24dp)` + 表面 alpha 0.28，库自带的 SDF 高光/阴影取代了旧 1dp 描边；因此 §60.3 的 6dp / 10dp / 18dp / 0.26 / 发丝线 / 关闭阴影清单已成为历史。
+- `LiquidGlassSpec` 不再保存一套会被误用的旧玻璃数字：保留 `chromeBlur != null` 仅作“这一档需要录屏”的门控，染色、旧高光、唇线和 FAB 底色归零。真实材质参数都在 `KyantGlass.kt`，旧的渐变带/半径滑杆只作用于毛玻璃。
+- 设置文案移除“Beta”；视觉档和 FAB 都写清使用 AndroidLiquidGlass。API 33 以下仍自动退化到毛玻璃/原 FAB。
 
+### 61.2 验证
 
+- `:core-ui:compileDebugKotlin`、`:app:compileDebugKotlin`、`:app:assembleDebug` 通过。
+- JVM 测试（`:app` / `:core-data` / `:core-ui` / `:feature-sync` 的 `testDebugUnitTest`）通过。
+- `:app:assembleDebugAndroidTest` 与 `:app:lintDebug` 通过；15 条设备测试在 `timetrace36`（Android 16 / API 36）全部通过。
+- 模拟器切到液态档后实际走过备忘录、待办、专注、统计、设置和新建笔记页：顶栏玻璃片、悬浮胶囊、选中片与 FAB 都出现，点击 Tab/新建按钮正常，日志没有崩溃。截图：`tools/captures/liquid-new-home.png`、`liquid-new-todos.png`、`liquid-new-focus.png`、`liquid-new-stats.png`。
+
+### 61.3 限制
+
+- 没有提版本、打 tag、构建新 Release APK；`dist/TimeTrace-0.9.6-liquid-fab.apk` 不含本轮和 §60 的工作区改动。
+- 没有做真机 GPU、连续滚动帧时间或耗电测量。库仍使用平台模糊/折射，因此先前“会闪设备”的风险需要真机再确认。
+- 底栏选中片按点击切换并平滑滑动，没有移植仓库 demo 的横向拖拽切 Tab；保留了本项目原来的点击导航和语义角色。

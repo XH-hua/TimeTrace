@@ -798,10 +798,7 @@ private fun ColumnScope.AppearanceSection(
         AlertDialog(
             onDismissRequest = { pendingStyle = null },
             title = {
-                Text(
-                    visualStyleLabel(style) +
-                        if (style == VisualStyle.LIQUID_GLASS) "（Beta）：更耗电" else "：更耗电"
-                )
+                Text(visualStyleLabel(style) + "：更耗电")
             },
             text = { Text(visualStyleWarning(style, capabilities)) },
             confirmButton = {
@@ -1031,12 +1028,12 @@ private fun noteSortLabel(sort: NoteSort): String = when (sort) {
 
 private fun fabStyleLabel(style: FabStyle): String = when (style) {
     FabStyle.DEFAULT -> "默认"
-    FabStyle.LIQUID_GLASS -> "液态玻璃 · Beta"
+    FabStyle.LIQUID_GLASS -> "液态玻璃"
 }
 
 private fun fabStyleSubtitle(style: FabStyle): String = when (style) {
     FabStyle.DEFAULT -> "与当前视觉风格一致：模糊面 + 1 dp 描边"
-    FabStyle.LIQUID_GLASS -> "折射玻璃：边缘折射、色散与高光环；右下角按钮会变成一块玻璃片"
+    FabStyle.LIQUID_GLASS -> "AndroidLiquidGlass：折射、色散与高光环；右下角按钮会变成一块玻璃片"
 }
 
 @Composable
@@ -1493,9 +1490,7 @@ private fun visualStyleLabel(style: VisualStyle): String = when (style) {
     VisualStyle.LIQUID_GLASS -> "液态玻璃"
 }
 
-/** The chip carries the Beta mark; the dialogs keep the plain name. */
-private fun visualStyleChipLabel(style: VisualStyle): String =
-    if (style == VisualStyle.LIQUID_GLASS) visualStyleLabel(style) + " · Beta" else visualStyleLabel(style)
+private fun visualStyleChipLabel(style: VisualStyle): String = visualStyleLabel(style)
 
 private fun visualStyleSubtitle(style: VisualStyle, capabilities: VisualCapabilities): String =
     when (style) {
@@ -1507,18 +1502,17 @@ private fun visualStyleSubtitle(style: VisualStyle, capabilities: VisualCapabili
             "半透明面板（本机系统低于 Android 12，没有实时模糊接口）"
         }
 
-        // Frozen on purpose: it is a beta tier while the rest of the look is settled.
         VisualStyle.LIQUID_GLASS -> if (capabilities.liquidGlass) {
-            "Beta 测试档，暂停继续开发；模糊更强、带高光边"
+            "AndroidLiquidGlass：胶囊、边缘折射、色散与高光环"
         } else {
-            "Beta 测试档；本机不支持，会自动退化为毛玻璃"
+            "本机不支持，会自动退化为毛玻璃"
         }
     }
 
 /** Why a heavy tier costs more, and what this particular device will really do. */
 private fun visualStyleWarning(style: VisualStyle, capabilities: VisualCapabilities): String {
     val cost = if (style == VisualStyle.LIQUID_GLASS) {
-        "液态玻璃会把底栏背后的内容实时模糊，模糊半径更大，每帧都要多做一次离屏绘制和一次模糊，是这三档里最耗电的。"
+        "液态玻璃会录制顶栏和底栏背后的内容，再做形状模糊、边缘折射与高光，每帧开销高于毛玻璃。"
     } else {
         "毛玻璃会把顶栏和底栏背后的内容实时模糊，每帧都要多做一次离屏绘制和几次模糊，比纯色面板更耗电。"
     }

@@ -67,11 +67,16 @@ import com.timetrace.core.data.settings.ThemeMode
 import com.timetrace.core.data.settings.VisualStyle as SettingsVisualStyle
 import com.timetrace.core.data.util.TimeUtils
 import com.timetrace.core.ui.components.LocalLiquidGlassFab
+import com.timetrace.core.ui.components.LiquidGlassBottomBar
+import com.timetrace.core.ui.components.LiquidGlassBottomBarItem
+import com.timetrace.core.ui.components.LIQUID_GLASS_BOTTOM_BAR_GAP_DP
+import com.timetrace.core.ui.components.LIQUID_GLASS_BOTTOM_BAR_HEIGHT_DP
 import com.timetrace.core.ui.theme.ChromeEdge
 import com.timetrace.core.ui.theme.FrostedFill
 import com.timetrace.core.ui.theme.LocalBottomBarInset
 import com.timetrace.core.ui.theme.LocalMotion
 import com.timetrace.core.ui.theme.LocalVisualTuning
+import com.timetrace.core.ui.theme.LocalVisualSpec
 import com.timetrace.core.ui.theme.MotionDurations
 import com.timetrace.core.ui.theme.MotionEasing
 import com.timetrace.core.ui.theme.TimeTraceTheme
@@ -344,13 +349,19 @@ private fun AppShell(container: AppContainer, syncRepository: SyncRepository) {
         TabSpec(Routes.STATS, "统计", Icons.Filled.BarChart)
     )
 
-    // The bar floats over the content instead of pushing it up, so list rows slide
-    // under its fade — that is the whole point of the translucent bar. Rows therefore
-    // have to reserve the space themselves, which is what LocalBottomBarInset is for.
-    // 80.dp mirrors NavigationBarDefaults.ContainerHeight; the system navigation inset
-    // is added because the bar draws that padding inside its own height.
+    val useLiquidBottomBar = showBottomBar &&
+        LocalVisualSpec.current.style == ThemeVisualStyle.LIQUID_GLASS
+
+    // Both bars float over the content instead of pushing it up, so list rows slide
+    // under them. The ordinary Material bar is 80dp; the AndroidLiquidGlass capsule is
+    // 64dp with an 8dp gap below it. The system navigation inset is added in both cases.
     val bottomBarInset = if (showBottomBar) {
-        80.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val barHeight = if (useLiquidBottomBar) {
+            (LIQUID_GLASS_BOTTOM_BAR_HEIGHT_DP + LIQUID_GLASS_BOTTOM_BAR_GAP_DP).dp
+        } else {
+            80.dp
+        }
+        barHeight + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     } else {
         0.dp
     }
@@ -379,48 +390,70 @@ private fun AppShell(container: AppContainer, syncRepository: SyncRepository) {
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         bottomBar = {
             if (showBottomBar) {
-                Box(
-                    modifier = Modifier
-                        .onGloballyPositioned { barOriginInRoot = it.positionInRoot() }
-                        .glassLip(if (frosted) chromeHairlineOrNull() else null)
-                ) {
-                if (frosted && blurRadius != null) {
-                    FrostedFill(
+                if (useLiquidBottomBar) {
+                    LiquidGlassBottomBar(
                         state = backdrop,
-                        panelOriginInRoot = barOriginInRoot,
-                        blurRadius = blurRadius,
-                        // 底栏同款两段式渐变：上沿 35dp → 50dp 后恒定。内容从这条边爬上
-                        // 来，所以渐变从 top 边算起；遮罩仍走渐变（15%，远端实、近端淡）。
-                        heavyBlurRadius = heavyBlurRadius,
-                        ramp = bottomBarBlurRamp(ChromeEdge.TOP),
-                        scrim = chromeFill(ChromeEdge.TOP),
-                        highlight = chromeHighlight()
-                    )
-                }
-                NavigationBar(
-                    containerColor = Color.Transparent,
-                    tonalElevation = 0.dp,
-                    // Flat tiers keep the fade: content dissolving into the bar reads
-                    // better than a hard edge with no blur to soften it.
-                    modifier = if (frosted) Modifier else Modifier.background(barBrush)
-                ) {
-                    tabs.forEach { tab ->
-                        NavigationBarItem(
-                            selected = currentRoute?.startsWith(tab.route) == true,
-                            onClick = {
-                                if (currentRoute != tab.route) {
-                                    navController.navigate(tab.route) {
-                                        popUpTo(Routes.NOTES) { saveState = true }
-                                        launchSingleTop = true
-                                        restoreState = true
+                        items = tabs.map { tab ->
+                            LiquidGlassBottomBarItem(
+                                label = tab.label,
+                                icon = tab.icon,
+                                selected = currentRoute?.startsWith(tab.route) == true,
+                                onClick = {
+                                    if (currentRoute != tab.route) {
+                                        navController.navigate(tab.route) {
+                                            popUpTo(Routes.NOTES) { saveState = true }
+                                            launchSingleTop = true
+                                            restoreState = true
+                                        }
                                     }
                                 }
-                            },
-                            icon = { Icon(tab.icon, contentDescription = tab.label) },
-                            label = { Text(tab.label) }
-                        )
+                            )
+                        }
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .onGloballyPositioned { barOriginInRoot = it.positionInRoot() }
+                            .glassLip(if (frosted) chromeHairlineOrNull() else null)
+                    ) {
+                        if (frosted && blurRadius != null) {
+                            FrostedFill(
+                                state = backdrop,
+                                panelOriginInRoot = barOriginInRoot,
+                                blurRadius = blurRadius,
+                                // 毛玻璃沿用两段式渐变：内容从这条边爬上来，所以渐变从
+                                // top 边算起；AndroidLiquidGlass 档不走这条旧管线。
+                                heavyBlurRadius = heavyBlurRadius,
+                                ramp = bottomBarBlurRamp(ChromeEdge.TOP),
+                                scrim = chromeFill(ChromeEdge.TOP),
+                                highlight = chromeHighlight()
+                            )
+                        }
+                        NavigationBar(
+                            containerColor = Color.Transparent,
+                            tonalElevation = 0.dp,
+                            // Flat tiers keep the fade: content dissolving into the bar reads
+                            // better than a hard edge with no blur to soften it.
+                            modifier = if (frosted) Modifier else Modifier.background(barBrush)
+                        ) {
+                            tabs.forEach { tab ->
+                                NavigationBarItem(
+                                    selected = currentRoute?.startsWith(tab.route) == true,
+                                    onClick = {
+                                        if (currentRoute != tab.route) {
+                                            navController.navigate(tab.route) {
+                                                popUpTo(Routes.NOTES) { saveState = true }
+                                                launchSingleTop = true
+                                                restoreState = true
+                                            }
+                                        }
+                                    },
+                                    icon = { Icon(tab.icon, contentDescription = tab.label) },
+                                    label = { Text(tab.label) }
+                                )
+                            }
+                        }
                     }
-                }
                 }
             }
         }
