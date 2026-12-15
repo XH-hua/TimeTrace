@@ -12,6 +12,7 @@ import android.view.Window
 import android.view.WindowManager
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,31 +32,31 @@ import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.DeleteForever
-import androidx.compose.material.icons.filled.Fingerprint
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.RestoreFromTrash
-import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.DeleteForever
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.RestoreFromTrash
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -81,16 +82,21 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.Role
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.timetrace.core.data.model.Note
 import com.timetrace.core.data.repository.FolderRepository
@@ -102,6 +108,8 @@ import com.timetrace.core.data.settings.NoteListTime
 import com.timetrace.core.data.settings.SettingsRepository
 import com.timetrace.core.data.util.TimeUtils
 import com.timetrace.core.ui.components.AppSnackbarHost
+import com.timetrace.core.ui.components.AppActionSheet
+import com.timetrace.core.ui.components.AppActionSheetItem
 import com.timetrace.core.ui.components.ConfirmDialog
 import com.timetrace.core.ui.components.EmptyState
 import com.timetrace.core.ui.theme.LocalBottomBarInset
@@ -225,55 +233,16 @@ fun PrivacyScreen(
                 title = { Text("隐私备忘录") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.Filled.ArrowBack, contentDescription = "返回")
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回")
                     }
                 },
                 actions = {
-                    // Locking only exists while unlocked. It lives in the ⋯ menu now: the lock
-                    // that used to sit on the bar read as "enter privacy" rather than "lock",
-                    // which is exactly the confusion this page is fixing.
+                    // Locking only exists while unlocked. The overflow opens the shared bottom
+                    // action sheet, so lock and biometric controls get room for a line icon and
+                    // a one-line explanation instead of a cramped popup.
                     if (vaultState.status == VaultStatus.Unlocked) {
-                        Box {
-                            IconButton(onClick = { overflowOpen = true }) {
-                                Icon(Icons.Filled.MoreVert, contentDescription = "更多")
-                            }
-                            DropdownMenu(
-                                expanded = overflowOpen,
-                                onDismissRequest = { overflowOpen = false }
-                            ) {
-                                DropdownMenuItem(
-                                    text = { Text("立即上锁") },
-                                    leadingIcon = { Icon(Icons.Filled.Lock, contentDescription = null) },
-                                    onClick = {
-                                        overflowOpen = false
-                                        viewModel.lock()
-                                    }
-                                )
-                                // Enrollment needs an unlocked session (it wraps the session
-                                // key), so this lives on the unlocked toolbar, not in settings.
-                                if (biometricSupported || vaultState.biometricEnabled) {
-                                    HorizontalDivider()
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(
-                                                if (vaultState.biometricEnabled) "关闭指纹解锁"
-                                                else "开启指纹解锁"
-                                            )
-                                        },
-                                        leadingIcon = {
-                                            Icon(Icons.Filled.Fingerprint, contentDescription = null)
-                                        },
-                                        onClick = {
-                                            overflowOpen = false
-                                            if (vaultState.biometricEnabled) {
-                                                viewModel.disableBiometric()
-                                            } else {
-                                                startBiometricEnrollment()
-                                            }
-                                        }
-                                    )
-                                }
-                            }
+                        FilledTonalIconButton(onClick = { overflowOpen = true }) {
+                            Icon(Icons.Outlined.MoreVert, contentDescription = "更多")
                         }
                     }
                 },
@@ -286,12 +255,14 @@ fun PrivacyScreen(
             // Creating a memo only makes sense in the notes view; in the trash the FAB would
             // be a second way to do the same thing the empty state already explains.
             if (vaultState.status == VaultStatus.Unlocked && filter == PrivacyFilter.NOTES) {
-                FloatingActionButton(
+                ExtendedFloatingActionButton(
                     onClick = { viewModel.create { id -> onOpenNote(id) } },
-                    modifier = Modifier.padding(bottom = LocalBottomBarInset.current)
-                ) {
-                    Icon(Icons.Filled.Add, contentDescription = "新建私密备忘")
-                }
+                    modifier = Modifier
+                        .padding(bottom = LocalBottomBarInset.current)
+                        .semantics { contentDescription = "新建私密备忘" },
+                    icon = { Icon(Icons.Outlined.Add, contentDescription = null) },
+                    text = { Text("新建私密备忘") }
+                )
             }
         },
         snackbarHost = { AppSnackbarHost(snackbarHostState) }
@@ -347,6 +318,45 @@ fun PrivacyScreen(
     recoveryCode?.let { code ->
         RecoveryCodeDialog(code = code, onConfirm = viewModel::dismissRecoveryCode)
     }
+
+    if (overflowOpen) {
+        val actions = buildList {
+            add(
+                AppActionSheetItem(
+                    title = "立即上锁",
+                    supportingText = "清除内存中的解锁状态，回到验证页",
+                    icon = Icons.Outlined.Lock,
+                    onClick = viewModel::lock
+                )
+            )
+            if (biometricSupported || vaultState.biometricEnabled) {
+                add(
+                    AppActionSheetItem(
+                        title = if (vaultState.biometricEnabled) "关闭指纹解锁" else "开启指纹解锁",
+                        supportingText = if (vaultState.biometricEnabled) {
+                            "之后需要用口令解锁"
+                        } else {
+                            "下次进入时优先使用系统指纹验证"
+                        },
+                        icon = Icons.Outlined.Fingerprint,
+                        onClick = {
+                            if (vaultState.biometricEnabled) {
+                                viewModel.disableBiometric()
+                            } else {
+                                startBiometricEnrollment()
+                            }
+                        }
+                    )
+                )
+            }
+        }
+        AppActionSheet(
+            title = "隐私空间",
+            subtitle = "离开隐私备忘录后会自动重新上锁",
+            items = actions,
+            onDismiss = { overflowOpen = false }
+        )
+    }
 }
 
 // ---- panels ----------------------------------------------------------------------------
@@ -366,12 +376,7 @@ private fun SetupPanel(busy: Boolean, onCreate: (String) -> Unit) {
             .padding(24.dp),
         verticalArrangement = Arrangement.Center
     ) {
-        Icon(
-            Icons.Filled.Lock,
-            contentDescription = null,
-            modifier = Modifier.size(40.dp),
-            tint = MaterialTheme.colorScheme.primary
-        )
+        PrivacyHeroIcon(Icons.Outlined.Lock)
         Spacer(Modifier.height(16.dp))
         Text("创建隐私空间", style = MaterialTheme.typography.headlineSmall)
         Spacer(Modifier.height(8.dp))
@@ -480,12 +485,7 @@ private fun LockedPanel(
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Icon(
-            Icons.Filled.Lock,
-            contentDescription = null,
-            modifier = Modifier.size(48.dp),
-            tint = MaterialTheme.colorScheme.primary
-        )
+        PrivacyHeroIcon(Icons.Outlined.Lock)
         Spacer(Modifier.height(16.dp))
         Text("已上锁", style = MaterialTheme.typography.headlineSmall)
         Spacer(Modifier.height(8.dp))
@@ -505,7 +505,7 @@ private fun LockedPanel(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Icon(
-                    Icons.Filled.Fingerprint,
+                    Icons.Outlined.Fingerprint,
                     contentDescription = null,
                     modifier = Modifier.size(18.dp)
                 )
@@ -548,6 +548,24 @@ private fun LockedPanel(
     }
 }
 
+@Composable
+private fun PrivacyHeroIcon(icon: ImageVector) {
+    Surface(
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        modifier = Modifier.size(76.dp)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.size(34.dp)
+            )
+        }
+    }
+}
+
 // ---- unlocked body ---------------------------------------------------------------------
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -578,23 +596,13 @@ private fun UnlockedBody(
         if (listTime == NoteListTime.CREATED) note.createdAt else note.updatedAt
 
     Column(modifier = Modifier.fillMaxSize()) {
-        Row(
+        PrivacyFilterSwitch(
+            filter = filter,
+            onFilterChange = onFilterChange,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            FilterChip(
-                selected = filter == PrivacyFilter.NOTES,
-                onClick = { onFilterChange(PrivacyFilter.NOTES) },
-                label = { Text("备忘") }
-            )
-            FilterChip(
-                selected = filter == PrivacyFilter.TRASH,
-                onClick = { onFilterChange(PrivacyFilter.TRASH) },
-                label = { Text("回收站") }
-            )
-        }
+                .padding(horizontal = 16.dp, vertical = 8.dp)
+        )
 
         // Search only searches the private set; it is hidden in the trash where the
         // repository has no pinyin-aware search at all.
@@ -621,7 +629,7 @@ private fun UnlockedBody(
                         filter == PrivacyFilter.TRASH ->
                             EmptyState(icon = Icons.Outlined.Delete, title = "回收站是空的")
                         query.isNotBlank() ->
-                            EmptyState(icon = Icons.Filled.Search, title = "没有找到「$query」")
+                            EmptyState(icon = Icons.Outlined.Search, title = "没有找到「$query」")
                         else -> EmptyState(
                             icon = Icons.Outlined.Lock,
                             title = "还没有私密备忘",
@@ -634,28 +642,23 @@ private fun UnlockedBody(
                 // deleting, not about browsing cards.
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = 96.dp + bottomInset)
+                    contentPadding = PaddingValues(
+                        top = 4.dp,
+                        bottom = 96.dp + bottomInset
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     items(notes, key = { it.id }) { note ->
-                        Column(
+                        PrivateTrashRow(
+                            note = note,
+                            onRestore = { onRestore(note.id) },
+                            onDeleteForever = { pendingDelete = note },
                             modifier = Modifier.animateItem(
                                 fadeInSpec = motion.tween(MotionDurations.BASE),
                                 placementSpec = motion.itemPlacement,
                                 fadeOutSpec = motion.tween(MotionDurations.FAST)
-                            )
-                        ) {
-                            PrivateNoteRow(
-                                note = note,
-                                inTrash = true,
-                                onOpen = { onOpenNote(note.id) },
-                                onMoveToTrash = { onMoveToTrash(note.id) },
-                                onRestore = { onRestore(note.id) },
-                                onDeleteForever = { pendingDelete = note }
-                            )
-                            HorizontalDivider(
-                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
-                            )
-                        }
+                            ).padding(horizontal = 12.dp)
+                        )
                     }
                 }
             } else {
@@ -763,7 +766,7 @@ private fun UnlockedBody(
                     onMoveToTrash(note.id)
                     pendingTrash = null
                 }) {
-                    Icon(Icons.Filled.Delete, contentDescription = null)
+                    Icon(Icons.Outlined.Delete, contentDescription = null)
                     Text(text = "移到回收站", modifier = Modifier.padding(start = 8.dp))
                 }
             },
@@ -803,18 +806,18 @@ private fun PrivacySearchField(
         onValueChange = onValueChange,
         singleLine = true,
         placeholder = { Text("搜索私密备忘，可输拼音") },
-        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+        leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
         trailingIcon = {
             if (value.isNotEmpty()) {
                 IconButton(onClick = { onValueChange("") }) {
-                    Icon(Icons.Filled.Close, contentDescription = "清除")
+                    Icon(Icons.Outlined.Close, contentDescription = "清除")
                 }
             }
         },
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(18.dp),
         colors = TextFieldDefaults.colors(
-            focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             focusedIndicatorColor = Color.Transparent,
             unfocusedIndicatorColor = Color.Transparent
         ),
@@ -823,83 +826,137 @@ private fun PrivacySearchField(
 }
 
 @Composable
-private fun PrivateNoteRow(
-    note: Note,
-    inTrash: Boolean,
-    onOpen: () -> Unit,
-    onMoveToTrash: () -> Unit,
-    onRestore: () -> Unit,
-    onDeleteForever: () -> Unit
+private fun PrivacyFilterSwitch(
+    filter: PrivacyFilter,
+    onFilterChange: (PrivacyFilter) -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    var menuOpen by remember { mutableStateOf(false) }
-
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onOpen)
-            .padding(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+        modifier = modifier
+            .clip(RoundedCornerShape(18.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .padding(4.dp)
+            .selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        PrivacyFilterSegment(
+            label = "备忘",
+            icon = Icons.Outlined.Edit,
+            selected = filter == PrivacyFilter.NOTES,
+            onClick = { onFilterChange(PrivacyFilter.NOTES) },
+            modifier = Modifier.weight(1f)
+        )
+        PrivacyFilterSegment(
+            label = "回收站",
+            icon = Icons.Outlined.Delete,
+            selected = filter == PrivacyFilter.TRASH,
+            onClick = { onFilterChange(PrivacyFilter.TRASH) },
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
+@Composable
+private fun PrivacyFilterSegment(
+    label: String,
+    icon: ImageVector,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val background = if (selected) {
+        MaterialTheme.colorScheme.secondaryContainer
+    } else {
+        Color.Transparent
+    }
+    val content = if (selected) {
+        MaterialTheme.colorScheme.onSecondaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(background)
+            .selectable(
+                selected = selected,
+                onClick = onClick,
+                role = Role.Tab
+            )
+            .padding(vertical = 10.dp),
+        horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = note.displayTitle,
-                style = MaterialTheme.typography.bodyLarge,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (note.summary.isNotBlank()) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = content,
+            modifier = Modifier.size(18.dp)
+        )
+        Spacer(Modifier.width(7.dp))
+        Text(label, color = content, style = MaterialTheme.typography.labelLarge)
+    }
+}
+
+@Composable
+private fun PrivateTrashRow(
+    note: Note,
+    onRestore: () -> Unit,
+    onDeleteForever: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        tonalElevation = 0.dp
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 16.dp, end = 10.dp, top = 14.dp, bottom = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = note.summary,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
+                    text = note.displayTitle,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-            }
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = if (inTrash) {
-                    note.deletedAt?.let { "删除于 " + TimeUtils.formatRelative(it) } ?: ""
-                } else {
-                    TimeUtils.formatRelative(note.updatedAt)
-                },
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-
-        Box {
-            IconButton(onClick = { menuOpen = true }) {
-                Icon(Icons.Filled.MoreVert, contentDescription = "更多")
-            }
-            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                if (inTrash) {
-                    DropdownMenuItem(
-                        text = { Text("恢复") },
-                        leadingIcon = {
-                            Icon(Icons.Filled.RestoreFromTrash, contentDescription = null)
-                        },
-                        onClick = {
-                            menuOpen = false
-                            onRestore()
-                        }
+                if (note.summary.isNotBlank()) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = note.summary,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
-                    DropdownMenuItem(
-                        text = { Text("彻底删除") },
-                        leadingIcon = { Icon(Icons.Filled.DeleteForever, contentDescription = null) },
-                        onClick = {
-                            menuOpen = false
-                            onDeleteForever()
-                        }
-                    )
-                } else {
-                    DropdownMenuItem(
-                        text = { Text("移到回收站") },
-                        leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null) },
-                        onClick = {
-                            menuOpen = false
-                            onMoveToTrash()
-                        }
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = note.deletedAt?.let { "删除于 " + TimeUtils.formatRelative(it) } ?: "",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                FilledTonalIconButton(
+                    onClick = onRestore,
+                    modifier = Modifier.size(42.dp)
+                ) {
+                    Icon(Icons.Outlined.RestoreFromTrash, contentDescription = "恢复")
+                }
+                Spacer(Modifier.height(4.dp))
+                IconButton(
+                    onClick = onDeleteForever,
+                    modifier = Modifier
+                        .size(42.dp)
+                        .background(MaterialTheme.colorScheme.errorContainer, CircleShape)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.DeleteForever,
+                        contentDescription = "彻底删除",
+                        tint = MaterialTheme.colorScheme.onErrorContainer
                     )
                 }
             }

@@ -19,10 +19,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.BarChart
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -343,10 +343,10 @@ private fun AppShell(container: AppContainer, syncRepository: SyncRepository) {
     var pendingFocusTodoId by remember { mutableStateOf<String?>(null) }
 
     val tabs = listOf(
-        TabSpec(Routes.NOTES, "备忘录", Icons.Filled.Edit),
-        TabSpec(Routes.TODOS, "待办", Icons.Filled.CheckCircle),
-        TabSpec(Routes.FOCUS, "专注", Icons.Filled.PlayArrow),
-        TabSpec(Routes.STATS, "统计", Icons.Filled.BarChart)
+        TabSpec(Routes.NOTES, "备忘录", Icons.Outlined.Edit),
+        TabSpec(Routes.TODOS, "待办", Icons.Outlined.CheckCircle),
+        TabSpec(Routes.FOCUS, "专注", Icons.Outlined.PlayArrow),
+        TabSpec(Routes.STATS, "统计", Icons.Outlined.BarChart)
     )
 
     val useLiquidBottomBar = showBottomBar &&

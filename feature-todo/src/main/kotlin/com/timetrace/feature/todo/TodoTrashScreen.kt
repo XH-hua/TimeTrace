@@ -11,11 +11,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.DeleteForever
-import androidx.compose.material.icons.filled.DeleteSweep
-import androidx.compose.material.icons.filled.RestoreFromTrash
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.DeleteForever
+import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.RestoreFromTrash
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -68,13 +68,13 @@ fun TodoTrashScreen(
                 title = { Text("待办回收站") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.Filled.ArrowBack, contentDescription = "返回")
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回")
                     }
                 },
                 actions = {
                     if (todos.isNotEmpty()) {
                         IconButton(onClick = { confirmEmpty = true }) {
-                            Icon(Icons.Filled.DeleteSweep, contentDescription = "清空回收站")
+                            Icon(Icons.Outlined.DeleteSweep, contentDescription = "清空回收站")
                         }
                     }
                 },
@@ -134,10 +134,10 @@ fun TodoTrashScreen(
                                 )
                             }
                             IconButton(onClick = { viewModel.restore(todo.id) }) {
-                                Icon(Icons.Filled.RestoreFromTrash, contentDescription = "恢复")
+                                Icon(Icons.Outlined.RestoreFromTrash, contentDescription = "恢复")
                             }
                             IconButton(onClick = { pendingDelete = todo }) {
-                                Icon(Icons.Filled.DeleteForever, contentDescription = "彻底删除")
+                                Icon(Icons.Outlined.DeleteForever, contentDescription = "彻底删除")
                             }
                         }
                         HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))

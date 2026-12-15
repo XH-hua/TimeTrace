@@ -3397,3 +3397,35 @@ id=4201 channel=focus_timer  importance=2 … flags=…|SILENT
 - 没有提版本、打 tag、构建新 Release APK；`dist/TimeTrace-0.9.6-liquid-fab.apk` 不含本轮和 §60 的工作区改动。
 - 没有做真机 GPU、连续滚动帧时间或耗电测量。库仍使用平台模糊/折射，因此先前“会闪设备”的风险需要真机再确认。
 - 底栏选中片按点击切换并平滑滑动，没有移植仓库 demo 的横向拖拽切 Tab；保留了本项目原来的点击导航和语义角色。
+
+## 62. v0.9.7 — 隐私界面刷新、筛选竞态修复、线型图标与正式产物（2026-12-15）
+
+用户要求继续优化“有些丑”的隐私界面，重点处理三点按钮弹出的界面；同时修复“在隐私回收站里快速切回备忘时短暂显示已删除条目”，并希望全应用图标改成更简约的线型、跟随动态取色。本轮把 §60（同步抽屉、隐私下拉 armed 提示）、§61（AndroidLiquidGlass 视觉档）和这些新改动一起发布为 v0.9.7。
+
+### 62.1 隐私列表闪回：根因与修复
+
+- **根因**：`PrivacyViewModel.notes` 原来把筛选、查询、解锁状态和排序放进同一个 `combine → flatMapLatest`。从 `TRASH` 切到 `NOTES` 时新 Room 流还没产生第一帧，`StateFlow` 仍保存上一次回收站结果，于是已删除的私密备忘短暂画进“备忘”页。切换越快，越容易看见这一帧。
+- **修复**：把筛选/解锁提到外层 `flatMapLatest`；只有从“回收站”切到“备忘”时，新分支先 `clearOnSubscription()` 发一个空列表，再订阅 Room。搜索词和排序的变化留在 `NOTES` 分支内部，不会每打一个字就闪空态。
+- **回归测试**：`feature-note/src/test/.../PrivacyListSwitchTest.kt` 用两个 `StateFlow` 复现 recycle-bin → notes 的 handoff，断言新查询返回前可见列表一定为空、返回后才显示新条目。
+
+### 62.2 隐私页面相
+
+- 新增 `core-ui/components/AppActionSheet.kt`：统一的 `ModalBottomSheet` 操作面板，每项有 Outlined 图标、标题、说明和破坏性操作的 error 容器配色。颜色全部来自 `MaterialTheme.colorScheme`，动态取色会覆盖面板、图标底和选中态。
+- 隐私页顶部和私密编辑器原来的 `DropdownMenu` 三点菜单都改成这个底部面板；锁定、指纹、文件夹、归档、回收站、取消私密不再挤在小弹窗里。
+- 隐私页“备忘 / 回收站”从两个 FilterChip 改成一体化分段切换，使用 `secondaryContainer / onSecondaryContainer`；搜索框改成圆角 `surfaceContainerLow`。
+- 回收站条目改成独立圆角卡片，右侧直接放“恢复”和“彻底删除”两个线型按钮，取消二级三点菜单；删除按钮用 `errorContainer / onErrorContainer`。
+- 创建/解锁页用 76dp primary-container 圆形图标底，FAB 改为带文字的 `ExtendedFloatingActionButton`，并显式补“新建私密备忘”语义描述。
+
+### 62.3 线型图标与动态色
+
+- app、note、todo、focus、stats 所有实际图标调用从 `Icons.Filled` 切到 `Icons.Outlined`；返回箭头用 `Icons.AutoMirrored.Outlined`。主 Tab 在 Material 3 底栏与 AndroidLiquidGlass 胶囊底栏也统一用 Outlined。
+- `rg -g '*.kt' 'Icons\.Filled|automirrored\.filled'` 已无结果。图标不再写死黑白颜色：Material 组件继承 `LocalContentColor`，自定义玻璃底栏、隐私分段、操作面板分别读取 primary / secondaryContainer / surface 等当前动态方案。
+
+### 62.4 验证与产物
+
+- JVM 单测与设备端测试全部通过（新增 `feature-note` 的筛选竞态回归也通过）。
+- `:app:lintDebug`、`:app:lintVitalRelease`、Debug 与 Release 构建均通过。
+- 模拟器 API 36 实测：创建隐私空间、创建私密备忘、编辑器三点面板、移到回收站、回收站直接恢复/删除按钮、顶部三点面板、回收站 ↔ 备忘快速切换均正常；快速切回时不再显示已删除条目。FLAG_SECURE 使截图保持全黑，这轮用 UI 树文本/语义和 logcat 核验。
+- Release 安装后启动、四个 Tab、设置页均通过；设置显示“版本 0.9.7”，logcat 无 `FATAL EXCEPTION`。
+- `versionCode 44 → 45`，`versionName 0.9.6 → 0.9.7`，产物 `dist/TimeTrace-0.9.7-privacy-refresh.apk`，SHA-256 `2DF98435AB319E606FCAE19A7757A75BD39D855657CC7C9B380D2BD04413F5AF`。
+- 当前分支 `codex/replace-liquid-glass`；APK 与 `keystore/` 仍不入库。

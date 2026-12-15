@@ -23,16 +23,15 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.ChevronLeft
-import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.NotificationsActive
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Update
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.ChevronLeft
+import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Update
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.CheckCircle as CheckCircleOutline
@@ -143,7 +142,7 @@ fun TodoDayScreen(
                 onClick = { onAddTodo(state.date) },
                 modifier = Modifier.padding(bottom = bottomInset)
             ) {
-                Icon(Icons.Filled.Add, contentDescription = "新建待办")
+                Icon(Icons.Outlined.Add, contentDescription = "新建待办")
             }
         },
         snackbarHost = { AppSnackbarHost(snackbarHostState) }
@@ -158,7 +157,7 @@ fun TodoDayScreen(
                         title = { Text("待办") },
                         actions = {
                             IconButton(onClick = { viewModel.rollOverOverdue() }) {
-                                Icon(Icons.Filled.Update, contentDescription = "顺延过期待办")
+                                Icon(Icons.Outlined.Update, contentDescription = "顺延过期待办")
                             }
                         },
                         colors = TopAppBarDefaults.topAppBarColors(
@@ -241,8 +240,8 @@ fun TodoDayScreen(
                                         modifier = Modifier.weight(1f)
                                     )
                                     Icon(
-                                        imageVector = if (state.completedCollapsed) Icons.Filled.ExpandMore
-                                        else Icons.Filled.ExpandLess,
+                                        imageVector = if (state.completedCollapsed) Icons.Outlined.ExpandMore
+                                        else Icons.Outlined.ExpandLess,
                                         contentDescription = null,
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -284,7 +283,7 @@ private fun DaySelector(
         verticalAlignment = Alignment.CenterVertically
     ) {
         IconButton(onClick = { onShift(-1) }) {
-            Icon(Icons.Filled.ChevronLeft, contentDescription = "前一天")
+            Icon(Icons.Outlined.ChevronLeft, contentDescription = "前一天")
         }
         Text(
             text = TimeUtils.describeDay(date),
@@ -293,10 +292,10 @@ private fun DaySelector(
             textAlign = androidx.compose.ui.text.style.TextAlign.Center
         )
         IconButton(onClick = onOpenCalendar) {
-            Icon(Icons.Filled.CalendarMonth, contentDescription = "选择日期")
+            Icon(Icons.Outlined.CalendarMonth, contentDescription = "选择日期")
         }
         IconButton(onClick = { onShift(1) }) {
-            Icon(Icons.Filled.ChevronRight, contentDescription = "后一天")
+            Icon(Icons.Outlined.ChevronRight, contentDescription = "后一天")
         }
         if (date != TimeUtils.today()) {
             TextButton(onClick = { onPick(TimeUtils.today()) }) { Text("今天") }
@@ -394,7 +393,7 @@ private fun SwipeableTodoRow(
             ) {
                 if (revealed <= 0.01f) return@Box
                 Icon(
-                    imageVector = if (toggling) Icons.Filled.CheckCircle else Icons.Filled.Update,
+                    imageVector = if (toggling) Icons.Outlined.CheckCircle else Icons.Outlined.Update,
                     contentDescription = null,
                     tint = if (toggling) MaterialTheme.colorScheme.onPrimaryContainer
                     else MaterialTheme.colorScheme.onErrorContainer
@@ -474,7 +473,7 @@ private fun TodoRow(
                 if (todo.reminderEnabled && reminderAt != null && !todo.isDone) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
-                            Icons.Filled.NotificationsActive,
+                            Icons.Outlined.NotificationsActive,
                             contentDescription = null,
                             modifier = Modifier.size(12.dp),
                             tint = MaterialTheme.colorScheme.primary
@@ -491,7 +490,7 @@ private fun TodoRow(
             if (!todo.isDone) {
                 IconButton(onClick = onStartFocus) {
                     Icon(
-                        Icons.Filled.PlayArrow,
+                        Icons.Outlined.PlayArrow,
                         contentDescription = "开始专注",
                         tint = MaterialTheme.colorScheme.primary
                     )

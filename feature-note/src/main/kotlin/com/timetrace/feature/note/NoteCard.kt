@@ -17,7 +17,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -84,7 +84,7 @@ fun NoteCard(
                 if (note.isPinned) {
                     Spacer(Modifier.width(4.dp))
                     androidx.compose.material3.Icon(
-                        imageVector = Icons.Filled.PushPin,
+                        imageVector = Icons.Outlined.PushPin,
                         contentDescription = "已置顶",
                         modifier = Modifier.size(14.dp),
                         tint = MaterialTheme.colorScheme.primary
@@ -155,7 +155,7 @@ fun NoteCompactRow(
         }
         if (note.isPinned) {
             androidx.compose.material3.Icon(
-                imageVector = Icons.Filled.PushPin,
+                imageVector = Icons.Outlined.PushPin,
                 contentDescription = "已置顶",
                 modifier = Modifier.size(13.dp),
                 tint = MaterialTheme.colorScheme.primary

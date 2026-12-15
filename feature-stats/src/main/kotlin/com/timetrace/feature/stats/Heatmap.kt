@@ -17,8 +17,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ChevronLeft
-import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.outlined.ChevronLeft
+import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -90,7 +90,7 @@ fun HeatmapSection(
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = { onShiftPeriod(-1) }) {
-                Icon(Icons.Filled.ChevronLeft, contentDescription = "上一段")
+                Icon(Icons.Outlined.ChevronLeft, contentDescription = "上一段")
             }
             Text(
                 text = state.title,
@@ -99,7 +99,7 @@ fun HeatmapSection(
                 modifier = Modifier.weight(1f)
             )
             IconButton(onClick = { onShiftPeriod(1) }) {
-                Icon(Icons.Filled.ChevronRight, contentDescription = "下一段")
+                Icon(Icons.Outlined.ChevronRight, contentDescription = "下一段")
             }
             if (state.anchor != TimeUtils.today()) {
                 TextButton(onClick = onGoToToday) { Text("今天") }
