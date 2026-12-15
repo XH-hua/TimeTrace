@@ -111,7 +111,7 @@ $aapt2 = 'C:\Example\User\Documents\AndroidSDK\build-tools\36.0.0\aapt2.exe'
     - `setUserAuthenticationRequired(true)` 的密钥，**AAD 必须在认证成功之后才 `updateAAD`**。认证前调用会被 Keystore 记成 `Key user not authenticated`，直到 `doFinal` 才以 `IllegalBlockSizeException` 抛出——症状是"指纹校验通过却提示开启失败"。AAD 现在写进 `storeBiometricWrapping()` 与 `unlockWithBiometric()`。
     - 指纹弹窗常常是独立窗口，会让 Activity `ON_STOP`；`VaultAutoLock` 因此只在 `!vault.isAuthPromptActive` 时上锁，所有 BiometricPrompt 调用点必须 `beginAuthPrompt()` / `endAuthPrompt()` 成对包起来（`PrivacyScreen` 里的 `authenticateWithBiometric` 用 `onFinished` 在成功/错误/取消/异常四条路径兜底）。
 19. **同步线在 feature-note、同步实现在 app**：`feature-note` 不许依赖 `feature-sync`；`NoteListScreen` 只接一个 `onSyncNow: suspend () -> String`，由 `MainActivity` 传 `{ syncRepository.syncNow().describe() }`。同步状态放在 `NoteListViewModel` 的 `viewModelScope`，**不要**放屏幕的 `rememberCoroutineScope`——打开便签或切 Tab 会把它取消，一次网络同步就被砍在半路。
-20. **液态玻璃 FAB = `backdrop:1.0.6` + 复用已有录制层**（0.9.6）：设置 · 样式 → 悬浮按钮（默认 / 液态玻璃），持久化 `fab_style`。**不要升 2.0.2**（要 compileSdk 37 + Kotlin 2.4）；**不要照库的 `layerBackdrop` 再录一份全屏**——`LiquidGlassFab.RecordedBackdrop` 用按钮与 `BackdropState` 的 `positionInRoot` 差值平移已有的录制层，和 `FrostedFill` 共用同一份取样。液态玻璃需要 API 33（`VisualCapabilities.liquidGlass`），低于门槛自动走默认 FAB。因为简约 / Material 3 原本不录屏，`FrostedTopChrome(forceRecording = …)` 只在用户选了这个 FAB 样式时才强制录一份；不选就没有额外成本。效果顺序必须是 `vibrancy()` → `blur()` → `lens()`（反过来会夹边发暗）。
+20. **液态玻璃 = `Kyant0/AndroidLiquidGlass` 的 `backdrop:1.0.6`，复用已有录制层**（2026-12-15）：视觉档「液态玻璃」和 FAB 样式「液态玻璃」都走 `core-ui/theme/KyantGlass.kt` 的 `drawBackdrop`，包括顶栏圆角玻璃片、底栏 64dp 悬浮胶囊、选中玻璃片和 FAB；模糊、边缘折射、高光、阴影全部交给库。毛玻璃仍走 `Backdrop.kt` 的渐变模糊，不受影响。**不要升 2.0.2**（要 compileSdk 37 + Kotlin 2.4）；**不要照库的 `layerBackdrop` 为每块玻璃再录一份全屏**——`RecordedBackdrop` 用玻璃节点与 `BackdropState` 的 `positionInRoot` 差值平移已有录制层，多个表面共用同一份取样。液态玻璃需要 API 33（`VisualCapabilities.liquidGlass`），低于门槛视觉档退回毛玻璃、FAB 退回原样式。简约 / Material 3 下强制选液态 FAB 时，`FrostedTopChrome(forceRecording = …)` 才额外录一份。效果顺序必须是 `vibrancy()` → `blur()` → `lens()`（反过来会夹边发暗）；旧 `LiquidGlassSpec` 的模糊/染色/高光/唇线参数已经归零，不能重新接回库表面。
 
 ## 6. 常踩的坑（触发 → 症状 → 正确做法）
 
@@ -165,8 +165,8 @@ $aapt2 = 'C:\Example\User\Documents\AndroidSDK\build-tools\36.0.0\aapt2.exe'
 | `docs/时迹-开发文档.md` | 2026-09 原始需求快照（含已暂缓项） | 只在追产品意图时 |
 | `docs/时迹-隐私加密方案.md` | 隐私备忘录加密方案：**已实现**（0.9.0 / 0.9.1 的上锁语义）。威胁模型、三个决策、备份/导入模型、实现记录 | 碰 `isPrivate` / vault / 备份格式前必读；§6 是拍板结果，§8 是文件清单 |
 | `docs/时迹-待开发清单（0.9.5）.md` | 0.9.5 完成同步线/点击同步/下拉提示；0.9.6 完成 **FAB 液态玻璃样式**；§5.1 是 FAB 可调参数清单；§6 是 0.9.7 实现（同步抽屉、隐私提示只留 armed，**未构建/未上机**）；文件夹置顶仍未做 | 压缩对话后接手；开工前先读 |
-| `docs/液态玻璃-改造手册.md` | 液态玻璃/毛玻璃的**改造地图**：参数出处、任务→改动点、症状→根因、验证判据 | 任何"栏更糊/更透/渐变带/高光/FAB"的样式需求，先读它，别读 `Backdrop.kt` 全文 |
-| `docs/液态玻璃-重构评估（Backdrop）.md` | 把液态玻璃换成 `Kyant0/AndroidLiquidGlass`（Backdrop 库）的**评估与三套方案**，含实测的工具链兼容性 | 用户再提"换那个液态玻璃库"时先读它，别重推（2.0.2 需 Kotlin 2.4 + compileSdk 37；1.0.6 实测可用） |
+| `docs/液态玻璃-改造手册.md` | **当前改造地图**：毛玻璃仍用旧渐变模糊引擎；液态玻璃的顶栏、胶囊底栏、选中片和 FAB 都从 `KyantGlass.kt` 接库 | 任何玻璃样式或排障需求先读它；改旧滑杆只影响毛玻璃 |
+| `docs/液态玻璃-重构评估（Backdrop）.md` | 2026-12-03 的**历史评估**与工具链兼容性证据；2026-12-15 已按方案 A 的 `backdrop:1.0.6` 落地（见 HANDOFF §61） | 想升 2.0.2 时先读工具链结论（仍需 Kotlin 2.4 + compileSdk 37） |
 | `docs/液态玻璃-升级方案（backdrop 2.0.2）.md` | 为用上 `backdrop 2.0.2`（完整效果）的**工具链升级清单与理由**：目标版本矩阵、为什么卡 Kotlin 2.4/compileSdk 37、分阶段步骤、风险与触发条件 | 只有真要升级工具链时读；结论是"AGP 9.5.3 仍捆 Kotlin 2.2.10，唯一通道是 9.6 alpha"，**纯视觉需求不需要升级** |
 | `tools/` | 环境安装、构建、模拟器、UI 驱动、帧测量 | 要复现实机验证时 |
 
@@ -175,7 +175,7 @@ HANDOFF 关键节：§5 设计决定｜§6 坑｜§18 设备端测试｜§26/§2
 ## 8. 待办 / 暂缓（别当欠账去补）
 
 - **下一版开发清单（0.9.5 起）**：见 `docs/时迹-待开发清单（0.9.5）.md`。**0.9.5 已完成**：同步线搬进顶栏（配置坚果云后常显、**可点击立即同步**）、下拉提示改为**到一半（170dp 行程）才出现并弹落**。**0.9.6 已完成**：设置 · 样式 → **悬浮按钮（FAB）液态玻璃样式**（`backdrop:1.0.6`，默认 / 液态玻璃，两个 FAB 都跟随）。**现在只剩**：文件夹置顶（暂缓，先定复用 `sortOrder` 还是新增 `isPinned`）。
-- **0.9.7（工作区已实现，未构建）**：①「xx 项未同步」恢复**抽屉**：平时折叠 0 高，到顶后继续下拉展开 32dp（顶栏内、chip 行上方），上滑先收起；②隐私下拉**只保留 armed 的「松手进入隐私备忘录」**。代码在 `PrivacyPull` + `NoteListScreen`，`:app:compileDebugKotlin` 通过，但**没有构建 APK、没有上机**；构建后先验证 `docs/时迹-待开发清单（0.9.5）.md` §6.4 的五点。版本仍是 0.9.6 / 44，**不要**把 `dist/TimeTrace-0.9.6-liquid-fab.apk` 当成含这两项的包。
+- **0.9.7 + 液态玻璃替换（工作区已实现并验证，未发版）**：①「xx 项未同步」恢复**抽屉**；②隐私下拉**只保留 armed 的「松手进入隐私备忘录」**；③视觉档「液态玻璃」的顶栏、悬浮胶囊底栏、选中片和 FAB 全部改用 `Kyant0/AndroidLiquidGlass`。已通过 Debug APK、JVM 单测、15 条设备端测试与 lint，并在模拟器走过四个 Tab/新建页。版本仍是 0.9.6 / 44，**不要**把 `dist/TimeTrace-0.9.6-liquid-fab.apk` 当成含这些工作区改动的包。
 - **隐私备忘录**：**0.9.0 已实现，0.9.2 修好指纹并重做界面，0.9.4 调整下拉手感、撤回单独的明文导出**（见 §5 第 16–18 条与 `docs/时迹-隐私加密方案.md`）。导出**统一只有 设置 · 数据与备份 → 导出备份**：整库 JSON，私密备忘以密文 + `vault` 包裹参数写入，不提供单独的隐私明文导出。还没做的两件：①私密备忘进坚果云同步（要做需同步 `vault` 记录并处理两端口令冲突）；②真机复测指纹（模拟器上已用 `adb emu finger touch` 验证开启与解锁，但真机的 BiometricPrompt 窗口行为仍值得再看一次）。
 - **日记**：与隐私一起讨论过，未定表结构（独立表 + 日历 vs 备忘扩展）。
 

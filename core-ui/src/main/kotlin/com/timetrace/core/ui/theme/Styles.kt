@@ -377,7 +377,7 @@ private val GlassSpec = VisualSpec(
     fabScrimAlpha = 0.55f
 )
 
-// ---- 液态玻璃: 毛玻璃 with more depth ------------------------------------------
+// ---- 液态玻璃: Kyant0/AndroidLiquidGlass ---------------------------------------
 
 private val LiquidGlassSpec = VisualSpec(
     style = VisualStyle.LIQUID_GLASS,
@@ -393,30 +393,17 @@ private val LiquidGlassSpec = VisualSpec(
             scheme.surface.copy(alpha = 0.34f)
         }
     },
-    // A brighter lip and rounder corners are what read as "liquid" next to plain glass:
-    // light catching an edge, and a surface with some thickness to it.
+    // Cards still use the shared panel system. Only floating chrome and the FAB are glass
+    // bodies; putting a lens on every list card would create one offscreen pass per row.
     panelBorderAlpha = 0.24f,
     cornerScale = 1.3f,
-    chromeBlur = 56.dp,
-    // Same two-stage treatment as 毛玻璃, but a step lighter throughout: the clearer of the
-    // two tiers is supposed to stay recognisable as the clearer one.
-    topBarBlur = 35.dp,
-    topBarHeavyBlur = 35.dp,
-    topBarRampFromEdge = 0.5f,
-    // Same graded blur on this tier's bottom bar as on 毛玻璃's; the tier still separates
-    // itself with its lip, its highlight and its thinner tint.
-    bottomBarBlur = 35.dp,
-    bottomBarHeavyBlur = 50.dp,
-    bottomBarRampFromEdge = 0.5f,
-    // Deliberately much clearer than 毛玻璃: the two tiers have to be told apart at a
-    // glance, so this one is "clear glass" (thin scrim, strong highlight, wide blur) and
-    // the other is "matte frost" (solid scrim, narrow blur).
-    chromeTintAlpha = 0.62f,
-    topTintAlpha = 0.30f,
-    bottomTintAlpha = 0.30f,
-    chromeHairlineAlpha = 0.34f,
-    chromeHighlightAlpha = 0.30f,
-    fabScrimAlpha = 0.42f
+    // Non-null is the capability/gating sentinel shared with 毛玻璃. The liquid surfaces
+    // branch to AndroidLiquidGlass before any of the old blur/tint/ramp helpers are read.
+    chromeBlur = 1.dp,
+    // None of the legacy frosted-panel settings apply: blur, SDF highlight, lens, scrim,
+    // rim and shadows all come from the library's shape-aware drawBackdrop pipeline.
+    chromeTintAlpha = 0f,
+    fabScrimAlpha = 0f
 )
 
 /**

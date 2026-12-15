@@ -105,11 +105,13 @@ class ThemeStyleTest {
         assertTrue(specFor(VisualStyle.MINIMAL).chromeBlur == null)
         assertTrue(specFor(VisualStyle.MATERIAL3).chromeBlur == null)
 
-        // 液态玻璃 is the heavier of the two, and the more transparent one: the blur is
-        // doing the work, so the tint holds back.
-        assertTrue(liquid.chromeBlur!! > specFor(VisualStyle.GLASS).chromeBlur!!)
-        assertTrue(liquid.chromeTintAlpha < specFor(VisualStyle.GLASS).chromeTintAlpha)
-        assertTrue(liquid.chromeTintAlpha > 0.5f)
+        // Liquid glass keeps a non-null radius only as the shared heavy/recording gate. Its
+        // actual blur, lens, scrim and rim belong to AndroidLiquidGlass, so the legacy
+        // tint/hairline/highlight knobs must stay off instead of fighting the library.
+        assertTrue(liquid.chromeBlur != null)
+        assertTrue(liquid.chromeTintAlpha == 0f)
+        assertTrue(liquid.chromeHairlineAlpha == 0f)
+        assertTrue(liquid.chromeHighlightAlpha == 0f)
     }
 
     /**
