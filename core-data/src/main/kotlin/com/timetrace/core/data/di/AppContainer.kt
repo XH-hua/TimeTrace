@@ -46,7 +46,9 @@ class AppContainer(
     }
 
     /** Restores a file written by [backup]. */
-    val restore: BackupImporter by lazy { BackupImporter(database, vault) }
+    val restore: BackupImporter by lazy {
+        BackupImporter(database, vault, reminderScheduler)
+    }
 
     /**
      * 隐私备忘录 key material and lock state. Lives above the repositories because both

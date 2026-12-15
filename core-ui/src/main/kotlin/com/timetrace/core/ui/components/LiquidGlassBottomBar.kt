@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -67,6 +68,9 @@ fun LiquidGlassBottomBar(
 
     val selectedIndex = items.indexOfFirst { it.selected }.coerceAtLeast(0)
     val shape = remember { RoundedCornerShape(32.dp) }
+    val interactionSources = remember(items) {
+        List(items.size) { MutableInteractionSource() }
+    }
     val motion = LocalMotion.current
     val layoutDirection = LocalLayoutDirection.current
     Box(
@@ -117,7 +121,7 @@ fun LiquidGlassBottomBar(
                 modifier = Modifier.fillMaxSize().selectableGroup(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                items.forEach { item ->
+                items.forEachIndexed { index, item ->
                     val tint = if (item.selected) {
                         MaterialTheme.colorScheme.primary
                     } else {
@@ -129,6 +133,8 @@ fun LiquidGlassBottomBar(
                             .fillMaxHeight()
                             .selectable(
                                 selected = item.selected,
+                                interactionSource = interactionSources[index],
+                                indication = null,
                                 onClick = item.onClick,
                                 role = Role.Tab
                             ),

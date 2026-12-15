@@ -217,11 +217,15 @@ class PrivacyPull internal constructor(
             initialValue = start,
             targetValue = target,
             animationSpec = motion.spring<Float>(
-                dampingRatio = 0.72f,
+                // The drawer opens with a little bounce, but settling back to either
+                // edge must not cross zero. In particular, a bottom overscroll returning
+                // from a negative value used to overshoot positive and flash the sync
+                // drawer open for a frame.
+                dampingRatio = 1f,
                 stiffness = Spring.StiffnessMedium
             )
         ) { value, _ ->
-            rawPull = value
+            rawPull = clampSettleValue(start, target, value)
         }
         rawPull = target
     }
@@ -235,6 +239,10 @@ class PrivacyPull internal constructor(
         return shelfMaxPx * softnessPx / (maxVisualPx - shelfMaxPx)
     }
 }
+
+/** Keeps a spring that settles to zero from crossing the zero line. */
+internal fun clampSettleValue(start: Float, target: Float, animated: Float): Float =
+    if (target == 0f && start <= 0f) animated.coerceAtMost(0f) else animated
 
 /**
  * Remembers one [PrivacyPull] and keeps its callbacks fresh without rebuilding the state:

@@ -85,6 +85,19 @@ class SettingsRepository(context: Context) {
         )
     }
 
+    val searchHistory: Flow<List<String>> = store.data.map { prefs ->
+        decodeSearchHistory(prefs[KEY_SEARCH_HISTORY])
+    }
+
+    suspend fun addSearchHistory(term: String) = store.edit { prefs ->
+        val current = decodeSearchHistory(prefs[KEY_SEARCH_HISTORY])
+        prefs[KEY_SEARCH_HISTORY] = encodeSearchHistory(mergeSearchHistory(current, term))
+    }
+
+    suspend fun clearSearchHistory() = store.edit { prefs ->
+        prefs.remove(KEY_SEARCH_HISTORY)
+    }
+
     suspend fun setThemeMode(mode: ThemeMode) = put(KEY_THEME, mode.name)
     suspend fun setDynamicColor(enabled: Boolean) = put(KEY_DYNAMIC_COLOR, enabled)
     suspend fun setVisualStyle(style: VisualStyle) = put(KEY_VISUAL_STYLE, style.name)
@@ -187,6 +200,7 @@ class SettingsRepository(context: Context) {
         val KEY_NOTE_LAYOUT = stringPreferencesKey("note_layout")
         /** 0.9.6: 设置 · 样式 → 悬浮按钮样式（默认 / 液态玻璃）。 */
         val KEY_FAB_STYLE = stringPreferencesKey("fab_style")
+        val KEY_SEARCH_HISTORY = stringPreferencesKey("search_history_v1")
         val KEY_COLOR_IN_EDITOR = booleanPreferencesKey("show_note_color_in_editor")
         val KEY_NOTE_DATES = stringPreferencesKey("note_date_display")
         val KEY_NOTE_LIST_TIME = stringPreferencesKey("note_list_time")
