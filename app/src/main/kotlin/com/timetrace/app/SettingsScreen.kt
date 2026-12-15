@@ -94,8 +94,10 @@ import com.timetrace.core.ui.theme.isHeavy
 import com.timetrace.feature.focus.FocusNotifications
 import com.timetrace.feature.sync.SyncRepository
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * The settings screens.
@@ -162,10 +164,12 @@ fun SettingsScreen(
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
             val message = runCatching {
-                val json = backupExporter.exportJson(appVersion)
-                context.contentResolver.openOutputStream(uri)?.use { out ->
-                    out.write(json.toByteArray(Charsets.UTF_8))
-                } ?: error("无法写入所选位置")
+                withContext(Dispatchers.IO) {
+                    val json = backupExporter.exportJson(appVersion)
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(json.toByteArray(Charsets.UTF_8))
+                    } ?: error("无法写入所选位置")
+                }
                 "备份已导出"
             }.getOrElse { "导出失败：" + (it.message ?: "未知错误") }
             snackbarHostState.showSnackbar(message)
@@ -180,10 +184,12 @@ fun SettingsScreen(
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
             val message = runCatching {
-                val text = context.contentResolver.openInputStream(uri)?.use { input ->
-                    input.readBytes().toString(Charsets.UTF_8)
-                } ?: error("无法读取所选文件")
-                val summary = backupImporter.import(text)
+                val summary = withContext(Dispatchers.IO) {
+                    val text = context.contentResolver.openInputStream(uri)?.use { input ->
+                        input.readBytes().toString(Charsets.UTF_8)
+                    } ?: error("无法读取所选文件")
+                    backupImporter.import(text)
+                }
                 "已恢复 " + summary.notes + " 条备忘" +
                     (if (summary.privateNotes > 0) "（其中私密 " + summary.privateNotes + " 条）" else "") +
                     "、" + summary.todos + " 条待办、" +
@@ -403,7 +409,7 @@ private fun ColumnScope.RootSection(
     )
     Text(
         text = "已实现：备忘录与文件夹、待办、提醒、专注番茄钟与联动、统计热力图、JSON 备份导入导出、坚果云手动同步。\n" +
-            "后续版本：桌面小组件、贴纸、动画与平板适配。",
+            "后续版本：桌面小组件、贴纸与平板适配。",
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)

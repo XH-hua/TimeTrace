@@ -146,7 +146,7 @@ fun BoxScope.FrostedTopChrome(
                 KyantGlassSurface(
                     state = backdrop,
                     shape = liquidShape,
-                    role = KyantGlassRole.CHROME,
+                    role = KyantGlassRole.TOP_CHROME,
                     modifier = Modifier.matchParentSize()
                 )
             } else {

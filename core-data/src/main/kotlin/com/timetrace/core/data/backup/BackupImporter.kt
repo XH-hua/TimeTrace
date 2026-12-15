@@ -4,6 +4,8 @@ import androidx.room.withTransaction
 import com.timetrace.core.data.local.TimeTraceDatabase
 import com.timetrace.core.data.local.entity.NoteTagCrossRef
 import com.timetrace.core.data.local.entity.TodoTagCrossRef
+import com.timetrace.core.data.local.entity.toDomain
+import com.timetrace.core.data.repository.TodoReminderScheduler
 import com.timetrace.core.data.security.VaultMeta
 import com.timetrace.core.data.security.VaultRepository
 
@@ -37,7 +39,8 @@ data class ImportSummary(
  */
 class BackupImporter(
     private val database: TimeTraceDatabase,
-    private val vault: VaultRepository? = null
+    private val vault: VaultRepository? = null,
+    private val todoReminders: TodoReminderScheduler? = null
 ) {
 
     suspend fun import(json: String): ImportSummary {
@@ -57,11 +60,21 @@ class BackupImporter(
         // Absent in version-1 files and in version-2 files written without 隐私备忘录.
         val vaultMeta = (root.fields["vault"] as? JsonValue.Obj)?.let { parseVaultMeta(it) }
 
+        // Alarms live outside Room, so replacing the table does not remove them. Keep the
+        // ids that existed before the swap, then reconcile them only after the database
+        // transaction succeeded. A failed import therefore leaves the live alarms intact.
+        val oldReminderIds = database.todoDao().pendingReminders().map { it.id }
         val summary = database.withTransaction { replaceEverything(root) }
 
         // Only once the rows are in place: the vault that wraps them has to describe the
         // same key material, otherwise every private memo in the restore is unreadable.
         if (vaultMeta != null) vault?.adoptFromBackup(vaultMeta)
+        todoReminders?.let { scheduler ->
+            oldReminderIds.forEach(scheduler::cancel)
+            database.todoDao().pendingReminders()
+                .map { it.toDomain() }
+                .forEach(scheduler::schedule)
+        }
         return summary
     }
 

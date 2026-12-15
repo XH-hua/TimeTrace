@@ -416,7 +416,7 @@ private fun AppShell(container: AppContainer, syncRepository: SyncRepository) {
                             .onGloballyPositioned { barOriginInRoot = it.positionInRoot() }
                             .glassLip(if (frosted) chromeHairlineOrNull() else null)
                     ) {
-                        if (frosted && blurRadius != null) {
+                        if (frosted) {
                             FrostedFill(
                                 state = backdrop,
                                 panelOriginInRoot = barOriginInRoot,
@@ -557,6 +557,7 @@ private fun AppShell(container: AppContainer, syncRepository: SyncRepository) {
                         noteRepository = container.notes,
                         todoRepository = container.todos,
                         tagRepository = container.tags,
+                        settingsRepository = container.settings,
                         onOpenNote = { id -> navController.navigate(Routes.noteEditor(id)) },
                         onOpenTodo = { id -> navController.navigate(Routes.todoEditor(id, TimeUtils.today())) },
                         onBack = { navController.popBackStack() }

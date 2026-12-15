@@ -52,6 +52,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.timetrace.core.data.repository.NoteRepository
 import com.timetrace.core.data.repository.TagRepository
 import com.timetrace.core.data.repository.TodoRepository
+import com.timetrace.core.data.settings.SettingsRepository
 import com.timetrace.core.data.util.TimeUtils
 import com.timetrace.core.ui.components.EmptyState
 import com.timetrace.core.ui.components.HighlightedText
@@ -65,12 +66,13 @@ fun SearchScreen(
     noteRepository: NoteRepository,
     todoRepository: TodoRepository,
     tagRepository: TagRepository,
+    settingsRepository: SettingsRepository,
     onOpenNote: (String) -> Unit,
     onOpenTodo: (String) -> Unit,
     onBack: () -> Unit
 ) {
     val viewModel = rememberViewModel {
-        SearchViewModel(noteRepository, todoRepository, tagRepository)
+        SearchViewModel(noteRepository, todoRepository, tagRepository, settingsRepository)
     }
     val query by viewModel.query.collectAsStateWithLifecycle()
     val filter by viewModel.filter.collectAsStateWithLifecycle()

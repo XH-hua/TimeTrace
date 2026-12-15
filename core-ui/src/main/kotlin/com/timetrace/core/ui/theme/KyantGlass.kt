@@ -5,8 +5,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.GraphicsLayerScope
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.layer.drawLayer
@@ -19,10 +22,13 @@ import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.effects.vibrancy
+import com.kyant.backdrop.highlight.Highlight
+import com.kyant.backdrop.shadow.Shadow
 
 /** The three distinct glass bodies used by Kyant0/AndroidLiquidGlass. */
 enum class KyantGlassRole {
     CHROME,
+    TOP_CHROME,
     SELECTED_TAB,
     FLOATING_BUTTON
 }
@@ -46,10 +52,12 @@ fun KyantGlassSurface(
 ) {
     val backdrop = rememberRecordedBackdrop(state)
     val surface = when (role) {
-        KyantGlassRole.CHROME -> MaterialTheme.colorScheme.surface.copy(alpha = 0.40f)
+        KyantGlassRole.CHROME,
+        KyantGlassRole.TOP_CHROME -> MaterialTheme.colorScheme.surface.copy(alpha = 0.40f)
         KyantGlassRole.SELECTED_TAB -> MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
         KyantGlassRole.FLOATING_BUTTON -> MaterialTheme.colorScheme.surface.copy(alpha = 0.28f)
     }
+    val bottomEdge = MaterialTheme.colorScheme.outline.copy(alpha = 0.24f)
 
     Box(
         modifier = modifier.drawBackdrop(
@@ -57,7 +65,8 @@ fun KyantGlassSurface(
             shape = { shape },
             effects = {
                 when (role) {
-                    KyantGlassRole.CHROME -> {
+                    KyantGlassRole.CHROME,
+                    KyantGlassRole.TOP_CHROME -> {
                         vibrancy()
                         blur(8.dp.toPx())
                         lens(
@@ -86,7 +95,47 @@ fun KyantGlassSurface(
                     }
                 }
             },
-            onDrawSurface = { drawRect(surface) }
+            // The library's default specular rim outlines every edge. A top chrome
+            // touches the top of the window, so that turns into a visible frame around
+            // the status bar. The bottom bar keeps the rim; the top bar gets one explicit
+            // hairline along its rounded lower edge only.
+            highlight = if (role == KyantGlassRole.TOP_CHROME) {
+                null
+            } else {
+                { Highlight.Default }
+            },
+            shadow = if (role == KyantGlassRole.TOP_CHROME) {
+                null
+            } else {
+                { Shadow.Default }
+            },
+            onDrawSurface = { drawRect(surface) },
+            onDrawFront = if (role == KyantGlassRole.TOP_CHROME) {
+                {
+                    val cornerPx = 28.dp.toPx()
+                    val strokePx = 1.dp.toPx()
+                    val half = strokePx / 2f
+                    val path = Path().apply {
+                        moveTo(half, size.height - cornerPx)
+                        arcTo(
+                            rect = Rect(half, size.height - cornerPx * 2f + half, cornerPx * 2f - half, size.height - half),
+                            startAngleDegrees = 180f,
+                            sweepAngleDegrees = -90f,
+                            forceMoveTo = false
+                        )
+                        lineTo(size.width - cornerPx, size.height - half)
+                        arcTo(
+                            rect = Rect(size.width - cornerPx * 2f + half, size.height - cornerPx * 2f + half, size.width - half, size.height - half),
+                            startAngleDegrees = 90f,
+                            sweepAngleDegrees = -90f,
+                            forceMoveTo = false
+                        )
+                    }
+                    drawPath(path, bottomEdge, style = Stroke(width = strokePx))
+                }
+            } else {
+                null
+            }
         )
     )
 }

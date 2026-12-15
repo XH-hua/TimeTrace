@@ -8,6 +8,7 @@ import com.timetrace.core.data.model.Todo
 import com.timetrace.core.data.repository.NoteRepository
 import com.timetrace.core.data.repository.TagRepository
 import com.timetrace.core.data.repository.TodoRepository
+import com.timetrace.core.data.settings.SettingsRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -18,6 +19,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 
 /** Result filter on the search screen: 筛选器 · 类型 from the design doc. */
 enum class SearchFilter { ALL, NOTES, TODOS }
@@ -48,7 +50,8 @@ data class SearchResults(
 class SearchViewModel(
     noteRepository: NoteRepository,
     todoRepository: TodoRepository,
-    tagRepository: TagRepository
+    tagRepository: TagRepository,
+    private val settingsRepository: SettingsRepository
 ) : ViewModel() {
 
     private val _query = MutableStateFlow("")
@@ -57,8 +60,8 @@ class SearchViewModel(
     private val _filter = MutableStateFlow(SearchFilter.ALL)
     val filter: StateFlow<SearchFilter> = _filter.asStateFlow()
 
-    private val _history = MutableStateFlow<List<String>>(emptyList())
-    val history: StateFlow<List<String>> = _history.asStateFlow()
+    val history: StateFlow<List<String>> = settingsRepository.searchHistory
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     /** Tag the results are narrowed to; null means every tag. */
     private val _tag = MutableStateFlow<String?>(null)
@@ -109,10 +112,12 @@ class SearchViewModel(
     fun commitQuery(term: String = _query.value) {
         val q = term.trim()
         if (q.isEmpty()) return
-        _history.value = (listOf(q) + _history.value.filterNot { it == q }).take(10)
+        viewModelScope.launch { settingsRepository.addSearchHistory(q) }
     }
 
-    fun clearHistory() { _history.value = emptyList() }
+    fun clearHistory() {
+        viewModelScope.launch { settingsRepository.clearSearchHistory() }
+    }
 
     fun useHistory(term: String) {
         _query.value = term
