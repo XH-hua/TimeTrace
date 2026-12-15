@@ -17,20 +17,17 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Archive
-import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material.icons.filled.PushPin
-import androidx.compose.material.icons.filled.Unarchive
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Archive
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.outlined.Unarchive
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -65,6 +62,8 @@ import com.timetrace.core.data.settings.NoteDateDisplay
 import com.timetrace.core.data.settings.SettingsRepository
 import com.timetrace.core.data.util.TimeUtils
 import com.timetrace.core.ui.components.AppSnackbarHost
+import com.timetrace.core.ui.components.AppActionSheet
+import com.timetrace.core.ui.components.AppActionSheetItem
 import com.timetrace.core.ui.components.ConfirmDialog
 import com.timetrace.core.ui.components.EmptyState
 import com.timetrace.core.ui.theme.NoteColorMarks
@@ -151,14 +150,14 @@ fun PrivateEditorScreen(
                 },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.Filled.ArrowBack, contentDescription = "返回")
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回")
                     }
                 },
                 actions = {
                     if (loadState == PrivateEditorViewModel.LoadState.READY) {
                         IconButton(onClick = viewModel::togglePin, enabled = !locked) {
                             Icon(
-                                Icons.Filled.PushPin,
+                                Icons.Outlined.PushPin,
                                 contentDescription = if (isPinned) "取消置顶" else "置顶",
                                 tint = if (isPinned) MaterialTheme.colorScheme.primary
                                 else MaterialTheme.colorScheme.onSurfaceVariant
@@ -169,45 +168,13 @@ fun PrivateEditorScreen(
                             enabled = !locked
                         ) {
                             Icon(
-                                Icons.Filled.Palette,
+                                Icons.Outlined.Palette,
                                 contentDescription = if (hasColor) "颜色标记（已设置）" else "颜色标记",
                                 tint = if (showColorMark) colorMark else LocalContentColor.current
                             )
                         }
-                        Box {
-                            IconButton(onClick = { menuOpen = true }, enabled = !locked) {
-                                Icon(Icons.Filled.MoreVert, contentDescription = "更多")
-                            }
-                            DropdownMenu(
-                                expanded = menuOpen,
-                                onDismissRequest = { menuOpen = false }
-                            ) {
-                                DropdownMenuItem(
-                                    text = { Text(currentFolderName?.let { "文件夹：$it" } ?: "移动到文件夹") },
-                                    leadingIcon = { Icon(Icons.Filled.Folder, contentDescription = null) },
-                                    onClick = { menuOpen = false; showFolderPicker = true }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(if (isArchived) "取消归档" else "归档") },
-                                    leadingIcon = {
-                                        Icon(
-                                            if (isArchived) Icons.Filled.Unarchive else Icons.Filled.Archive,
-                                            contentDescription = null
-                                        )
-                                    },
-                                    onClick = { menuOpen = false; viewModel.setArchived(!isArchived) }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("移入回收站") },
-                                    leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null) },
-                                    onClick = { menuOpen = false; confirmDelete = true }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text("取消私密") },
-                                    leadingIcon = { Icon(Icons.Filled.Lock, contentDescription = null) },
-                                    onClick = { menuOpen = false; confirmMakePublic = true }
-                                )
-                            }
+                        IconButton(onClick = { menuOpen = true }, enabled = !locked) {
+                            Icon(Icons.Outlined.MoreVert, contentDescription = "更多")
                         }
                     }
                 },
@@ -340,7 +307,7 @@ fun PrivateEditorScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        Icons.Filled.Folder,
+                        Icons.Outlined.Folder,
                         contentDescription = null,
                         modifier = Modifier.size(14.dp),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant
@@ -390,6 +357,41 @@ fun PrivateEditorScreen(
                 viewModel.makePublic { success -> if (success) onBack() }
             },
             onDismiss = { confirmMakePublic = false }
+        )
+    }
+
+    if (menuOpen) {
+        AppActionSheet(
+            title = "私密备忘操作",
+            subtitle = "这些操作不会把正文移出本机加密区",
+            onDismiss = { menuOpen = false },
+            items = listOf(
+                AppActionSheetItem(
+                    title = currentFolderName?.let { "文件夹：$it" } ?: "移动到文件夹",
+                    supportingText = "只修改分类，不改变私密内容",
+                    icon = Icons.Outlined.Folder,
+                    onClick = { showFolderPicker = true }
+                ),
+                AppActionSheetItem(
+                    title = if (isArchived) "取消归档" else "归档",
+                    supportingText = if (isArchived) "回到私密备忘列表" else "从私密备忘列表收起",
+                    icon = if (isArchived) Icons.Outlined.Unarchive else Icons.Outlined.Archive,
+                    onClick = { viewModel.setArchived(!isArchived) }
+                ),
+                AppActionSheetItem(
+                    title = "移入回收站",
+                    supportingText = "进入隐私回收站，可以稍后恢复",
+                    icon = Icons.Outlined.Delete,
+                    destructive = true,
+                    onClick = { confirmDelete = true }
+                ),
+                AppActionSheetItem(
+                    title = "取消私密",
+                    supportingText = "取消加密并移回普通备忘列表",
+                    icon = Icons.Outlined.Lock,
+                    onClick = { confirmMakePublic = true }
+                )
+            )
         )
     }
 }
@@ -459,7 +461,7 @@ private fun ColorPickerRow(current: NoteColor, onPick: (NoteColor) -> Unit) {
             ) {
                 if (index == 0) {
                     Icon(
-                        Icons.Filled.Close,
+                        Icons.Outlined.Close,
                         contentDescription = "无颜色",
                         modifier = Modifier.size(12.dp),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant

@@ -25,18 +25,17 @@ import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Sort
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Archive
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.PushPin
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Unarchive
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Archive
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Unarchive
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.DropdownMenu
@@ -252,7 +251,7 @@ fun NoteListScreen(
                 onClick = { onCreateNote((folderFilter as? FolderFilter.In)?.folderId) },
                 modifier = Modifier.padding(bottom = bottomInset)
             ) {
-                Icon(Icons.Filled.Add, contentDescription = "新建笔记")
+                Icon(Icons.Outlined.Add, contentDescription = "新建笔记")
             }
         },
         snackbarHost = { AppSnackbarHost(snackbarHostState) }
@@ -277,14 +276,14 @@ fun NoteListScreen(
                         ),
                         actions = {
                             IconButton(onClick = onOpenSearch) {
-                                Icon(Icons.Filled.Search, contentDescription = "搜索")
+                                Icon(Icons.Outlined.Search, contentDescription = "搜索")
                             }
                             // 隐私备忘录 has no icon any more: it is entered by pulling the
                             // list down a little (see the nested-scroll connection below).
                             // Keeping a visible lock would advertise that private memos exist
                             // to anyone glancing at the screen.
                             IconButton(onClick = onOpenSettings) {
-                                Icon(Icons.Filled.Settings, contentDescription = "设置")
+                                Icon(Icons.Outlined.Settings, contentDescription = "设置")
                             }
                         }
                     )
@@ -505,29 +504,29 @@ fun NoteListScreen(
             title = { Text(note.displayTitle, maxLines = 1) },
             text = {
                 Column {
-                    ActionRow(if (note.isPinned) "取消置顶" else "置顶", Icons.Filled.PushPin) {
+                    ActionRow(if (note.isPinned) "取消置顶" else "置顶", Icons.Outlined.PushPin) {
                         viewModel.togglePin(note.id); selected = null
                     }
                     // Sealing the text is what makes the memo disappear from this list, so
                     // the prompt when the vault is locked comes from the ViewModel — a
                     // locked vault and a failed seal mean the same thing to the user.
-                    ActionRow("设为私密", Icons.Filled.Lock) {
+                    ActionRow("设为私密", Icons.Outlined.Lock) {
                         viewModel.makePrivate(note.id); selected = null
                     }
-                    ActionRow(if (note.isArchived) "取消归档" else "归档", if (note.isArchived) Icons.Filled.Unarchive else Icons.Filled.Archive) {
+                    ActionRow(if (note.isArchived) "取消归档" else "归档", if (note.isArchived) Icons.Outlined.Unarchive else Icons.Outlined.Archive) {
                         viewModel.setArchived(note.id, !note.isArchived); selected = null
                     }
-                    ActionRow("移动到文件夹", Icons.Filled.Folder) {
+                    ActionRow("移动到文件夹", Icons.Outlined.Folder) {
                         movingNote = note; selected = null
                     }
-                    ActionRow("转为待办", Icons.Filled.Add) {
+                    ActionRow("转为待办", Icons.Outlined.Add) {
                         scope.launch {
                             todoRepository.createFromNote(note)
                             snackbarHostState.showSnackbar("已转为今日待办")
                         }
                         selected = null
                     }
-                    ActionRow("移入回收站", Icons.Filled.Delete) {
+                    ActionRow("移入回收站", Icons.Outlined.Delete) {
                         pendingDelete = note
                         selected = null
                     }
@@ -645,7 +644,7 @@ private fun FolderChipRow(
             AssistChip(
                 onClick = onCreate,
                 label = { Text("新建") },
-                leadingIcon = { Icon(Icons.Filled.Add, contentDescription = null) }
+                leadingIcon = { Icon(Icons.Outlined.Add, contentDescription = null) }
             )
         }
 
@@ -721,7 +720,7 @@ private fun MenuLabel(text: String) {
 /** A tick against the option currently in force, nothing against the rest. */
 private fun checkIf(selected: Boolean): (@Composable () -> Unit)? {
     if (!selected) return null
-    val mark: @Composable () -> Unit = { Icon(Icons.Filled.Check, contentDescription = null) }
+    val mark: @Composable () -> Unit = { Icon(Icons.Outlined.Check, contentDescription = null) }
     return mark
 }
 

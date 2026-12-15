@@ -20,16 +20,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Archive
-import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material.icons.filled.PushPin
-import androidx.compose.material.icons.filled.Unarchive
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Archive
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.outlined.Unarchive
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -141,7 +141,7 @@ fun NoteEditorScreen(
                 },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.Filled.ArrowBack, contentDescription = "返回")
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回")
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -150,7 +150,7 @@ fun NoteEditorScreen(
                 actions = {
                     IconButton(onClick = viewModel::togglePin) {
                         Icon(
-                            Icons.Filled.PushPin,
+                            Icons.Outlined.PushPin,
                             contentDescription = if (isPinned) "取消置顶" else "置顶",
                             tint = if (isPinned) MaterialTheme.colorScheme.primary
                             else MaterialTheme.colorScheme.onSurfaceVariant
@@ -158,19 +158,19 @@ fun NoteEditorScreen(
                     }
                     IconButton(onClick = { showColors = !showColors }) {
                         Icon(
-                            Icons.Filled.Palette,
+                            Icons.Outlined.Palette,
                             contentDescription = if (hasColor) "颜色标记（已设置）" else "颜色标记",
                             tint = if (showColorMark) colorMark else LocalContentColor.current
                         )
                     }
                     Box {
                         IconButton(onClick = { menuOpen = true }) {
-                            Icon(Icons.Filled.MoreVert, contentDescription = "更多")
+                            Icon(Icons.Outlined.MoreVert, contentDescription = "更多")
                         }
                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                             DropdownMenuItem(
                                 text = { Text("添加标签") },
-                                leadingIcon = { Icon(Icons.Filled.Add, contentDescription = null) },
+                                leadingIcon = { Icon(Icons.Outlined.Add, contentDescription = null) },
                                 onClick = { menuOpen = false; showTagDialog = true }
                             )
                             DropdownMenuItem(
@@ -180,14 +180,14 @@ fun NoteEditorScreen(
                                             ?: "移动到文件夹"
                                     )
                                 },
-                                leadingIcon = { Icon(Icons.Filled.Folder, contentDescription = null) },
+                                leadingIcon = { Icon(Icons.Outlined.Folder, contentDescription = null) },
                                 onClick = { menuOpen = false; showFolderPicker = true }
                             )
                             DropdownMenuItem(
                                 text = { Text(if (isArchived) "取消归档" else "归档") },
                                 leadingIcon = {
                                     Icon(
-                                        if (isArchived) Icons.Filled.Unarchive else Icons.Filled.Archive,
+                                        if (isArchived) Icons.Outlined.Unarchive else Icons.Outlined.Archive,
                                         contentDescription = null
                                     )
                                 },
@@ -195,7 +195,7 @@ fun NoteEditorScreen(
                             )
                             DropdownMenuItem(
                                 text = { Text("转为待办") },
-                                leadingIcon = { Icon(Icons.Filled.Add, contentDescription = null) },
+                                leadingIcon = { Icon(Icons.Outlined.Add, contentDescription = null) },
                                 onClick = {
                                     menuOpen = false
                                     viewModel.convertToTodo { todoId -> onTodoCreated(todoId) }
@@ -203,7 +203,7 @@ fun NoteEditorScreen(
                             )
                             DropdownMenuItem(
                                 text = { Text("移入回收站") },
-                                leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null) },
+                                leadingIcon = { Icon(Icons.Outlined.Delete, contentDescription = null) },
                                 onClick = { menuOpen = false; confirmDelete = true }
                             )
                         }
@@ -253,7 +253,7 @@ fun NoteEditorScreen(
                                 modifier = Modifier.size(24.dp)
                             ) {
                                 Icon(
-                                    Icons.Filled.Close,
+                                    Icons.Outlined.Close,
                                     contentDescription = "移除标签",
                                     modifier = Modifier.size(14.dp)
                                 )
@@ -305,7 +305,7 @@ fun NoteEditorScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
-                    Icons.Filled.Folder,
+                    Icons.Outlined.Folder,
                     contentDescription = null,
                     modifier = Modifier.size(14.dp),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant
@@ -433,7 +433,7 @@ private fun ColorPickerRow(current: NoteColor, onPick: (NoteColor) -> Unit) {
             ) {
                 if (index == 0) {
                     Icon(
-                        Icons.Filled.Close,
+                        Icons.Outlined.Close,
                         contentDescription = "无颜色",
                         modifier = Modifier.size(12.dp),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant

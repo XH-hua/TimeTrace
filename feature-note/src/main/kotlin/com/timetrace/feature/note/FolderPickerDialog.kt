@@ -11,7 +11,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -82,7 +82,7 @@ private fun FolderOptionRow(label: String, selected: Boolean, onClick: () -> Uni
     ) {
         Text(text = label, modifier = Modifier.weight(1f))
         if (selected) {
-            Icon(Icons.Filled.Check, contentDescription = "当前", modifier = Modifier.size(16.dp))
+            Icon(Icons.Outlined.Check, contentDescription = "当前", modifier = Modifier.size(16.dp))
         }
     }
 }

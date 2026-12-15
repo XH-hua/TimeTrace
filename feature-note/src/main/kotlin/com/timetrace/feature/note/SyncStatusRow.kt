@@ -9,8 +9,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CloudDone
-import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.outlined.CloudDone
+import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -60,7 +60,7 @@ internal fun SyncStatusRow(
         unsynced > 0 -> LocalDynamicAccent.current ?: MaterialTheme.colorScheme.error
         else -> MaterialTheme.colorScheme.primary
     }
-    val icon = if (unsynced > 0) Icons.Filled.CloudUpload else Icons.Filled.CloudDone
+    val icon = if (unsynced > 0) Icons.Outlined.CloudUpload else Icons.Outlined.CloudDone
 
     Row(
         modifier = modifier

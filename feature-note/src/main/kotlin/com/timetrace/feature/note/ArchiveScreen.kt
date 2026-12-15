@@ -12,9 +12,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Archive
-import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.Unarchive
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Archive
+import androidx.compose.material.icons.outlined.Unarchive
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -66,7 +66,7 @@ fun ArchiveScreen(
                 title = { Text("归档") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.Filled.ArrowBack, contentDescription = "返回")
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回")
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -89,7 +89,7 @@ fun ArchiveScreen(
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center
                 ) {
-                    EmptyState(icon = Icons.Filled.Archive, title = "没有归档的备忘")
+                    EmptyState(icon = Icons.Outlined.Archive, title = "没有归档的备忘")
                 }
             } else {
                 LazyColumn(
@@ -129,7 +129,7 @@ fun ArchiveScreen(
                                 )
                             }
                             IconButton(onClick = { viewModel.unarchive(note.id) }) {
-                                Icon(Icons.Filled.Unarchive, contentDescription = "取消归档")
+                                Icon(Icons.Outlined.Unarchive, contentDescription = "取消归档")
                             }
                         }
                         HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
