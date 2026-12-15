@@ -28,6 +28,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -118,22 +119,26 @@ class PrivacyViewModel(
      */
     @OptIn(ExperimentalCoroutinesApi::class)
     val notes: StateFlow<List<Note>> =
-        combine(
-            _filter,
-            _query,
-            vault.state,
-            preferences.map { it.noteSort }.distinctUntilChanged()
-        ) { filter, query, state, sort ->
-            ListRequest(filter, query.trim(), state.status, sort)
-        }.flatMapLatest { request ->
-            if (request.status != VaultStatus.Unlocked) {
+        combine(_filter, vault.state) { filter, state -> filter to state.status }
+            .flatMapLatest { (filter, status) ->
+                if (status != VaultStatus.Unlocked) {
                 flowOf(emptyList())
-            } else when (request.filter) {
-                PrivacyFilter.TRASH -> privateNotes.observeTrash()
-                PrivacyFilter.NOTES ->
-                    source(request.query).map { list -> sortedForDisplay(list, request.sort) }
+                } else when (filter) {
+                    // Only switching the outer filter needs an eager clear. Query and sort
+                    // changes stay inside the notes branch, so typing does not flash an empty
+                    // state between Room emissions.
+                    PrivacyFilter.TRASH -> privateNotes.observeTrash().clearOnSubscription()
+                    PrivacyFilter.NOTES -> combine(
+                        _query,
+                        preferences.map { it.noteSort }.distinctUntilChanged()
+                    ) { query, sort ->
+                        NoteQuery(query.trim(), sort)
+                    }.distinctUntilChanged().flatMapLatest { request ->
+                        source(request.query).map { list -> sortedForDisplay(list, request.sort) }
+                    }
+                }
             }
-        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** The read model behind the notes view: everything, or the pinyin-aware search result. */
     private fun source(query: String): Flow<List<Note>> =
@@ -157,10 +162,8 @@ class PrivacyViewModel(
         return notes.sortedWith(compareByDescending<Note> { it.isPinned }.then(order))
     }
 
-    private data class ListRequest(
-        val filter: PrivacyFilter,
+    private data class NoteQuery(
         val query: String,
-        val status: VaultStatus,
         val sort: NoteSort
     )
 
@@ -283,3 +286,12 @@ class PrivacyViewModel(
         if (!ok) _messages.tryEmit("指纹解锁失败，请用口令解锁")
     }
 }
+
+/**
+ * flatMapLatest keeps the last value while a newly selected source is still loading. The
+ * recycle bin and the active-note list are mutually exclusive views, so retaining one across
+ * that handoff briefly paints deleted rows in the wrong tab. Emitting an empty list on every
+ * subscription closes that window before Room supplies the first row of the new query.
+ */
+internal fun <T> Flow<List<T>>.clearOnSubscription(): Flow<List<T>> =
+    onStart { emit(emptyList()) }
