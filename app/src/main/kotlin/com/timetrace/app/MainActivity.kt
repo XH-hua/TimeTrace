@@ -102,6 +102,7 @@ import com.timetrace.feature.focus.FocusScreen
 import com.timetrace.feature.note.ArchiveScreen
 import com.timetrace.feature.note.NoteEditorScreen
 import com.timetrace.feature.note.NoteListScreen
+import com.timetrace.feature.note.FolderManagerScreen
 import com.timetrace.feature.note.NoteTrashScreen
 import com.timetrace.feature.note.PrivacyScreen
 import com.timetrace.feature.note.PrivateEditorScreen
@@ -510,8 +511,13 @@ private fun AppShell(container: AppContainer, syncRepository: SyncRepository) {
                         onCreateNote = { folderId -> navController.navigate(Routes.noteEditor(null, folderId)) },
                         onOpenSearch = { navController.navigate(Routes.NOTE_SEARCH) },
                         onOpenPrivacy = { navController.navigate(Routes.PRIVACY) },
-                        onOpenSettings = { navController.navigate(Routes.SETTINGS) }
+                        onOpenSettings = { navController.navigate(Routes.SETTINGS) },
+                        onOpenFolderManager = { navController.navigate(Routes.FOLDER_MANAGER) }
                     )
+                }
+
+                composable(Routes.FOLDER_MANAGER) {
+                    FolderManagerScreen(container.folders) { navController.popBackStack() }
                 }
 
                 composable(

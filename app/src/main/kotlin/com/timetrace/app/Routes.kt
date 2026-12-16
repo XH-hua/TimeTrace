@@ -12,6 +12,7 @@ object Routes {
     const val NOTE_SEARCH = "note_search"
     const val NOTE_TRASH = "note_trash"
     const val NOTE_ARCHIVE = "note_archive"
+    const val FOLDER_MANAGER = "folder_manager"
     const val PRIVACY = "privacy"
     const val PRIVATE_EDITOR = "private_editor"
     const val TODO_TRASH = "todo_trash"
