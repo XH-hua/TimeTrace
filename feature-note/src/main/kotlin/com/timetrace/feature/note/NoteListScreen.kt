@@ -31,6 +31,7 @@ import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Search
@@ -120,6 +121,7 @@ fun NoteListScreen(
     onCreateNote: (folderId: String?) -> Unit,
     onOpenSearch: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenFolderManager: () -> Unit,
     onOpenPrivacy: () -> Unit
 ) {
     val viewModel = rememberViewModel {
@@ -278,6 +280,9 @@ fun NoteListScreen(
                             IconButton(onClick = onOpenSearch) {
                                 Icon(Icons.Outlined.Search, contentDescription = "搜索")
                             }
+                            IconButton(onClick = onOpenFolderManager) {
+                                Icon(Icons.Outlined.FolderOpen, contentDescription = "文件夹")
+                            }
                             // 隐私备忘录 has no icon any more: it is entered by pulling the
                             // list down a little (see the nested-scroll connection below).
                             // Keeping a visible lock would advertise that private memos exist
@@ -315,9 +320,7 @@ fun NoteListScreen(
                         folders = folders,
                         filter = folderFilter,
                         onSelect = viewModel::setFolderFilter,
-                        onCreate = { folderPrompt = FolderPrompt.Create },
-                        onRename = { folderPrompt = FolderPrompt.Rename(it.id, it.name) },
-                        onDelete = { pendingFolderDelete = it }
+                        onCreate = { folderPrompt = FolderPrompt.Create }
                     )
                 }
             ) {
@@ -603,15 +606,13 @@ private fun ActionRow(
     }
 }
 
-/** 全部 / 未分类 / each folder / 新建. Long-press free management lives in the row below. */
+/** Folder chips are for filtering; management lives on its own page. */
 @Composable
 private fun FolderChipRow(
     folders: List<Folder>,
     filter: FolderFilter,
     onSelect: (FolderFilter) -> Unit,
-    onCreate: () -> Unit,
-    onRename: (Folder) -> Unit,
-    onDelete: (Folder) -> Unit
+    onCreate: () -> Unit
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
@@ -648,29 +649,6 @@ private fun FolderChipRow(
             )
         }
 
-        // Rename / delete only appear while a folder is selected: keeping them off the
-        // chips avoids fighting the chip's own click with a long-press.
-        val current = (filter as? FolderFilter.In)?.let { selected ->
-            folders.firstOrNull { it.id == selected.folderId }
-        }
-        if (current != null) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 12.dp, end = 12.dp, bottom = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "文件夹「" + current.name + "」",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f)
-                )
-                TextButton(onClick = { onRename(current) }) { Text("重命名") }
-                TextButton(onClick = { onDelete(current) }) { Text("删除") }
-            }
-        }
     }
 }
 
@@ -681,7 +659,7 @@ private sealed interface FolderPrompt {
 }
 
 @Composable
-private fun FolderNameDialog(
+fun FolderNameDialog(
     title: String,
     initial: String,
     onDismiss: () -> Unit,

@@ -46,6 +46,9 @@ interface NoteDao {
     @Query("SELECT COUNT(*) FROM notes WHERE isDeleted = 1 AND isPrivate = 0")
     fun observeTrashCount(): Flow<Int>
 
+    @Query("SELECT COUNT(*) FROM notes WHERE folderId = :folderId AND isDeleted = 0 AND isArchived = 0 AND isPrivate = 0")
+    fun observeFolderNoteCount(folderId: String): Flow<Int>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(note: NoteEntity)
 
