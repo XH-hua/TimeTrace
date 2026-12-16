@@ -466,7 +466,7 @@ private fun ColumnScope.DebugSection(
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
     )
 
-    Box(modifier = Modifier.fillMaxWidth()) {
+    if (settings.visualStyle == VisualStyle.GLASS) Box(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.fillMaxWidth()) {
             HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
             SectionHeader(title = "模糊实现")
@@ -590,6 +590,13 @@ private fun ColumnScope.DebugSection(
                 )
             }
         }
+    } else {
+        Text(
+            text = "当前主题没有可调的玻璃栏参数。切换到「毛玻璃」后，这里会显示对应的调试选项。",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+        )
     }
 
     if (showDisclaimer) {

@@ -8,6 +8,9 @@ import com.timetrace.core.data.model.Folder
 import com.timetrace.core.data.util.Ids
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.flatMapLatest
 
 /**
  * Folders are single-level and a memo belongs to at most one of them, which keeps "move"
@@ -20,6 +23,27 @@ class FolderRepository(
 
     fun observeAll(): Flow<List<Folder>> =
         folderDao.observeAll().map { rows -> rows.map { it.toDomain() } }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun observeNoteCounts(): Flow<Map<String, Int>> =
+        observeAll().flatMapLatest { folders ->
+            if (folders.isEmpty()) kotlinx.coroutines.flow.flowOf(emptyMap())
+            else combine(folders.map { folder -> noteDao.observeFolderNoteCount(folder.id) }) { counts ->
+                folders.mapIndexed { index, folder -> folder.id to counts[index] }.toMap()
+            }
+        }
+
+    suspend fun togglePinned(id: String) {
+        val folders = all()
+        val current = folders.firstOrNull { it.id == id } ?: return
+        val pinned = folders.filter { it.sortOrder < 0 }.sortedBy { it.sortOrder }
+        val now = System.currentTimeMillis()
+        if (current.sortOrder < 0) {
+            folderDao.setSortOrder(id, 0, now)
+        } else {
+            folderDao.setSortOrder(id, -(pinned.size + 1), now)
+        }
+    }
 
     suspend fun all(): List<Folder> = folderDao.all().map { it.toDomain() }
 

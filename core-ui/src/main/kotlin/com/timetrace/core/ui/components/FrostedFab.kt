@@ -86,7 +86,9 @@ fun FrostedFab(
     Box(
         modifier = modifier
             .graphicsLayer {
-                alpha = arrival
+                // Fading a backdrop-sampling surface as one offscreen layer exposes its
+                // rectangular render target against transparency (black on some GPUs).
+                // Keep the glass surface fully opaque and animate its arrival geometrically.
                 val scale = 0.72f + 0.28f * arrival
                 scaleX = scale
                 scaleY = scale

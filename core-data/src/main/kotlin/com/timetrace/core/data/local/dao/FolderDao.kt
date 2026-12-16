@@ -32,6 +32,9 @@ interface FolderDao {
     @Query("UPDATE folders SET name = :name, updatedAt = :now, isDirty = 1 WHERE id = :id")
     suspend fun rename(id: String, name: String, now: Long)
 
+    @Query("UPDATE folders SET sortOrder = :sortOrder, updatedAt = :now, isDirty = 1 WHERE id = :id")
+    suspend fun setSortOrder(id: String, sortOrder: Int, now: Long)
+
     @Query("UPDATE folders SET isDeleted = 1, deletedAt = :now, updatedAt = :now, isDirty = 1 WHERE id = :id")
     suspend fun softDelete(id: String, now: Long)
 
