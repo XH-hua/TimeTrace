@@ -5,6 +5,7 @@ object Routes {
     const val NOTES = "notes"
     const val TODOS = "todos"
     const val FOCUS = "focus"
+    const val FOCUS_HISTORY = "focus_history"
     const val STATS = "stats"
     const val SETTINGS = "settings"
 
@@ -18,6 +19,7 @@ object Routes {
     const val TODO_TRASH = "todo_trash"
     const val TODO_EDITOR = "todo_editor"
 
+    const val ARG_BODY_OFFSET = "bodyOffset"
     const val ARG_NOTE_ID = "noteId"
     const val ARG_TODO_ID = "todoId"
     const val ARG_DATE = "date"
@@ -27,9 +29,10 @@ object Routes {
 
     val tabs = listOf(NOTES, TODOS, FOCUS, STATS)
 
-    fun noteEditor(noteId: String?, folderId: String? = null): String {
+    fun noteEditor(noteId: String?, folderId: String? = null, bodyOffset: Int? = null): String {
         val params = buildList {
             if (noteId != null) add("$ARG_NOTE_ID=$noteId")
+            if (noteId != null && bodyOffset != null) add("$ARG_BODY_OFFSET=$bodyOffset")
             // Only meaningful when creating: an existing memo's folder is read from the
             // database, and sending a stale one would only invite the two to disagree.
             if (noteId == null && folderId != null) add("$ARG_FOLDER_ID=$folderId")

@@ -161,6 +161,13 @@ interface NoteDao {
     @Query("SELECT * FROM notes ORDER BY createdAt ASC")
     suspend fun allWithTags(): List<NoteWithTags>
 
+    @Transaction
+    @Query("SELECT * FROM notes WHERE isPrivate = 0 ORDER BY createdAt ASC")
+    suspend fun allPublicWithTags(): List<NoteWithTags>
+
+    @Query("UPDATE notes SET isDirty = 0, lastSyncedAt = :now, remoteEtag = NULL WHERE id = :id AND updatedAt = :updatedAt AND isPrivate = 0")
+    suspend fun confirmPublicUpload(id: String, updatedAt: Long, now: Long)
+
     // ---- restore -----------------------------------------------------------------
 
     @Query("DELETE FROM notes")

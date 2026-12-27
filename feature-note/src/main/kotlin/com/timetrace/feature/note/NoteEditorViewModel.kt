@@ -11,6 +11,10 @@ import com.timetrace.core.data.repository.NoteRepository
 import com.timetrace.core.data.repository.TagRepository
 import com.timetrace.core.data.repository.TodoRepository
 import com.timetrace.core.data.util.Ids
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -19,9 +23,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 @OptIn(FlowPreview::class)
 class NoteEditorViewModel(
@@ -52,6 +57,7 @@ class NoteEditorViewModel(
     private val _isArchived = MutableStateFlow(false)
     private val _color = MutableStateFlow(NoteColor.NONE)
     private val _tags = MutableStateFlow<List<Tag>>(emptyList())
+    private var clearSaveFeedback: Job? = null
     private val _saveState = MutableStateFlow(SaveState.IDLE)
 
     // Surfaced in the editor when 设置 · 便签日期 asks for them.
@@ -76,7 +82,11 @@ class NoteEditorViewModel(
 
     /** Fallback for a brand-new note; the live value is [_createdAt]. */
     private var initialCreatedAt = System.currentTimeMillis()
-    private var loadedExisting = false
+    private val _ready = MutableStateFlow(isNew)
+    val ready = _ready.asStateFlow()
+    private var hasStoredNote = false
+    private var deleted = false
+    private val writes = Mutex()
 
     /**
      * What is already in the database, so "opening a memo to read it" is not a change.
@@ -96,6 +106,7 @@ class NoteEditorViewModel(
         if (noteId != null) {
             viewModelScope.launch {
                 noteRepository.getNote(noteId)?.let { note ->
+                    hasStoredNote = true
                     initialCreatedAt = note.createdAt
                     _createdAt.value = note.createdAt
                     _updatedAt.value = note.updatedAt
@@ -108,10 +119,8 @@ class NoteEditorViewModel(
                     _tags.value = note.tags
                     baseline = Draft(note.title, note.content, note.color, note.tags, note.folderId)
                 }
-                loadedExisting = true
+                _ready.value = true
             }
-        } else {
-            loadedExisting = true
         }
 
         // 自动保存：stop typing for 600 ms and the memo is persisted. The folder is part of
@@ -124,11 +133,7 @@ class NoteEditorViewModel(
             }
                 .distinctUntilChanged()
                 .debounce(600)
-                .filter { it.title.isNotBlank() || it.content.isNotBlank() }
-                .collect { draft ->
-                    // Nothing to write when the editor still holds what was loaded.
-                    if (draft != baseline) persist(draft)
-                }
+                .collect { saveAttempt { ensurePersisted() } }
         }
     }
 
@@ -173,14 +178,23 @@ class NoteEditorViewModel(
         _tags.value = _tags.value.filterNot { it.name == name }
     }
 
-    fun delete() = viewModelScope.launch {
-        ensurePersisted()
-        noteRepository.moveToTrash(id)
+    fun flush(onSaved: () -> Unit = {}) = viewModelScope.launch {
+        if (saveAttempt { ensurePersisted() }) onSaved()
+    }
+
+    fun delete(onDeleted: () -> Unit) = viewModelScope.launch {
+        if (saveAttempt {
+            writes.withLock {
+                persistCurrentDraft()
+                noteRepository.moveToTrash(id)
+                deleted = true
+            }
+        }) onDeleted()
     }
 
     /** 一键转为待办 from the memo screen. */
     fun convertToTodo(onCreated: (String) -> Unit) = viewModelScope.launch {
-        ensurePersisted()
+        if (!saveAttempt { ensurePersisted() }) return@launch
         val todoId = todoRepository.create(
             title = _title.value.ifBlank { "无标题" },
             date = com.timetrace.core.data.util.TimeUtils.today(),
@@ -189,13 +203,51 @@ class NoteEditorViewModel(
         onCreated(todoId)
     }
 
-    private suspend fun ensurePersisted() {
-        if (_title.value.isBlank() && _content.value.isBlank()) return
-        persist(Draft(_title.value, _content.value, _color.value, _tags.value, _folderId.value))
+    private suspend fun saveAttempt(action: suspend () -> Unit): Boolean = try {
+        action()
+        true
+    } catch (error: CancellationException) {
+        throw error
+    } catch (_: Exception) {
+        _saveState.value = SaveState.FAILED
+        false
     }
 
-    private suspend fun persist(draft: Draft) {
-        _saveState.value = SaveState.SAVING
+    private suspend fun ensurePersisted() = writes.withLock { persistCurrentDraft() }
+
+    private suspend fun persistCurrentDraft() {
+        if (!_ready.value || deleted || (!isNew && !hasStoredNote)) return
+        val draft = Draft(_title.value, _content.value, _color.value, _tags.value, _folderId.value)
+        if (draft == baseline) return
+        if (!hasStoredNote && draft.title.isBlank() && draft.content.isBlank()) return
+        persist(draft)
+        hasStoredNote = true
+    }
+
+    private suspend fun persist(draft: Draft) = coroutineScope {
+        clearSaveFeedback?.cancel()
+        _saveState.value = SaveState.IDLE
+        var slow = false
+        val feedback = launch {
+            delay(1_000)
+            slow = true
+            _saveState.value = SaveState.SAVING
+        }
+        try {
+            writeDraft(draft)
+        } finally {
+            feedback.cancel()
+        }
+        if (slow) {
+            _saveState.value = SaveState.SAVED
+            clearSaveFeedback = viewModelScope.launch {
+                delay(1_300)
+                if (_saveState.value == SaveState.SAVED) _saveState.value = SaveState.IDLE
+            }
+        }
+    }
+
+    private suspend fun writeDraft(draft: Draft) {
         val now = System.currentTimeMillis()
         val existing = if (isNew) null else noteRepository.getNote(id)
         noteRepository.save(
@@ -215,7 +267,6 @@ class NoteEditorViewModel(
         _createdAt.value = existing?.createdAt ?: initialCreatedAt
         _updatedAt.value = now
         baseline = draft
-        _saveState.value = SaveState.SAVED
     }
 
     private data class Draft(
@@ -227,5 +278,5 @@ class NoteEditorViewModel(
         val folderId: String?
     )
 
-    enum class SaveState { IDLE, SAVING, SAVED }
+    enum class SaveState { IDLE, SAVING, SAVED, FAILED }
 }

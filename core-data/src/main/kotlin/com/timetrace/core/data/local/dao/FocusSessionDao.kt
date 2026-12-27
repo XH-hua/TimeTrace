@@ -23,6 +23,9 @@ interface FocusSessionDao {
     @Query("SELECT * FROM focus_sessions WHERE isDeleted = 0 AND date = :date ORDER BY startAt DESC")
     fun observeByDate(date: Long): Flow<List<FocusSessionEntity>>
 
+    @Query("SELECT * FROM focus_sessions WHERE isDeleted = 0 AND kind = 0 ORDER BY startAt DESC LIMIT :limit")
+    fun observeRecentFocus(limit: Int): Flow<List<FocusSessionEntity>>
+
     @Query("SELECT * FROM focus_sessions WHERE isDeleted = 0 AND date = :date ORDER BY startAt DESC")
     suspend fun sessionsOn(date: Long): List<FocusSessionEntity>
 
@@ -57,6 +60,10 @@ interface FocusSessionDao {
 
     @Query("UPDATE focus_sessions SET isDirty = 0, lastSyncedAt = :now, remoteEtag = :etag WHERE id = :id")
     suspend fun markSynced(id: String, etag: String?, now: Long)
+
+    @Query("UPDATE focus_sessions SET isDirty = 0, lastSyncedAt = :now, remoteEtag = NULL WHERE id = :id AND updatedAt = :updatedAt")
+    suspend fun confirmUpload(id: String, updatedAt: Long, now: Long)
+
 
     /** Everything, trash included. See NoteDao.allWithTags. */
     @Query("SELECT * FROM focus_sessions ORDER BY startAt ASC")

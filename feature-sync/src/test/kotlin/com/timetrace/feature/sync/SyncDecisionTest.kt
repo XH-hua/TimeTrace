@@ -61,6 +61,18 @@ class SyncDecisionTest {
     }
 
     @Test
+    fun locallyEditedRowSurvivesRemoteAbsence() {
+        assertEquals(Decision.PUSH, decide(local(isDirty = true), null))
+    }
+
+    @Test
+    fun sameRemoteRevisionUsesSameConflictCopyOnRetry() {
+        val first = conflictCopyId("notes", "note-1", 200L)
+        assertEquals(first, conflictCopyId("notes", "note-1", 200L))
+        org.junit.Assert.assertNotEquals(first, conflictCopyId("notes", "note-1", 201L))
+    }
+
+    @Test
     fun aRemoteOnlyRowIsPulled() {
         assertEquals(Decision.PULL, decide(local(lastSyncedAt = null), local(updatedAt = 10L)))
     }
