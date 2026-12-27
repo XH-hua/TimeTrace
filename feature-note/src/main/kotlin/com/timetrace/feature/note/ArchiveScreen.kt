@@ -1,5 +1,7 @@
 package com.timetrace.feature.note
 
+import com.timetrace.core.ui.components.appTopBarColors
+
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -69,9 +71,7 @@ fun ArchiveScreen(
                         Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回")
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
-                )
+                colors = appTopBarColors()
             )
         },
         snackbarHost = { AppSnackbarHost(snackbarHostState) }

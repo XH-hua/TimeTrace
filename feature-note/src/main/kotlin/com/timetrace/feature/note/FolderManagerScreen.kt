@@ -1,61 +1,126 @@
 package com.timetrace.feature.note
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlinx.coroutines.launch
 import com.timetrace.core.data.model.Folder
 import com.timetrace.core.data.repository.FolderRepository
-import com.timetrace.core.ui.theme.LocalDynamicAccent
 import com.timetrace.core.ui.components.ConfirmDialog
+import com.timetrace.core.ui.components.FrostedFab
+import com.timetrace.core.ui.components.appTopBarColors
+import com.timetrace.core.ui.theme.LocalBottomBarInset
+import com.timetrace.core.ui.theme.LocalThemeAccent
+import com.timetrace.core.ui.theme.backdropSource
+import com.timetrace.core.ui.theme.rememberBackdropState
+import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
-fun FolderManagerScreen(repository: FolderRepository, onBack: () -> Unit) {
+fun FolderManagerScreen(repository: FolderRepository, onBack: () -> Unit, onSelectionModeChange: (Boolean) -> Unit) {
     val folders by repository.observeAll().collectAsStateWithLifecycle(initialValue = emptyList())
     val counts by repository.observeNoteCounts().collectAsStateWithLifecycle(initialValue = emptyMap())
-    val accent = LocalDynamicAccent.current ?: MaterialTheme.colorScheme.primary
+    val accent = LocalThemeAccent.current
     val scope = rememberCoroutineScope()
+    val backdrop = rememberBackdropState()
     var prompt by remember { mutableStateOf<Folder?>(null) }
     var create by remember { mutableStateOf(false) }
-    var deleting by remember { mutableStateOf<Folder?>(null) }
-    Scaffold(topBar = {
-        TopAppBar(title = { Text("文件夹") }, navigationIcon = {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回") }
-        })
-    }, floatingActionButton = {
-        FloatingActionButton(onClick = { create = true }) { Text("+") }
-    }) { padding ->
-        if (folders.isEmpty()) {
-            Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
-                Text("还没有文件夹", color = MaterialTheme.colorScheme.onSurfaceVariant)
+    var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    val selectedFolders = folders.filter { it.id in selectedIds }
+    val selecting = selectedIds.isNotEmpty()
+    val noteCountInFolders = selectedFolders.sumOf { counts[it.id] ?: 0 }
+    val selectionBottomSpace = if (selecting) 88.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() else 0.dp
+    LaunchedEffect(selecting) { onSelectionModeChange(selecting) }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("文件夹") },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回") } },
+                actions = {
+                    if (selecting) {
+                        Text("已选 ${selectedIds.size}", style = MaterialTheme.typography.labelMedium)
+                        IconButton(onClick = { selectedIds = emptySet() }) { Icon(Icons.Outlined.Close, contentDescription = "退出多选") }
+                    }
+                },
+                colors = appTopBarColors()
+            )
+        },
+        floatingActionButton = {
+            if (!selecting) {
+                FrostedFab(state = backdrop, onClick = { create = true }, modifier = Modifier.padding(bottom = LocalBottomBarInset.current)) {
+                    Icon(Icons.Outlined.Add, contentDescription = "新建文件夹")
+                }
             }
-        } else LazyColumn(Modifier.fillMaxSize().padding(padding)) {
-            items(folders, key = { it.id }) { folder ->
-                FolderManagerRow(
-                    folder = folder,
-                    count = counts[folder.id] ?: 0,
-                    accent = accent,
-                    onPin = { scope.launch { repository.togglePinned(folder.id) } },
-                    onRename = { prompt = folder },
-                    onDelete = { deleting = folder }
+        }
+    ) { padding ->
+        Box(Modifier.fillMaxSize().padding(padding)) {
+            if (folders.isEmpty()) {
+                Box(Modifier.fillMaxSize().backdropSource(backdrop), contentAlignment = Alignment.Center) {
+                    Text("还没有文件夹", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            } else {
+                Box(Modifier.fillMaxSize().backdropSource(backdrop)) {
+                    LazyColumn(
+                        Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(top = 6.dp, bottom = 12.dp + LocalBottomBarInset.current + selectionBottomSpace)
+                    ) {
+                        items(folders, key = { it.id }) { folder ->
+                            FolderManagerRow(
+                                folder = folder,
+                                count = counts[folder.id] ?: 0,
+                                accent = accent,
+                                selected = folder.id in selectedIds,
+                                onClick = { if (selecting) selectedIds = selectedIds.toggle(folder.id) },
+                                onLongClick = { selectedIds = selectedIds + folder.id }
+                            )
+                        }
+                    }
+                }
+            }
+            if (selecting) {
+                val targetPinned = selectedFolders.any { it.sortOrder >= 0 }
+                SelectionActionBar(
+                    backdrop = backdrop,
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                    actions = listOf(
+                        SelectionAction(if (targetPinned) "置顶" else "取消置顶", Icons.Outlined.PushPin) {
+                            scope.launch {
+                                selectedFolders.filter { (it.sortOrder < 0) != targetPinned }.forEach { repository.setPinned(it.id, targetPinned) }
+                            }
+                            selectedIds = emptySet()
+                        },
+                        SelectionAction("删除", Icons.Outlined.Delete, destructive = true) { confirmDelete = true },
+                        SelectionAction("重命名", Icons.Outlined.Edit, enabled = selectedFolders.size == 1) {
+                            prompt = selectedFolders.singleOrNull()
+                        }
+                    )
                 )
-                HorizontalDivider()
             }
         }
     }
+
     if (create || prompt != null) {
         val editing = prompt
         FolderNameDialog(
@@ -64,35 +129,54 @@ fun FolderManagerScreen(repository: FolderRepository, onBack: () -> Unit) {
             onDismiss = { create = false; prompt = null },
             onConfirm = { name ->
                 scope.launch { if (editing == null) repository.create(name) else repository.rename(editing.id, name) }
-                create = false; prompt = null
+                create = false; prompt = null; selectedIds = emptySet()
             }
         )
     }
-    deleting?.let { folder ->
+    if (confirmDelete) {
         ConfirmDialog(
             title = "删除文件夹",
-            message = "「${folder.name}」将被删除，里面的备忘会回到未分类，不会丢失。",
-            confirmLabel = "删除",
-            onConfirm = { scope.launch { repository.delete(folder.id) }; deleting = null },
-            onDismiss = { deleting = null }
+            message = "您是否要删除所选的 0 条便签和 ${selectedFolders.size} 个文件夹？其中 $noteCountInFolders 条便签将移回未分类，不会丢失。",
+            confirmLabel = "删除文件夹",
+            onConfirm = {
+                val ids = selectedIds.toList()
+                scope.launch { ids.forEach { repository.delete(it) } }
+                selectedIds = emptySet()
+                confirmDelete = false
+            },
+            onDismiss = { confirmDelete = false }
         )
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun FolderManagerRow(folder: Folder, count: Int, accent: Color, onPin: () -> Unit, onRename: () -> Unit, onDelete: () -> Unit) {
-    var expanded by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(folder.name, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-        if (folder.sortOrder < 0) Icon(Icons.Outlined.PushPin, contentDescription = "已置顶", tint = accent, modifier = Modifier.size(18.dp))
-        Text(count.toString(), modifier = Modifier.padding(horizontal = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Box {
-            IconButton(onClick = { expanded = true }) { Icon(Icons.Outlined.MoreVert, contentDescription = "管理文件夹") }
-            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                DropdownMenuItem(text = { Text(if (folder.sortOrder < 0) "取消置顶" else "置顶") }, onClick = { expanded = false; onPin() })
-                DropdownMenuItem(text = { Text("重命名") }, onClick = { expanded = false; onRename() })
-                DropdownMenuItem(text = { Text("删除") }, onClick = { expanded = false; onDelete() })
-            }
+private fun FolderManagerRow(
+    folder: Folder,
+    count: Int,
+    accent: Color,
+    selected: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit
+) {
+    val shape = RoundedCornerShape(18.dp)
+    val surface = MaterialTheme.colorScheme.surfaceContainerHigh
+    Surface(
+        shape = shape,
+        color = accent.copy(alpha = if (selected) 0.18f else 0.055f).compositeOver(surface),
+        tonalElevation = 2.dp,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
+            .clip(shape)
+            .border(if (selected) 2.dp else 1.dp, accent.copy(alpha = if (selected) 0.75f else 0.35f), shape)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+    ) {
+        Row(Modifier.heightIn(min = 64.dp).padding(start = 16.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(folder.name, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+            if (selected) Icon(Icons.Outlined.CheckCircle, contentDescription = "已选中", tint = accent, modifier = Modifier.size(18.dp))
+            else if (folder.sortOrder < 0) Icon(Icons.Outlined.PushPin, contentDescription = "已置顶", tint = accent, modifier = Modifier.size(18.dp))
+            Text(count.toString(), modifier = Modifier.padding(start = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
+
+private fun Set<String>.toggle(id: String): Set<String> = if (id in this) this - id else this + id

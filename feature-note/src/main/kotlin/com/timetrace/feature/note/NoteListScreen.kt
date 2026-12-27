@@ -2,6 +2,12 @@ package com.timetrace.feature.note
 
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.shape.RoundedCornerShape
+import com.timetrace.core.ui.components.LocalShellFab
+import com.timetrace.core.ui.components.LocalShellFabClearance
+import com.timetrace.core.ui.components.RegisterTabFab
+import com.timetrace.core.ui.components.tabScroll
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,6 +22,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -28,6 +35,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Folder
@@ -37,12 +45,19 @@ import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Unarchive
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.FilterChip as MaterialFilterChip
+import androidx.compose.material3.FilterChipDefaults
+import com.timetrace.core.ui.theme.LocalThemeAccent
+import com.timetrace.core.ui.theme.LocalVisualSpec
+import com.timetrace.core.ui.theme.VisualStyle
+import com.timetrace.core.ui.components.AccentAssistChip
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
+import com.timetrace.core.ui.components.AccentFilterChip as FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -122,7 +137,8 @@ fun NoteListScreen(
     onOpenSearch: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenFolderManager: () -> Unit,
-    onOpenPrivacy: () -> Unit
+    onOpenPrivacy: () -> Unit,
+    onSelectionModeChange: (Boolean) -> Unit
 ) {
     val viewModel = rememberViewModel {
         NoteListViewModel(
@@ -134,6 +150,7 @@ fun NoteListScreen(
             syncStatusRepository
         )
     }
+    val notePreferences by settingsRepository.settings.collectAsStateWithLifecycle(initialValue = null)
     val notes by viewModel.notes.collectAsStateWithLifecycle()
     val layout by viewModel.layout.collectAsStateWithLifecycle()
     val sort by viewModel.sort.collectAsStateWithLifecycle()
@@ -158,14 +175,26 @@ fun NoteListScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     var selected by remember { mutableStateOf<Note?>(null) }
+    var selectedNoteIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    val selectionMode = selectedNoteIds.isNotEmpty()
+    val selectedNotes = notes.filter { it.id in selectedNoteIds }
     var movingNote by remember { mutableStateOf<Note?>(null) }
     var pendingDelete by remember { mutableStateOf<Note?>(null) }
+    var confirmSelectionDelete by remember { mutableStateOf(false) }
+    var renameTarget by remember { mutableStateOf<Note?>(null) }
+    var renameText by remember { mutableStateOf("") }
     var folderPrompt by remember { mutableStateOf<FolderPrompt?>(null) }
     var pendingFolderDelete by remember { mutableStateOf<Folder?>(null) }
 
     // The navigation bar floats over this list, so the list has to reserve room for it
     // or the last card would sit permanently behind the bar.
-    val bottomInset = LocalBottomBarInset.current
+    val shellFab = LocalShellFab.current
+    val createNote = { onCreateNote((folderFilter as? FolderFilter.In)?.folderId) }
+    RegisterTabFab("新建笔记", visible = !selectionMode, action = createNote)
+    val bottomInset = LocalBottomBarInset.current + LocalShellFabClearance.current
+    val selectionBarReserve = if (selectionMode) {
+        88.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    } else 0.dp
 
     // The list, recorded once per frame so everything floating over it can frost it. It
     // needs a recording of its own rather than the shell's: the shell's contains this
@@ -176,6 +205,12 @@ fun NoteListScreen(
     // the seed; when it opens, the measurement grows the chrome and the list follows.
     val statusBarInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val chrome = rememberTopChrome(seedHeight = statusBarInset + 112.dp)
+
+    LaunchedEffect(selectionMode) { onSelectionModeChange(selectionMode) }
+    LaunchedEffect(notes) {
+        val visibleIds = notes.mapTo(mutableSetOf()) { it.id }
+        selectedNoteIds = selectedNoteIds intersect visibleIds
+    }
 
     // Where the scrolling content starts. Frosted, the chrome is translucent and the
     // content owns the inset, so cards slide under the glass — that is the whole effect.
@@ -221,10 +256,24 @@ fun NoteListScreen(
         }
     }
 
+    val trackScroll = tabScroll(atTop = {
+        notes.isEmpty() || when (layout) {
+            NoteLayout.WATERFALL -> waterfallState.firstVisibleItemIndex == 0 && waterfallState.firstVisibleItemScrollOffset == 0
+            NoteLayout.LIST -> listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
+            NoteLayout.COMPACT -> compactState.firstVisibleItemIndex == 0 && compactState.firstVisibleItemScrollOffset == 0
+        }
+    }) { animate ->
+        if (notes.isNotEmpty()) when (layout) {
+            NoteLayout.WATERFALL -> if (animate) waterfallState.animateScrollToItem(0) else waterfallState.scrollToItem(0)
+            NoteLayout.LIST -> if (animate) listState.animateScrollToItem(0) else listState.scrollToItem(0)
+            NoteLayout.COMPACT -> if (animate) compactState.animateScrollToItem(0) else compactState.scrollToItem(0)
+        }
+    }
+
     val pull = rememberPrivacyPull(
         // Without 坚果云 there is no drawer to open, so the finger travel goes straight
         // into the list and the privacy hint.
-        enabled = syncStatus.configured,
+        enabled = syncStatus.configured && !selectionMode,
         atTop = atTop,
         atBottom = atBottom,
         onTrigger = onOpenPrivacy
@@ -245,12 +294,12 @@ fun NoteListScreen(
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         floatingActionButton = {
-            FrostedFab(
+            if (!shellFab && !selectionMode) FrostedFab(
                 state = screenBackdrop,
                 // Creating a memo while a folder chip is selected files it there. The
                 // previous callback dropped the filter and the memo always landed in
                 // 未分类, which made a folder look like a viewing mode rather than a home.
-                onClick = { onCreateNote((folderFilter as? FolderFilter.In)?.folderId) },
+                onClick = createNote,
                 modifier = Modifier.padding(bottom = bottomInset)
             ) {
                 Icon(Icons.Outlined.Add, contentDescription = "新建笔记")
@@ -277,6 +326,15 @@ fun NoteListScreen(
                             containerColor = chrome.barContainerColor()
                         ),
                         actions = {
+                            if (selectionMode) {
+                                Text("已选 ${selectedNoteIds.size}", style = MaterialTheme.typography.labelMedium)
+                                IconButton(onClick = { selected = notes.firstOrNull { it.id in selectedNoteIds } }) {
+                                    Icon(Icons.Outlined.MoreVert, contentDescription = "更多便签操作")
+                                }
+                                IconButton(onClick = { selected = null; selectedNoteIds = emptySet() }) {
+                                    Icon(Icons.Outlined.Close, contentDescription = "退出多选")
+                                }
+                            } else {
                             IconButton(onClick = onOpenSearch) {
                                 Icon(Icons.Outlined.Search, contentDescription = "搜索")
                             }
@@ -289,6 +347,7 @@ fun NoteListScreen(
                             // to anyone glancing at the screen.
                             IconButton(onClick = onOpenSettings) {
                                 Icon(Icons.Outlined.Settings, contentDescription = "设置")
+                            }
                             }
                         }
                     )
@@ -375,14 +434,14 @@ fun NoteListScreen(
                             NoteLayout.WATERFALL -> LazyVerticalStaggeredGrid(
                                 columns = StaggeredGridCells.Fixed(2),
                                 state = waterfallState,
-                                modifier = Modifier.fillMaxSize(),
+                                modifier = Modifier.fillMaxSize().then(trackScroll),
                                 contentPadding = PaddingValues(
                                     start = 12.dp,
                                     // The first card starts below the chrome; every card after it
                                     // scrolls under the frost.
                                     top = listTopPadding,
                                     end = 12.dp,
-                                    bottom = 12.dp + bottomInset
+                                    bottom = 12.dp + bottomInset + selectionBarReserve
                                 ),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 verticalItemSpacing = 10.dp
@@ -400,26 +459,31 @@ fun NoteListScreen(
                                             fadeOutSpec = motion.tween(MotionDurations.FAST)
                                         ),
                                         note = note,
+                                        firstLineAsTitle = notePreferences?.firstLineAsTitle == true,
                                         folderName = if (showFolderBadge) {
                                             note.folderId?.let { folderNames[it] }
                                         } else {
                                             null
                                         },
                                         time = shownTime(note),
-                                        onClick = { onOpenNote(note.id) },
-                                        onLongClick = { selected = note }
+                                        selected = note.id in selectedNoteIds,
+                                        onClick = {
+                                            if (selectionMode) selectedNoteIds = selectedNoteIds.toggle(note.id)
+                                            else onOpenNote(note.id)
+                                        },
+                                        onLongClick = { selectedNoteIds = selectedNoteIds + note.id }
                                     )
                                 }
                             }
 
                             NoteLayout.LIST -> LazyColumn(
                                 state = listState,
-                                modifier = Modifier.fillMaxSize(),
+                                modifier = Modifier.fillMaxSize().then(trackScroll),
                                 contentPadding = PaddingValues(
                                     start = 12.dp,
                                     top = listTopPadding,
                                     end = 12.dp,
-                                    bottom = 12.dp + bottomInset
+                                    bottom = 12.dp + bottomInset + selectionBarReserve
                                 ),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
@@ -436,24 +500,29 @@ fun NoteListScreen(
                                             fadeOutSpec = motion.tween(MotionDurations.FAST)
                                         ),
                                         note = note,
+                                        firstLineAsTitle = notePreferences?.firstLineAsTitle == true,
                                         folderName = if (showFolderBadge) {
                                             note.folderId?.let { folderNames[it] }
                                         } else {
                                             null
                                         },
                                         time = shownTime(note),
-                                        onClick = { onOpenNote(note.id) },
-                                        onLongClick = { selected = note }
+                                        selected = note.id in selectedNoteIds,
+                                        onClick = {
+                                            if (selectionMode) selectedNoteIds = selectedNoteIds.toggle(note.id)
+                                            else onOpenNote(note.id)
+                                        },
+                                        onLongClick = { selectedNoteIds = selectedNoteIds + note.id }
                                     )
                                 }
                             }
 
                             NoteLayout.COMPACT -> LazyColumn(
                                 state = compactState,
-                                modifier = Modifier.fillMaxSize(),
+                                modifier = Modifier.fillMaxSize().then(trackScroll),
                                 contentPadding = PaddingValues(
                                     top = listTopPadding,
-                                    bottom = 12.dp + bottomInset
+                                    bottom = 12.dp + bottomInset + selectionBarReserve
                                 )
                             ) {
                                 items(notes, key = { it.id }) { note ->
@@ -470,8 +539,12 @@ fun NoteListScreen(
                                             null
                                         },
                                         time = shownTime(note),
-                                        onClick = { onOpenNote(note.id) },
-                                        onLongClick = { selected = note }
+                                        selected = note.id in selectedNoteIds,
+                                        onClick = {
+                                            if (selectionMode) selectedNoteIds = selectedNoteIds.toggle(note.id)
+                                            else onOpenNote(note.id)
+                                        },
+                                        onLongClick = { selectedNoteIds = selectedNoteIds + note.id }
                                     )
                                     HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
                                 }
@@ -498,44 +571,96 @@ fun NoteListScreen(
                     PrivacyPullHint(stretchPx = pull.stretchOffset)
                 }
             }
+            if (selectionMode) {
+                val shouldPin = !selectedNotes.all { it.isPinned }
+                SelectionActionBar(
+                    backdrop = screenBackdrop,
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                    actions = listOf(
+                        SelectionAction(if (shouldPin) "置顶" else "取消置顶", Icons.Outlined.PushPin) {
+                            viewModel.setPinned(selectedNoteIds, shouldPin)
+                            selectedNoteIds = emptySet()
+                        },
+                        SelectionAction("删除", Icons.Outlined.Delete, destructive = true) { confirmSelectionDelete = true },
+                        SelectionAction("重命名", Icons.Outlined.Edit, enabled = selectedNotes.singleOrNull()?.let { note ->
+                            notePreferences?.let { note.id !in it.readOnlyNoteIds } == true
+                        } == true) {
+                            renameTarget = selectedNotes.singleOrNull()
+                            renameText = renameTarget?.title.orEmpty()
+                        }
+                    )
+                )
+            }
         }
     }
 
     selected?.let { note ->
         AlertDialog(
-            onDismissRequest = { selected = null },
+            onDismissRequest = { selected = null; selectedNoteIds = emptySet() },
             title = { Text(note.displayTitle, maxLines = 1) },
             text = {
                 Column {
                     ActionRow(if (note.isPinned) "取消置顶" else "置顶", Icons.Outlined.PushPin) {
-                        viewModel.togglePin(note.id); selected = null
+                        viewModel.togglePin(note.id); selected = null; selectedNoteIds = emptySet()
                     }
                     // Sealing the text is what makes the memo disappear from this list, so
                     // the prompt when the vault is locked comes from the ViewModel — a
                     // locked vault and a failed seal mean the same thing to the user.
                     ActionRow("设为私密", Icons.Outlined.Lock) {
-                        viewModel.makePrivate(note.id); selected = null
+                        viewModel.makePrivate(note.id); selected = null; selectedNoteIds = emptySet()
                     }
                     ActionRow(if (note.isArchived) "取消归档" else "归档", if (note.isArchived) Icons.Outlined.Unarchive else Icons.Outlined.Archive) {
-                        viewModel.setArchived(note.id, !note.isArchived); selected = null
+                        viewModel.setArchived(note.id, !note.isArchived); selected = null; selectedNoteIds = emptySet()
                     }
                     ActionRow("移动到文件夹", Icons.Outlined.Folder) {
-                        movingNote = note; selected = null
+                        movingNote = note; selected = null; selectedNoteIds = emptySet()
                     }
                     ActionRow("转为待办", Icons.Outlined.Add) {
                         scope.launch {
                             todoRepository.createFromNote(note)
                             snackbarHostState.showSnackbar("已转为今日待办")
                         }
-                        selected = null
+                        selected = null; selectedNoteIds = emptySet()
                     }
                     ActionRow("移入回收站", Icons.Outlined.Delete) {
                         pendingDelete = note
-                        selected = null
+                        selected = null; selectedNoteIds = emptySet()
                     }
                 }
             },
             confirmButton = {}
+        )
+    }
+
+    if (confirmSelectionDelete) {
+        ConfirmDialog(
+            title = "删除所选便签",
+            message = "您是否要删除所选的 ${selectedNotes.size} 条便签和 0 个文件夹？这些便签将移入回收站。",
+            confirmLabel = "移入回收站",
+            onConfirm = {
+                viewModel.moveToTrash(selectedNoteIds)
+                selectedNoteIds = emptySet()
+                confirmSelectionDelete = false
+            },
+            onDismiss = { confirmSelectionDelete = false }
+        )
+    }
+
+    renameTarget?.let { note ->
+        AlertDialog(
+            onDismissRequest = { renameTarget = null },
+            title = { Text("重命名便签") },
+            text = {
+                OutlinedTextField(value = renameText, onValueChange = { renameText = it }, singleLine = true, label = { Text("便签名称") })
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.renameNote(note.id, renameText)
+                    renameTarget = null
+                    selectedNoteIds = emptySet()
+                }, enabled = renameText.isNotBlank()) { Text("保存") }
+            },
+            dismissButton = { TextButton(onClick = { renameTarget = null }) { Text("取消") } }
         )
     }
 
@@ -594,6 +719,9 @@ fun NoteListScreen(
     }
 }
 
+private fun Set<String>.toggle(id: String): Set<String> =
+    if (id in this) this - id else this + id
+
 @Composable
 private fun ActionRow(
     label: String,
@@ -625,30 +753,60 @@ private fun FolderChipRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            FilterChip(
+            FolderFilterChip(
                 selected = filter == FolderFilter.All,
                 onClick = { onSelect(FolderFilter.All) },
                 label = { Text("全部") }
             )
-            FilterChip(
+            FolderFilterChip(
                 selected = filter == FolderFilter.Unfiled,
                 onClick = { onSelect(FolderFilter.Unfiled) },
                 label = { Text("未分类") }
             )
             folders.forEach { folder ->
-                FilterChip(
+                FolderFilterChip(
                     selected = filter == FolderFilter.In(folder.id),
                     onClick = { onSelect(FolderFilter.In(folder.id)) },
                     label = { Text(folder.name) }
                 )
             }
-            AssistChip(
-                onClick = onCreate,
-                label = { Text("新建") },
-                leadingIcon = { Icon(Icons.Outlined.Add, contentDescription = null) }
-            )
+            if (LocalVisualSpec.current.style == VisualStyle.LIQUID_GLASS) {
+                AssistChip(
+                    onClick = onCreate,
+                    label = { Text("新建") },
+                    leadingIcon = { Icon(Icons.Outlined.Add, contentDescription = null) },
+                    shape = RoundedCornerShape(percent = 50),
+                    border = BorderStroke(1.dp, LocalThemeAccent.current.copy(alpha = 0.35f))
+                )
+            } else {
+                AccentAssistChip(
+                    onClick = onCreate,
+                    label = { Text("新建") },
+                    leadingIcon = { Icon(Icons.Outlined.Add, contentDescription = null) }
+                )
+            }
         }
 
+    }
+}
+
+@Composable
+private fun FolderFilterChip(selected: Boolean, onClick: () -> Unit, label: @Composable () -> Unit) {
+    if (LocalVisualSpec.current.style == VisualStyle.LIQUID_GLASS) {
+        val accent = LocalThemeAccent.current
+        MaterialFilterChip(
+            selected = selected,
+            onClick = onClick,
+            label = label,
+            shape = RoundedCornerShape(percent = 50),
+            border = BorderStroke(1.dp, accent.copy(alpha = if (selected) 0.75f else 0.35f)),
+            colors = FilterChipDefaults.filterChipColors(
+                selectedContainerColor = accent.copy(alpha = 0.16f),
+                selectedLabelColor = MaterialTheme.colorScheme.onSurface
+            )
+        )
+    } else {
+        FilterChip(selected = selected, onClick = onClick, label = label)
     }
 }
 

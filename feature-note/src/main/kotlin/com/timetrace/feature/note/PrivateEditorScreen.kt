@@ -1,9 +1,13 @@
 package com.timetrace.feature.note
 
+import com.timetrace.core.ui.theme.rememberBackdropState
+import com.timetrace.core.ui.components.appTopBarColors
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -33,7 +37,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -133,7 +136,9 @@ fun PrivateEditorScreen(
         viewModel.messages.collect { snackbarHostState.showSnackbar(it) }
     }
 
-    Scaffold(
+    PrivacyScaffold(
+        backdrop = rememberBackdropState(),
+        unlocked = !locked && loadState == PrivateEditorViewModel.LoadState.READY,
         topBar = {
             TopAppBar(
                 title = {
@@ -178,9 +183,7 @@ fun PrivateEditorScreen(
                         }
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
-                )
+                colors = appTopBarColors().copy(containerColor = androidx.compose.ui.graphics.Color.Transparent)
             )
         },
         snackbarHost = { AppSnackbarHost(snackbarHostState) }
@@ -233,7 +236,7 @@ fun PrivateEditorScreen(
                 }
 
                 if (showColors) {
-                    ColorPickerRow(
+                    NoteColorPickerRow(
                         current = color,
                         onPick = { viewModel.setColor(it); showColors = false }
                     )
@@ -281,7 +284,7 @@ fun PrivateEditorScreen(
                         color = MaterialTheme.colorScheme.onSurface
                     ),
                     cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    modifier = Modifier.fillMaxWidth().weight(1f).imePadding(),
                     decorationBox = { inner ->
                         if (content.isEmpty()) {
                             Text(
@@ -297,29 +300,13 @@ fun PrivateEditorScreen(
                 // 所属文件夹 sits at the bottom of the page. A private memo keeps its folder so
                 // 取消私密 can put it back where it was; a memo created inside 隐私备忘录 starts
                 // at 未分类, which is what the null default means.
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 6.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .clickable(enabled = !locked) { showFolderPicker = true }
-                        .padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        Icons.Outlined.Folder,
-                        contentDescription = null,
-                        modifier = Modifier.size(14.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = currentFolderName?.let { "文件夹：$it" } ?: "未分类 · 点击选择文件夹",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Spacer(Modifier.height(8.dp))
+                NoteEditorFooter(
+                    folderName = currentFolderName,
+                    title = title,
+                    content = content,
+                    enabled = !locked,
+                    onChooseFolder = { showFolderPicker = true }
+                )
             }
         }
     }
@@ -395,7 +382,6 @@ fun PrivateEditorScreen(
         )
     }
 }
-
 /** Shown once a save refused to write because the vault locked under the editor. */
 @Composable
 private fun LockedBanner() {
@@ -423,51 +409,4 @@ private fun privateNoteDateLabel(
         " · 修改于 " + TimeUtils.formatDateTime(updatedAt)
     NoteDateDisplay.CREATED -> "创建于 " + TimeUtils.formatDateTime(createdAt)
     NoteDateDisplay.MODIFIED -> "修改于 " + TimeUtils.formatDateTime(updatedAt)
-}
-
-/**
- * Screen-reader names for the swatches; the circles themselves carry no text.
- *
- * This mirrors the picker in [NoteEditorScreen] instead of sharing it: that one is
- * `private` to its file, and the editor was out of scope for this change. Extracting both
- * into one internal composable is a follow-up for whoever owns that file.
- */
-private val NoteColorLabels = listOf("无颜色", "红色", "橙色", "黄色", "绿色", "蓝色", "紫色")
-
-@Composable
-private fun ColorPickerRow(current: NoteColor, onPick: (NoteColor) -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        NoteColor.entries.forEachIndexed { index, option ->
-            val mark = NoteColorMarks.getOrElse(index) { NoteColorMarks.first() }
-            val isSelected = option == current
-            val label = NoteColorLabels.getOrElse(index) { "颜色 " + index }
-            Box(
-                modifier = Modifier
-                    .size(if (isSelected) 26.dp else 22.dp)
-                    .clip(CircleShape)
-                    .background(
-                        if (index == 0) MaterialTheme.colorScheme.surfaceVariant else mark
-                    )
-                    .clickable(onClickLabel = label) { onPick(option) }
-                    .semantics {
-                        contentDescription = label
-                        selected = isSelected
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                if (index == 0) {
-                    Icon(
-                        Icons.Outlined.Close,
-                        contentDescription = "无颜色",
-                        modifier = Modifier.size(12.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-        }
-    }
 }

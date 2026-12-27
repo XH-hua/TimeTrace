@@ -128,6 +128,11 @@ class NoteRepository(
         noteDao.setFolder(id, folderId, System.currentTimeMillis())
     }
 
+    suspend fun rename(id: String, title: String) {
+        val row = noteDao.findWithTags(id) ?: return
+        noteDao.upsert(row.note.copy(title = title.trim(), updatedAt = System.currentTimeMillis(), isDirty = true))
+    }
+
     suspend fun setColor(id: String, color: NoteColor) {
         val current = noteDao.findById(id) ?: return
         noteDao.upsert(current.copy(color = color.ordinal, updatedAt = System.currentTimeMillis(), isDirty = true))
@@ -136,6 +141,11 @@ class NoteRepository(
     suspend fun togglePin(id: String) {
         val current = noteDao.findById(id) ?: return
         noteDao.setPinned(id, !current.isPinned, System.currentTimeMillis())
+    }
+
+    suspend fun setPinned(id: String, pinned: Boolean) {
+        val current = noteDao.findById(id) ?: return
+        if (current.isPinned != pinned) noteDao.setPinned(id, pinned, System.currentTimeMillis())
     }
 
     suspend fun setArchived(id: String, archived: Boolean) =

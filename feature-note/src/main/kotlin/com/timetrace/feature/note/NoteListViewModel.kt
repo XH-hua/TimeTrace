@@ -17,6 +17,8 @@ import com.timetrace.core.data.settings.SettingsRepository
 import com.timetrace.core.data.sync.SyncStatus
 import com.timetrace.core.data.sync.SyncStatusRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.CancellationException
+import com.timetrace.core.ui.components.AppMessage
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -25,6 +27,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -136,7 +139,13 @@ class NoteListViewModel(
         _syncing.value = true
         viewModelScope.launch {
             try {
-                _messages.tryEmit(runCatching { sync() }.getOrElse { it.message ?: "同步失败" })
+                try {
+                    publishMessage(sync())
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    _messages.tryEmit(AppMessage("同步失败，请检查网络和坚果云设置后重试", isError = true))
+                }
             } finally {
                 _syncing.value = false
             }
@@ -146,8 +155,12 @@ class NoteListViewModel(
     val trashCount: StateFlow<Int> = noteRepository.observeTrashCount()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
-    private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
-    val messages: SharedFlow<String> = _messages
+    private val _messages = MutableSharedFlow<AppMessage>(extraBufferCapacity = 4)
+    val messages: SharedFlow<AppMessage> = _messages
+
+    private fun publishMessage(text: String) {
+        _messages.tryEmit(AppMessage(text))
+    }
 
     fun setLayout(layout: NoteLayout) = viewModelScope.launch {
         settingsRepository.setNoteLayout(layout)
@@ -163,7 +176,7 @@ class NoteListViewModel(
 
     fun createFolder(name: String) = viewModelScope.launch {
         folderRepository.create(name)
-        _messages.tryEmit("已创建文件夹")
+        publishMessage("已创建文件夹")
     }
 
     fun renameFolder(id: String, name: String) = viewModelScope.launch {
@@ -173,10 +186,20 @@ class NoteListViewModel(
     fun deleteFolder(id: String) = viewModelScope.launch {
         folderRepository.delete(id)
         if (_filter.value == FolderFilter.In(id)) _filter.value = FolderFilter.All
-        _messages.tryEmit("已删除文件夹，其中的备忘回到未分类")
+        publishMessage("已删除文件夹，其中的备忘回到未分类")
     }
 
     fun togglePin(id: String) = viewModelScope.launch { noteRepository.togglePin(id) }
+
+    fun setPinned(ids: Collection<String>, pinned: Boolean) = viewModelScope.launch {
+        ids.forEach { noteRepository.setPinned(it, pinned) }
+        publishMessage(if (pinned) "已置顶所选便签" else "已取消置顶")
+    }
+
+    fun moveToTrash(ids: Collection<String>) = viewModelScope.launch {
+        ids.forEach { noteRepository.moveToTrash(it) }
+        publishMessage("已将 ${ids.size} 条便签移入回收站")
+    }
 
     /**
      * 移动到文件夹 straight from the list's long-press menu, with the same semantics as
@@ -186,12 +209,17 @@ class NoteListViewModel(
     fun setFolder(id: String, folderId: String?) = viewModelScope.launch {
         noteRepository.setFolder(id, folderId)
         val name = folderId?.let { target -> folders.value.firstOrNull { it.id == target }?.name }
-        _messages.tryEmit(if (name != null) "已移动到「$name」" else "已移到未分类")
+        publishMessage(if (name != null) "已移动到「$name」" else "已移到未分类")
+    }
+
+    fun renameNote(id: String, title: String) = viewModelScope.launch {
+        if (id !in settingsRepository.settings.first().readOnlyNoteIds) noteRepository.rename(id, title)
+        publishMessage("便签名称已更新")
     }
 
     fun moveToTrash(id: String) = viewModelScope.launch {
         noteRepository.moveToTrash(id)
-        _messages.tryEmit("已移入回收站")
+        publishMessage("已移入回收站")
     }
 
     /**
@@ -205,26 +233,26 @@ class NoteListViewModel(
     fun makePrivate(id: String) = viewModelScope.launch {
         when (vault.state.value.status) {
             VaultStatus.NotConfigured -> {
-                _messages.tryEmit("请先在隐私备忘录里设置口令")
+                publishMessage("请先在隐私备忘录里设置口令")
                 return@launch
             }
             VaultStatus.Locked -> {
-                _messages.tryEmit("请先在隐私备忘录里解锁")
+                publishMessage("请先在隐私备忘录里解锁")
                 return@launch
             }
             VaultStatus.Unlocked -> Unit
         }
         if (privateNoteRepository.makePrivate(id)) {
-            _messages.tryEmit("已设为私密")
+            publishMessage("已设为私密")
         } else {
             // The session key vanished between the check and the seal (auto-lock on
             // background, for one), which is exactly the same user-facing situation.
-            _messages.tryEmit("请先在隐私备忘录里解锁")
+            publishMessage("请先在隐私备忘录里解锁")
         }
     }
 
     fun setArchived(id: String, archived: Boolean) = viewModelScope.launch {
         noteRepository.setArchived(id, archived)
-        _messages.tryEmit(if (archived) "已归档" else "已取消归档")
+        publishMessage(if (archived) "已归档" else "已取消归档")
     }
 }
