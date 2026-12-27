@@ -1,35 +1,93 @@
 package com.timetrace.core.ui.components
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarVisuals
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.timetrace.core.ui.theme.LocalBottomBarInset
 
-/**
- * The snackbar host every page uses, lifted clear of the floating bottom bar.
- *
- * This was a real bug rather than a polish item: the bottom bar belongs to the *app* shell
- * while a page's snackbar belongs to the page's own `Scaffold`, so the bar is painted after
- * it — and on the tiers that blur, the snackbar was inside the bar's recording too. A finished
- * pomodoro therefore announced itself as a blurred ghost *underneath* the navigation bar.
- *
- * Material's own `Scaffold` lifts a snackbar above its `bottomBar` slot, but this bar does not
- * live in the page's Scaffold; it lives one level up. That is the same reason the lists carry
- * [LocalBottomBarInset] themselves — see its comment in core-ui/theme/Theme.kt. This is that
- * arrangement applied to the one remaining piece of chrome a page puts at the bottom.
- */
+data class AppMessage(
+    override val message: String,
+    val isError: Boolean = false,
+    override val actionLabel: String? = null,
+    override val duration: SnackbarDuration =
+        if (actionLabel == null) SnackbarDuration.Short else SnackbarDuration.Long,
+    override val withDismissAction: Boolean = false
+) : SnackbarVisuals
+
 @Composable
-fun AppSnackbarHost(
+fun AppSnackbarHost(hostState: SnackbarHostState, modifier: Modifier = Modifier) {
+    val tab = LocalTabChrome.current
+    if (tab != null) {
+        // The shell renders this beside its backdrop recording so messages stay sharp.
+        DisposableEffect(tab, hostState) {
+            tab.messages = hostState
+            onDispose { if (tab.messages === hostState) tab.messages = null }
+        }
+    } else {
+        val safeBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        AppMessageOverlay(hostState, maxOf(LocalBottomBarInset.current, safeBottom), modifier = modifier)
+    }
+}
+
+@Composable
+fun AppMessageOverlay(
     hostState: SnackbarHostState,
+    bottomInset: Dp,
+    fabTop: Dp = 0.dp,
+    fabEndSpan: Dp = 0.dp,
     modifier: Modifier = Modifier
 ) {
-    SnackbarHost(
-        hostState = hostState,
-        // A little clear of the bar rather than flush against it: the bar's top edge is a
-        // gradient that the snackbar would otherwise be read as sitting inside.
-        modifier = modifier.padding(bottom = LocalBottomBarInset.current + 8.dp)
-    )
+    Box(modifier.fillMaxWidth().padding(bottom = bottomInset + 10.dp), contentAlignment = Alignment.Center) {
+        SnackbarHost(
+            hostState = hostState,
+            modifier = Modifier.layout { measurable, constraints ->
+                val message = measurable.measure(constraints.copy(maxWidth = (constraints.maxWidth - 32.dp.roundToPx()).coerceAtLeast(0)))
+                val overlapsFab = (constraints.maxWidth - message.width) / 2 < fabEndSpan.roundToPx()
+                val lift = if (overlapsFab) (fabTop - bottomInset).roundToPx().coerceAtLeast(0) else 0
+                layout(message.width, message.height + lift) { message.place(0, 0) }
+            }
+        ) { data ->
+            val error = (data.visuals as? AppMessage)?.isError == true
+            val colors = MaterialTheme.colorScheme
+            if (error || data.visuals.actionLabel != null) {
+                Snackbar(
+                    snackbarData = data,
+                    shape = RoundedCornerShape(20.dp),
+                    containerColor = if (error) colors.errorContainer else colors.inverseSurface,
+                    contentColor = if (error) colors.onErrorContainer else colors.inverseOnSurface,
+                    actionColor = if (error) colors.onErrorContainer else colors.inversePrimary
+                )
+            } else {
+                androidx.compose.material3.Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = colors.inverseSurface,
+                    contentColor = colors.inverseOnSurface
+                ) {
+                    Text(
+                        data.visuals.message,
+                        Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+            }
+        }
+    }
 }

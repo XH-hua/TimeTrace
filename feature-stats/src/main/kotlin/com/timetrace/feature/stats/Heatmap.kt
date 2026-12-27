@@ -20,7 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ChevronLeft
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FilterChip
+import com.timetrace.core.ui.components.AccentFilterChip as FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -54,8 +54,8 @@ fun HeatmapSection(
 
         // Metric switch -------------------------------------------------------
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            modifier = Modifier.fillMaxWidth().padding(horizontal = StatsSpacing.inset),
+            horizontalArrangement = Arrangement.spacedBy(StatsSpacing.gap)
         ) {
             HeatmapMetric.entries.forEach { metric ->
                 FilterChip(
@@ -70,8 +70,8 @@ fun HeatmapSection(
 
         // Range switch + period navigation -----------------------------------
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            modifier = Modifier.fillMaxWidth().padding(horizontal = StatsSpacing.inset),
+            horizontalArrangement = Arrangement.spacedBy(StatsSpacing.gap)
         ) {
             FilterChip(
                 selected = state.range == HeatmapRange.MONTH,
@@ -119,8 +119,8 @@ fun HeatmapSection(
 
 @Composable
 private fun MonthGrid(state: HeatmapState, onSelectDay: (HeatmapDay) -> Unit) {
-    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = StatsSpacing.inset)) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(StatsSpacing.cellGap)) {
             listOf("一", "二", "三", "四", "五", "六", "日").forEach { label ->
                 Text(
                     text = label,
@@ -135,7 +135,7 @@ private fun MonthGrid(state: HeatmapState, onSelectDay: (HeatmapDay) -> Unit) {
         state.monthRows.forEach { week ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                horizontalArrangement = Arrangement.spacedBy(StatsSpacing.cellGap)
             ) {
                 week.forEach { day ->
                     Box(
@@ -182,7 +182,7 @@ private fun YearGrid(state: HeatmapState, onSelectDay: (HeatmapDay) -> Unit) {
         }?.let { first -> index to TimeUtils.toLocalDate(first.date).monthValue }
     }.toMap()
 
-    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = StatsSpacing.inset)) {
         Row(modifier = Modifier.horizontalScroll(rememberScrollState())) {
             state.yearColumns.forEachIndexed { columnIndex, week ->
                 Column(
@@ -214,7 +214,7 @@ private fun YearGrid(state: HeatmapState, onSelectDay: (HeatmapDay) -> Unit) {
 @Composable
 private fun HeatmapLegend() {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = StatsSpacing.inset),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.End
     ) {
@@ -254,7 +254,7 @@ fun DayDetailDialog(day: HeatmapDay, onDismiss: () -> Unit) {
         text = {
             Column {
                 DetailRow("完成待办", "%d / %d".format(day.completedTodos, day.totalTodos))
-                DetailRow("专注时长", "%d 分钟".format(day.focusMinutes))
+                DetailRow("专注时长", formatStatsDuration(day.focusMinutes))
                 DetailRow("专注轮数", "%d 轮".format(day.focusRounds))
                 DetailRow("综合得分", day.completedTodos * 10 + day.focusMinutes)
             }

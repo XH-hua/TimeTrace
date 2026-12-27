@@ -36,12 +36,20 @@ class FolderRepository(
     suspend fun togglePinned(id: String) {
         val folders = all()
         val current = folders.firstOrNull { it.id == id } ?: return
-        val pinned = folders.filter { it.sortOrder < 0 }.sortedBy { it.sortOrder }
+        setPinned(id, current.sortOrder >= 0)
+    }
+
+    suspend fun setPinned(id: String, shouldPin: Boolean) {
+        val folders = all()
+        val current = folders.firstOrNull { it.id == id } ?: return
+        val pinnedFolders = folders.filter { it.sortOrder < 0 }.sortedBy { it.sortOrder }
         val now = System.currentTimeMillis()
-        if (current.sortOrder < 0) {
+        if (!shouldPin) {
+            if (current.sortOrder >= 0) return
             folderDao.setSortOrder(id, 0, now)
         } else {
-            folderDao.setSortOrder(id, -(pinned.size + 1), now)
+            if (current.sortOrder < 0) return
+            folderDao.setSortOrder(id, -(pinnedFolders.size + 1), now)
         }
     }
 

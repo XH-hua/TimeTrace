@@ -41,6 +41,10 @@ interface FolderDao {
     @Query("UPDATE folders SET isDirty = 0, lastSyncedAt = :now, remoteEtag = :etag WHERE id = :id")
     suspend fun markSynced(id: String, etag: String?, now: Long)
 
+    @Query("UPDATE folders SET isDirty = 0, lastSyncedAt = :now, remoteEtag = NULL WHERE id = :id AND updatedAt = :updatedAt")
+    suspend fun confirmUpload(id: String, updatedAt: Long, now: Long)
+
+
     @Query("SELECT * FROM folders WHERE isDirty = 1")
     suspend fun dirtyFolders(): List<FolderEntity>
 

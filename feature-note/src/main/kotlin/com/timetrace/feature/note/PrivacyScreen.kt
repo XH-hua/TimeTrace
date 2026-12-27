@@ -1,5 +1,14 @@
 package com.timetrace.feature.note
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import com.timetrace.core.ui.theme.LocalVisualSpec
+import com.timetrace.core.ui.theme.LocalThemeAccent
+import com.timetrace.core.ui.theme.VisualStyle
+import com.timetrace.core.ui.components.appTopBarColors
+
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -55,15 +64,13 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -110,9 +117,11 @@ import com.timetrace.core.data.util.TimeUtils
 import com.timetrace.core.ui.components.AppSnackbarHost
 import com.timetrace.core.ui.components.AppActionSheet
 import com.timetrace.core.ui.components.AppActionSheetItem
+import com.timetrace.core.ui.components.FrostedFab
 import com.timetrace.core.ui.components.ConfirmDialog
 import com.timetrace.core.ui.components.EmptyState
 import com.timetrace.core.ui.theme.LocalBottomBarInset
+import com.timetrace.core.ui.theme.rememberBackdropState
 import com.timetrace.core.ui.theme.LocalMotion
 import com.timetrace.core.ui.theme.MotionDurations
 import com.timetrace.core.ui.util.rememberViewModel
@@ -163,6 +172,7 @@ fun PrivacyScreen(
 
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    val backdrop = rememberBackdropState()
     val context = LocalContext.current
     // Resolved once: BiometricPrompt needs the Activity, and a prompt built from a plain
     // Context throws. If this is not an Activity the fingerprint path is simply not offered.
@@ -171,6 +181,19 @@ fun PrivacyScreen(
 
     var overflowOpen by remember { mutableStateOf(false) }
     var recoveryUnlockOpen by remember { mutableStateOf(false) }
+    var searchOpen by remember { mutableStateOf(false) }
+    val unlocked = vaultState.status == VaultStatus.Unlocked
+    val closeSearch = {
+        searchOpen = false
+        viewModel.onQueryChange("")
+    }
+    BackHandler(unlocked && searchOpen, onBack = closeSearch)
+    LaunchedEffect(unlocked) {
+        if (!unlocked) {
+            searchOpen = false
+            overflowOpen = false
+        }
+    }
 
     LaunchedEffect(Unit) {
         viewModel.messages.collect { snackbarHostState.showSnackbar(it) }
@@ -227,42 +250,58 @@ fun PrivacyScreen(
         }
     }
 
-    Scaffold(
+    PrivacyScaffold(
+        backdrop = backdrop,
+        unlocked = unlocked,
         topBar = {
-            TopAppBar(
-                title = { Text("隐私备忘录") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回")
-                    }
-                },
-                actions = {
-                    // Locking only exists while unlocked. The overflow opens the shared bottom
-                    // action sheet, so lock and biometric controls get room for a line icon and
-                    // a one-line explanation instead of a cramped popup.
-                    if (vaultState.status == VaultStatus.Unlocked) {
-                        FilledTonalIconButton(onClick = { overflowOpen = true }) {
-                            Icon(Icons.Outlined.MoreVert, contentDescription = "更多")
+            Column {
+                TopAppBar(
+                    title = { Text("隐私备忘录") },
+                    navigationIcon = {
+                        IconButton(onClick = if (searchOpen) closeSearch else onBack) {
+                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回")
                         }
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
+                    },
+                    actions = {
+                        if (unlocked) {
+                            if (filter == PrivacyFilter.NOTES) {
+                                IconButton(onClick = { if (searchOpen) closeSearch() else searchOpen = true }) {
+                                    if (searchOpen) Icon(Icons.Outlined.Close, contentDescription = "关闭搜索")
+                                    else Icon(Icons.Outlined.Search, contentDescription = "搜索私密备忘")
+                                }
+                            }
+                            IconButton(onClick = { overflowOpen = true }) {
+                                Icon(Icons.Outlined.MoreVert, contentDescription = "更多")
+                            }
+                        }
+                    },
+                    colors = appTopBarColors().copy(containerColor = Color.Transparent)
                 )
-            )
+                if (unlocked) {
+                    PrivacyFilterSwitch(
+                        filter = filter,
+                        onFilterChange = {
+                            if (it != filter) closeSearch()
+                            viewModel.setFilter(it)
+                        },
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+                    )
+                    if (searchOpen && filter == PrivacyFilter.NOTES) {
+                        PrivacySearchField(query, viewModel::onQueryChange, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp))
+                    }
+                }
+            }
         },
         floatingActionButton = {
             // Creating a memo only makes sense in the notes view; in the trash the FAB would
             // be a second way to do the same thing the empty state already explains.
             if (vaultState.status == VaultStatus.Unlocked && filter == PrivacyFilter.NOTES) {
-                ExtendedFloatingActionButton(
+                FrostedFab(
+                    state = backdrop,
                     onClick = { viewModel.create { id -> onOpenNote(id) } },
-                    modifier = Modifier
-                        .padding(bottom = LocalBottomBarInset.current)
-                        .semantics { contentDescription = "新建私密备忘" },
-                    icon = { Icon(Icons.Outlined.Add, contentDescription = null) },
-                    text = { Text("新建私密备忘") }
-                )
+                    modifier = Modifier.padding(bottom = LocalBottomBarInset.current)
+                        .semantics { contentDescription = "新建私密备忘" }
+                ) { Icon(Icons.Outlined.Add, contentDescription = "新建私密备忘") }
             }
         },
         snackbarHost = { AppSnackbarHost(snackbarHostState) }
@@ -276,8 +315,9 @@ fun PrivacyScreen(
 
                 VaultStatus.Locked -> LockedPanel(
                     busy = busy,
-                    biometricEnabled = vaultState.biometricEnabled,
+                    biometricEnabled = vaultState.biometricEnabled && !vaultState.passphraseRequired,
                     biometricSupported = biometricSupported,
+                    passphraseRequired = vaultState.passphraseRequired,
                     onUnlock = { passphrase -> viewModel.unlock(passphrase) },
                     onBiometric = startBiometricUnlock,
                     onRecovery = { recoveryUnlockOpen = true }
@@ -290,8 +330,6 @@ fun PrivacyScreen(
                     layout = layout,
                     listTime = listTime,
                     folderNames = folderNames,
-                    onQueryChange = viewModel::onQueryChange,
-                    onFilterChange = viewModel::setFilter,
                     onOpenNote = onOpenNote,
                     onMoveToTrash = { id -> viewModel.moveToTrash(id) },
                     onRestore = { id -> viewModel.restore(id) },
@@ -463,6 +501,7 @@ private fun LockedPanel(
     busy: Boolean,
     biometricEnabled: Boolean,
     biometricSupported: Boolean,
+    passphraseRequired: Boolean,
     onUnlock: (String) -> Unit,
     onBiometric: () -> Unit,
     onRecovery: () -> Unit
@@ -492,7 +531,7 @@ private fun LockedPanel(
         // No count, no titles, no summaries: while locked the page must not even confirm
         // that a private memo exists.
         Text(
-            "验证后才能查看私密备忘",
+            if (passphraseRequired) "已超过 72 小时未使用口令，请先输入口令验证" else "验证后才能查看私密备忘",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -577,8 +616,6 @@ private fun UnlockedBody(
     layout: NoteLayout,
     listTime: NoteListTime,
     folderNames: Map<String, String>,
-    onQueryChange: (String) -> Unit,
-    onFilterChange: (PrivacyFilter) -> Unit,
     onOpenNote: (String) -> Unit,
     onMoveToTrash: (String) -> Unit,
     onRestore: (String) -> Unit,
@@ -596,25 +633,6 @@ private fun UnlockedBody(
         if (listTime == NoteListTime.CREATED) note.createdAt else note.updatedAt
 
     Column(modifier = Modifier.fillMaxSize()) {
-        PrivacyFilterSwitch(
-            filter = filter,
-            onFilterChange = onFilterChange,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp)
-        )
-
-        // Search only searches the private set; it is hidden in the trash where the
-        // repository has no pinyin-aware search at all.
-        if (filter == PrivacyFilter.NOTES) {
-            PrivacySearchField(
-                value = query,
-                onValueChange = onQueryChange,
-                modifier = Modifier.padding(horizontal = 16.dp)
-            )
-            Spacer(Modifier.height(8.dp))
-        }
-
         // Same reason as the public list: swapping an empty state for a list in one frame is
         // the one place the page visibly "reloads".
         Crossfade(
@@ -801,6 +819,8 @@ private fun PrivacySearchField(
     onValueChange: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
     TextField(
         value = value,
         onValueChange = onValueChange,
@@ -821,7 +841,7 @@ private fun PrivacySearchField(
             focusedIndicatorColor = Color.Transparent,
             unfocusedIndicatorColor = Color.Transparent
         ),
-        modifier = modifier.fillMaxWidth()
+        modifier = modifier.fillMaxWidth().focusRequester(focus)
     )
 }
 
@@ -831,10 +851,12 @@ private fun PrivacyFilterSwitch(
     onFilterChange: (PrivacyFilter) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val liquid = LocalVisualSpec.current.style == VisualStyle.LIQUID_GLASS
+    val shape = if (liquid) CircleShape else RoundedCornerShape(18.dp)
     Row(
         modifier = modifier
-            .clip(RoundedCornerShape(18.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = if (liquid) 0.24f else 1f))
             .padding(4.dp)
             .selectableGroup(),
         horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -864,19 +886,20 @@ private fun PrivacyFilterSegment(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val liquid = LocalVisualSpec.current.style == VisualStyle.LIQUID_GLASS
     val background = if (selected) {
-        MaterialTheme.colorScheme.secondaryContainer
+        if (liquid) LocalThemeAccent.current.copy(alpha = 0.14f) else MaterialTheme.colorScheme.secondaryContainer
     } else {
         Color.Transparent
     }
     val content = if (selected) {
-        MaterialTheme.colorScheme.onSecondaryContainer
+        if (liquid) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSecondaryContainer
     } else {
         MaterialTheme.colorScheme.onSurfaceVariant
     }
     Row(
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
+            .clip(if (liquid) CircleShape else RoundedCornerShape(14.dp))
             .background(background)
             .selectable(
                 selected = selected,

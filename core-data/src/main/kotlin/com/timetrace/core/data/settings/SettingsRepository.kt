@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.timetrace.core.data.model.NoteSort
@@ -32,6 +33,11 @@ class SettingsRepository(context: Context) {
             themeMode = prefs[KEY_THEME]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() }
                 ?: defaults.themeMode,
             dynamicColor = prefs[KEY_DYNAMIC_COLOR] ?: defaults.dynamicColor,
+            brandPalette = prefs[KEY_BRAND_PALETTE] ?: defaults.brandPalette,
+            themeAccents = listOf("TEAL", "SAKURA", "LAVENDER", "AMBER", "WALLPAPER").associateWith { palette ->
+                prefs[stringPreferencesKey("theme_accent_$palette")] ?: "AUTO"
+            },
+            sakuraBackground = prefs[KEY_SAKURA_BACKGROUND] ?: defaults.sakuraBackground,
             visualStyle = prefs[KEY_VISUAL_STYLE]?.let { runCatching { VisualStyle.valueOf(it) }.getOrNull() }
                 ?: defaults.visualStyle,
             reduceMotion = prefs[KEY_REDUCE_MOTION] ?: defaults.reduceMotion,
@@ -49,8 +55,14 @@ class SettingsRepository(context: Context) {
                 ?: defaults.noteSort,
             noteLayout = prefs[KEY_NOTE_LAYOUT]?.let { runCatching { NoteLayout.valueOf(it) }.getOrNull() }
                 ?: defaults.noteLayout,
+            bottomGlassClarity = BottomGlassClarity.fromPreference(prefs[KEY_BOTTOM_GLASS_CLARITY]),
+            floatingBarMode = FloatingBarMode.fromPreference(prefs[KEY_FLOATING_BAR_MODE]),
             fabStyle = prefs[KEY_FAB_STYLE]?.let { runCatching { FabStyle.valueOf(it) }.getOrNull() }
                 ?: defaults.fabStyle,
+            noteBodyLayout = NoteBodyLayout.fromStored(prefs[KEY_NOTE_BODY_LAYOUT]),
+            noteTypewriter = prefs[KEY_NOTE_TYPEWRITER] ?: false,
+            firstLineAsTitle = prefs[KEY_FIRST_LINE_TITLE] ?: false,
+            readOnlyNoteIds = prefs[KEY_READ_ONLY_NOTES].orEmpty(),
             showNoteColorInEditor = prefs[KEY_COLOR_IN_EDITOR] ?: defaults.showNoteColorInEditor,
             noteDateDisplay = prefs[KEY_NOTE_DATES]
                 ?.let { runCatching { NoteDateDisplay.valueOf(it) }.getOrNull() }
@@ -67,6 +79,7 @@ class SettingsRepository(context: Context) {
             syncFolder = prefs[KEY_SYNC_FOLDER] ?: defaults.syncFolder,
             syncPasswordSet = prefs[KEY_SYNC_PASSWORD_SET] ?: false,
             lastSyncAt = prefs[KEY_LAST_SYNC],
+            lastBackupExportAt = prefs[KEY_LAST_BACKUP_EXPORT],
             developerMode = prefs[KEY_DEBUG_OPTIONS] ?: defaults.developerMode,
             experimentalGlass = prefs[KEY_EXPERIMENTAL_GLASS] ?: defaults.experimentalGlass,
             // Only the three knobs 调试选项 still exposes are read back. The radii, the tint
@@ -100,6 +113,9 @@ class SettingsRepository(context: Context) {
 
     suspend fun setThemeMode(mode: ThemeMode) = put(KEY_THEME, mode.name)
     suspend fun setDynamicColor(enabled: Boolean) = put(KEY_DYNAMIC_COLOR, enabled)
+    suspend fun setBrandPalette(palette: String) = put(KEY_BRAND_PALETTE, palette)
+    suspend fun setThemeAccent(palette: String, accent: String) = put(stringPreferencesKey("theme_accent_$palette"), accent)
+    suspend fun setSakuraBackground(enabled: Boolean) = put(KEY_SAKURA_BACKGROUND, enabled)
     suspend fun setVisualStyle(style: VisualStyle) = put(KEY_VISUAL_STYLE, style.name)
     suspend fun setReduceMotion(enabled: Boolean) = put(KEY_REDUCE_MOTION, enabled)
     suspend fun setNoteListTime(value: NoteListTime) = put(KEY_NOTE_LIST_TIME, value.name)
@@ -113,7 +129,35 @@ class SettingsRepository(context: Context) {
 
     suspend fun setNoteSort(sort: NoteSort) = put(KEY_NOTE_SORT, sort.name)
     suspend fun setNoteLayout(layout: NoteLayout) = put(KEY_NOTE_LAYOUT, layout.name)
+    suspend fun setBottomGlassClarity(clarity: BottomGlassClarity) = put(KEY_BOTTOM_GLASS_CLARITY, clarity.name)
+
+    suspend fun setFloatingBarMode(mode: FloatingBarMode) = put(KEY_FLOATING_BAR_MODE, mode.name)
+
     suspend fun setFabStyle(style: FabStyle) = put(KEY_FAB_STYLE, style.name)
+
+    suspend fun setNoteBodyLayout(value: NoteBodyLayout) = put(KEY_NOTE_BODY_LAYOUT, value.name)
+
+    suspend fun setNoteTypewriter(enabled: Boolean) = put(KEY_NOTE_TYPEWRITER, enabled)
+
+    suspend fun getReadingPosition(noteId: String): String? = store.data.first()[readingKey(noteId)]
+
+    suspend fun setReadingPosition(noteId: String, position: String?) {
+        val key = readingKey(noteId)
+        store.edit { prefs ->
+            if (position == null) prefs.remove(key) else prefs[key] = position
+        }
+    }
+
+    private fun readingKey(noteId: String) = stringPreferencesKey("note_reading_" + noteId)
+
+    suspend fun setFirstLineAsTitle(enabled: Boolean) = put(KEY_FIRST_LINE_TITLE, enabled)
+
+    suspend fun setNoteReadOnly(id: String, readOnly: Boolean) {
+        store.edit { prefs ->
+            val current = prefs[KEY_READ_ONLY_NOTES].orEmpty()
+            prefs[KEY_READ_ONLY_NOTES] = if (readOnly) current + id else current - id
+        }
+    }
 
     suspend fun setShowNoteColorInEditor(enabled: Boolean) = put(KEY_COLOR_IN_EDITOR, enabled)
     suspend fun setNoteDateDisplay(display: NoteDateDisplay) = put(KEY_NOTE_DATES, display.name)
@@ -159,6 +203,8 @@ class SettingsRepository(context: Context) {
         return null
     }
 
+    suspend fun setLastBackupExportAt(millis: Long) = put(KEY_LAST_BACKUP_EXPORT, millis)
+
     suspend fun setLastSyncAt(millis: Long) = put(KEY_LAST_SYNC, millis)
 
     // ---- 调试选项 -----------------------------------------------------------------
@@ -186,6 +232,8 @@ class SettingsRepository(context: Context) {
     private companion object {
         val KEY_THEME = stringPreferencesKey("theme_mode")
         val KEY_DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
+        val KEY_BRAND_PALETTE = stringPreferencesKey("brand_palette")
+        val KEY_SAKURA_BACKGROUND = booleanPreferencesKey("sakura_background")
         val KEY_VISUAL_STYLE = stringPreferencesKey("visual_style")
         val KEY_REDUCE_MOTION = booleanPreferencesKey("reduce_motion")
         val KEY_FOCUS_MIN = intPreferencesKey("focus_minutes")
@@ -199,8 +247,14 @@ class SettingsRepository(context: Context) {
         val KEY_NOTE_SORT = stringPreferencesKey("note_sort")
         val KEY_NOTE_LAYOUT = stringPreferencesKey("note_layout")
         /** 0.9.6: 设置 · 样式 → 悬浮按钮样式（默认 / 液态玻璃）。 */
+        val KEY_BOTTOM_GLASS_CLARITY = stringPreferencesKey("bottom_glass_clarity")
+        val KEY_FLOATING_BAR_MODE = stringPreferencesKey("floating_bar_mode")
         val KEY_FAB_STYLE = stringPreferencesKey("fab_style")
         val KEY_SEARCH_HISTORY = stringPreferencesKey("search_history_v1")
+        val KEY_NOTE_BODY_LAYOUT = stringPreferencesKey("note_body_layout")
+        val KEY_NOTE_TYPEWRITER = booleanPreferencesKey("note_typewriter")
+        val KEY_FIRST_LINE_TITLE = booleanPreferencesKey("first_line_as_title")
+        val KEY_READ_ONLY_NOTES = stringSetPreferencesKey("read_only_note_ids")
         val KEY_COLOR_IN_EDITOR = booleanPreferencesKey("show_note_color_in_editor")
         val KEY_NOTE_DATES = stringPreferencesKey("note_date_display")
         val KEY_NOTE_LIST_TIME = stringPreferencesKey("note_list_time")
@@ -213,6 +267,7 @@ class SettingsRepository(context: Context) {
         val KEY_SYNC_FOLDER = stringPreferencesKey("sync_folder")
         val KEY_SYNC_PASSWORD = stringPreferencesKey("sync_password_encrypted")
         val KEY_SYNC_PASSWORD_SET = booleanPreferencesKey("sync_password_set")
+        val KEY_LAST_BACKUP_EXPORT = longPreferencesKey("last_backup_export_at")
         val KEY_LAST_SYNC = longPreferencesKey("last_sync_at")
 
         // 调试选项 · 栏参数

@@ -6,6 +6,7 @@ import com.timetrace.core.data.model.Todo
 import com.timetrace.core.data.repository.TodoRepository
 import com.timetrace.core.data.util.TimeUtils
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -30,7 +31,7 @@ data class TodoDayUiState(
  * view model resolves through [TodoDayViewModel.undoDelete] — the row is already gone
  * from the list by then, so the action has to live here rather than on the row.
  */
-data class TodoMessage(val text: String, val canUndo: Boolean = false)
+data class TodoMessage(val text: String, val canUndo: Boolean = false, val isError: Boolean = false)
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class TodoDayViewModel(private val todoRepository: TodoRepository) : ViewModel() {
@@ -87,14 +88,25 @@ class TodoDayViewModel(private val todoRepository: TodoRepository) : ViewModel()
     /** 过期自动顺延: pushes everything unfinished from before today onto today. */
     fun rollOverOverdue() = viewModelScope.launch {
         val today = TimeUtils.today()
-        val moved = todoRepository.pendingTodos().filter { it.date < today }
-        moved.forEach { todoRepository.moveToDate(it.id, today) }
-        _messages.value = if (moved.isEmpty()) {
+        var count = 0
+        try {
+            for (todo in todoRepository.pendingTodos().filter { it.date < today }) {
+                todoRepository.moveToDate(todo.id, today)
+                count++
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            val summary = if (count == 0) "顺延待办失败，请重试" else "已顺延 ${count} 条，部分待办顺延失败，请重试"
+            _messages.value = TodoMessage(summary, isError = true)
+            return@launch
+        }
+        _messages.value = if (count == 0) {
             TodoMessage("没有需要顺延的待办")
         } else {
-            TodoMessage("已顺延 ${moved.size} 条待办")
+            TodoMessage("已顺延 ${count} 条待办")
         }
     }
 
-    fun consumeMessage() { _messages.value = null }
+    fun consumeMessage(message: TodoMessage) { _messages.compareAndSet(message, null) }
 }

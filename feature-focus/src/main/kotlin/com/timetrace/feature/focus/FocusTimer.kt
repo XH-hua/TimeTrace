@@ -39,6 +39,8 @@ data class FocusTimerState(
     val isFocusPhase: Boolean get() = phase == FocusKind.FOCUS
 }
 
+val FocusTimerState.prefersCompactNavigation: Boolean get() = hasSession || !isFocusPhase
+
 /**
  * The pomodoro state machine.
  *
