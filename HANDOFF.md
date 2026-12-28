@@ -3603,3 +3603,11 @@ id=4201 channel=focus_timer  importance=2 … flags=…|SILENT
 - 仅在普通备忘正文已进入编辑、已聚焦且 IME 可见时，观察短按实际方框字形。以 TextLayoutResult 的字符边界命中，不把整行或相邻文本变成点击区；不消费指针事件，保留 BasicTextField 正常点击、长按、选字和滚动。拖动、长按、多指、滚动、组合输入、选区或内容变化均不触发。
 - 方框切换复用原纯文本标记、独立撤销、自动保存机制，并保留原生点击后的光标位置。不主动滚动。⋮ 中的切换当前项仍可使用，阅读态/只读/私密编辑器不新增手势。
 - 离线 :feature-note:testDebugUnitTest 与 :app:assembleEditorPreview 通过，新增6项命中边界、短按阈值、原文、组合输入、撤销/重做及菜单回归单测。未操作设备；真实触摸坐标、中文输入法、选择手柄及滚动待真机验证。没有修改顶栏、容器、间距、玻璃样式、正式版或主线。
+
+## 2026-12-28 · 普通编辑器独立悬浮顶部试用
+
+- 用户批准后从 8ba6a88 新建独立工作树与 codex/editor-floating-top 功能分支。主线、既有 editor 分支、正式产物、隐私和数据层均不修改；试用验收前不合并。Git 后续开发流程记录于 AGENTS §9。
+- 删除普通编辑器满宽 TopAppBar 及顶端正文裁切，初始仍留 64dp 操作空间，滚动时正文穿过独立悬浮按钮下方。返回、更多独立成圆，阅读（置顶/调色）和编辑（撤销/重做/完成）各自保留右侧操作胶囊；长文另有可见回到开头按钮。空隙无点击层，状态提示和标题沿用现有入口、无额外重复；顶部保留系统栏避让，底部与键盘避让路径不改。
+- 普通液态玻璃控件从单份正文/纸面录制层采样，悬浮控件在录制层外作为兄弟布局；私密编辑器及其他现有胶囊调用继续只采样主题底色。其他主题保留原胶囊样式。
+- 离线 :feature-note:testDebugUnitTest :app:testDebugUnitTest :core-data:testDebugUnitTest :app:assembleEditorPreview 通过（27 + 15 + 79 = 121 项 JVM 测试，0 失败、0 错误、0 跳过，1m35s）。新增普通编辑器真实入口 Compose 测试阅读控件间距、更多/只读/置顶/返回，:app:compileDebugAndroidTestKotlin 通过；按约定不安装设备，不运行设备端测试。实际玻璃效果、输入法和选区、滚动命中、中低端渲染性能仍待用户真机验收。
+- 试用 APK TimeTrace-0.9.9.4-editor-floating-top-preview.apk，2,473,740 B，SHA-256 9FF375552021752596BEA1317F50D7D22323ACF000B0370272EB763E047418EC；包 com.timetrace.app.editorpreview / 51 / 0.9.9.4-editor-preview-optimized，APK v2 调试签名及 16 KiB zipalign 通过，签名与既有试用一致。不构建正式 Release，不合并主线，不安装，不改 dist。

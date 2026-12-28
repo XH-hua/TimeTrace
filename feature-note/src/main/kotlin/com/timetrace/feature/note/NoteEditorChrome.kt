@@ -20,6 +20,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.ui.graphics.Color
+import com.timetrace.core.ui.theme.BackdropState
 import com.timetrace.core.ui.theme.KyantGlassRole
 import com.timetrace.core.ui.theme.KyantGlassSurface
 import com.timetrace.core.ui.theme.LocalVisualSpec
@@ -52,17 +53,20 @@ internal fun noteEditorBarColors() = TopAppBarDefaults.topAppBarColors(
 @Composable
 internal fun NoteEditorCapsule(
     modifier: Modifier = Modifier,
+    liveBackdrop: BackdropState? = null,
     content: @Composable () -> Unit
 ) {
     val liquid = LocalVisualSpec.current.style == VisualStyle.LIQUID_GLASS &&
         LocalVisualCapabilities.current.liquidGlass
     Box(modifier, contentAlignment = Alignment.Center) {
         if (liquid) {
-            val paper = rememberBackdropState()
-            val surface = MaterialTheme.colorScheme.surface.copy(alpha = 1f)
-            // Sample theme paper only, including in the private editor.
-            Box(Modifier.matchParentSize().backdropSource(paper).background(surface, CircleShape))
-            KyantGlassSurface(paper, CircleShape, KyantGlassRole.CHROME, Modifier.matchParentSize(),
+            // Private editor and other callers still sample theme paper only.
+            val source = liveBackdrop ?: rememberBackdropState()
+            if (liveBackdrop == null) {
+                val surface = MaterialTheme.colorScheme.surface.copy(alpha = 1f)
+                Box(Modifier.matchParentSize().backdropSource(source).background(surface, CircleShape))
+            }
+            KyantGlassSurface(source, CircleShape, KyantGlassRole.CHROME, Modifier.matchParentSize(),
                 showFixedEdgeLight = true)
         } else {
             Box(Modifier.matchParentSize().background(panelColor(elevated = true), CircleShape))
