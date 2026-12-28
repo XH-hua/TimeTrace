@@ -214,6 +214,9 @@ HANDOFF 关键节：§5 设计决定｜§6 坑｜§18 设备端测试｜§26/§2
 
 ## 9. 发布流程
 
+**Git 开发流程（用户确认）**：不在主分支直接开发新功能。从已经验证的合适基线建立独立功能分支/工作树，小步提交，代码和相关验收记录同提交；先构建独立试用包并运行对应测试，交给用户验收。只有验收确认后才合并主分支，按版本记录变更、更新文档并酌情打标签。未验收不得合并或覆盖既有正式包、分支和数据。
+
+
 1. 改 `app/build.gradle.kts` 的 `versionCode` / `versionName`（唯一出处）。
 2. 更新本文件 §2；HANDOFF **追加**新一节（不重写旧节）。
 3. `.\tools\build.ps1 -Tasks ':app:assembleRelease',':app:lintVitalRelease',':app:testDebugUnitTest'`。
