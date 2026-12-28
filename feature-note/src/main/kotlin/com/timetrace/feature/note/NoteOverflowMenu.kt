@@ -2,6 +2,11 @@ package com.timetrace.feature.note
 
 import android.view.WindowManager.LayoutParams
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.isImeVisible
@@ -16,6 +21,17 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.Surface
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -42,13 +58,20 @@ internal fun NoteOverflowMenu(
     enabled: Boolean = true,
     secure: Boolean = false,
     description: String = "更多",
-    preserveIme: Boolean = false
+    preserveIme: Boolean = false,
+    aboveAnchor: Boolean = false,
+    triggerIcon: ImageVector = Icons.Outlined.MoreVert,
+    modifier: Modifier = Modifier
 ) {
     val keepKeyboard = preserveIme && WindowInsets.isImeVisible
     var open by remember { mutableStateOf(false) }
     var openedOverKeyboard by remember { mutableStateOf(false) }
     LaunchedEffect(enabled) { if (!enabled) open = false }
-    Box {
+    val density = LocalDensity.current
+    var anchorTop by remember { mutableStateOf(0f) }
+    Box(modifier.then(if (aboveAnchor) Modifier.onGloballyPositioned {
+        anchorTop = it.positionInWindow().y
+    } else Modifier)) {
         IconButton(
             onClick = {
                 openedOverKeyboard = keepKeyboard
@@ -56,17 +79,9 @@ internal fun NoteOverflowMenu(
             },
             enabled = enabled
         ) {
-            Icon(Icons.Outlined.MoreVert, contentDescription = description)
+            Icon(triggerIcon, contentDescription = description)
         }
-        // Leave composition immediately on lock, including the popup's exit animation.
-        if (enabled) DropdownMenu(
-            expanded = open,
-            onDismissRequest = { open = false },
-            offset = DpOffset(0.dp, 4.dp),
-            shape = RoundedCornerShape(18.dp),
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 1f),
-            shadowElevation = 3.dp,
-            properties = if (openedOverKeyboard) {
+        val properties = if (openedOverKeyboard) {
                 // Keep the popup focusable and touch-modal without attaching it to the IME.
                 // Capture this choice at open so an inset change cannot switch the window flags.
                 val inputFlags = LayoutParams.FLAG_ALT_FOCUSABLE_IM or LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
@@ -80,7 +95,7 @@ internal fun NoteOverflowMenu(
                 focusable = true,
                 securePolicy = if (secure) SecureFlagPolicy.SecureOn else SecureFlagPolicy.Inherit
             )
-        ) {
+        val entries: @Composable () -> Unit = {
             items.forEachIndexed { index, item ->
                 if (item.destructive && index > 0 && !items[index - 1].destructive) HorizontalDivider()
                 val colors = if (item.destructive) MenuDefaults.itemColors(
@@ -98,5 +113,45 @@ internal fun NoteOverflowMenu(
                 )
             }
         }
+        // Leave composition immediately on lock, including the popup's exit animation.
+        if (enabled && aboveAnchor && open) {
+            val gap = with(density) { 4.dp.roundToPx() }
+            val position = remember(gap) {
+                object : PopupPositionProvider {
+                    override fun calculatePosition(
+                        anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection,
+                        popupContentSize: IntSize
+                    ): IntOffset {
+                        val x = if (layoutDirection == LayoutDirection.Ltr) anchorBounds.right - popupContentSize.width
+                            else anchorBounds.left
+                        return IntOffset(
+                            x.coerceIn(0, (windowSize.width - popupContentSize.width).coerceAtLeast(0)),
+                            (anchorBounds.top - popupContentSize.height - gap).coerceAtLeast(0)
+                        )
+                    }
+                }
+            }
+            Popup(position, onDismissRequest = { open = false }, properties = properties) {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 1f),
+                    shadowElevation = 3.dp
+                ) {
+                    val room = with(density) { anchorTop.toDp() }
+                    Column(
+                        Modifier.heightIn(max = (room - 36.dp).coerceIn(48.dp, 360.dp))
+                            .verticalScroll(rememberScrollState()).padding(vertical = 8.dp)
+                    ) { entries() }
+                }
+            }
+        } else if (enabled && !aboveAnchor) DropdownMenu(
+            expanded = open,
+            onDismissRequest = { open = false },
+            offset = DpOffset(0.dp, 4.dp),
+            shape = RoundedCornerShape(18.dp),
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 1f),
+            shadowElevation = 3.dp,
+            properties = properties
+        ) { entries() }
     }
 }
