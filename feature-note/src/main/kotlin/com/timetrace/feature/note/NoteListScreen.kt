@@ -45,7 +45,6 @@ import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Unarchive
-import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.FilterChip as MaterialFilterChip
@@ -174,7 +173,6 @@ fun NoteListScreen(
 
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
-    var selected by remember { mutableStateOf<Note?>(null) }
     var selectedNoteIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     val selectionMode = selectedNoteIds.isNotEmpty()
     val selectedNotes = notes.filter { it.id in selectedNoteIds }
@@ -328,10 +326,44 @@ fun NoteListScreen(
                         actions = {
                             if (selectionMode) {
                                 Text("已选 ${selectedNoteIds.size}", style = MaterialTheme.typography.labelMedium)
-                                IconButton(onClick = { selected = notes.firstOrNull { it.id in selectedNoteIds } }) {
-                                    Icon(Icons.Outlined.MoreVert, contentDescription = "更多便签操作")
+                                if (selectedNoteIds.size == 1) selectedNotes.singleOrNull()?.let { note ->
+                                    NoteOverflowMenu(
+                                        description = "更多便签操作",
+                                        items = listOf(
+                                            NoteMenuItem(if (note.isPinned) "取消置顶" else "置顶", Icons.Outlined.PushPin) {
+                                                viewModel.togglePin(note.id)
+                                                selectedNoteIds = emptySet()
+                                            },
+                                            NoteMenuItem("设为私密", Icons.Outlined.Lock) {
+                                                viewModel.makePrivate(note.id)
+                                                selectedNoteIds = emptySet()
+                                            },
+                                            NoteMenuItem(
+                                                if (note.isArchived) "取消归档" else "归档",
+                                                if (note.isArchived) Icons.Outlined.Unarchive else Icons.Outlined.Archive
+                                            ) {
+                                                viewModel.setArchived(note.id, !note.isArchived)
+                                                selectedNoteIds = emptySet()
+                                            },
+                                            NoteMenuItem("移动到文件夹", Icons.Outlined.Folder) {
+                                                movingNote = note
+                                                selectedNoteIds = emptySet()
+                                            },
+                                            NoteMenuItem("转为待办", Icons.Outlined.Add) {
+                                                scope.launch {
+                                                    todoRepository.createFromNote(note)
+                                                    snackbarHostState.showSnackbar("已转为今日待办")
+                                                }
+                                                selectedNoteIds = emptySet()
+                                            },
+                                            NoteMenuItem("移入回收站", Icons.Outlined.Delete, destructive = true) {
+                                                pendingDelete = note
+                                                selectedNoteIds = emptySet()
+                                            }
+                                        )
+                                    )
                                 }
-                                IconButton(onClick = { selected = null; selectedNoteIds = emptySet() }) {
+                                IconButton(onClick = { selectedNoteIds = emptySet() }) {
                                     Icon(Icons.Outlined.Close, contentDescription = "退出多选")
                                 }
                             } else {
@@ -594,44 +626,6 @@ fun NoteListScreen(
         }
     }
 
-    selected?.let { note ->
-        AlertDialog(
-            onDismissRequest = { selected = null; selectedNoteIds = emptySet() },
-            title = { Text(note.displayTitle, maxLines = 1) },
-            text = {
-                Column {
-                    ActionRow(if (note.isPinned) "取消置顶" else "置顶", Icons.Outlined.PushPin) {
-                        viewModel.togglePin(note.id); selected = null; selectedNoteIds = emptySet()
-                    }
-                    // Sealing the text is what makes the memo disappear from this list, so
-                    // the prompt when the vault is locked comes from the ViewModel — a
-                    // locked vault and a failed seal mean the same thing to the user.
-                    ActionRow("设为私密", Icons.Outlined.Lock) {
-                        viewModel.makePrivate(note.id); selected = null; selectedNoteIds = emptySet()
-                    }
-                    ActionRow(if (note.isArchived) "取消归档" else "归档", if (note.isArchived) Icons.Outlined.Unarchive else Icons.Outlined.Archive) {
-                        viewModel.setArchived(note.id, !note.isArchived); selected = null; selectedNoteIds = emptySet()
-                    }
-                    ActionRow("移动到文件夹", Icons.Outlined.Folder) {
-                        movingNote = note; selected = null; selectedNoteIds = emptySet()
-                    }
-                    ActionRow("转为待办", Icons.Outlined.Add) {
-                        scope.launch {
-                            todoRepository.createFromNote(note)
-                            snackbarHostState.showSnackbar("已转为今日待办")
-                        }
-                        selected = null; selectedNoteIds = emptySet()
-                    }
-                    ActionRow("移入回收站", Icons.Outlined.Delete) {
-                        pendingDelete = note
-                        selected = null; selectedNoteIds = emptySet()
-                    }
-                }
-            },
-            confirmButton = {}
-        )
-    }
-
     if (confirmSelectionDelete) {
         ConfirmDialog(
             title = "删除所选便签",
@@ -721,18 +715,6 @@ fun NoteListScreen(
 
 private fun Set<String>.toggle(id: String): Set<String> =
     if (id in this) this - id else this + id
-
-@Composable
-private fun ActionRow(
-    label: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    onClick: () -> Unit
-) {
-    TextButton(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
-        Icon(icon, contentDescription = null)
-        Text(text = label, modifier = Modifier.padding(start = 8.dp))
-    }
-}
 
 /** Folder chips are for filtering; management lives on its own page. */
 @Composable

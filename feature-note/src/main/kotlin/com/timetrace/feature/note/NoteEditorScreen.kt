@@ -1,6 +1,5 @@
 package com.timetrace.feature.note
 
-import com.timetrace.core.ui.components.appTopBarColors
 
 import androidx.activity.compose.BackHandler
 import androidx.lifecycle.Lifecycle
@@ -48,13 +47,11 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -77,7 +74,6 @@ import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Unarchive
@@ -92,7 +88,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.focus.FocusRequester
@@ -110,14 +105,6 @@ import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.text.input.TextFieldValue
-import com.timetrace.core.ui.theme.VisualStyle
-import com.timetrace.core.ui.theme.KyantGlassRole
-import com.timetrace.core.ui.theme.KyantGlassSurface
-import com.timetrace.core.ui.theme.LocalVisualSpec
-import com.timetrace.core.ui.theme.LocalVisualCapabilities
-import com.timetrace.core.ui.theme.backdropSource
-import com.timetrace.core.ui.theme.rememberBackdropState
-import com.timetrace.core.ui.theme.panelColor
 import androidx.compose.runtime.Composable
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.LaunchedEffect
@@ -129,6 +116,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -147,8 +136,6 @@ import com.timetrace.core.data.settings.NoteDateDisplay
 import com.timetrace.core.data.settings.SettingsRepository
 import com.timetrace.core.data.util.TimeUtils
 import com.timetrace.core.ui.components.ConfirmDialog
-import com.timetrace.core.ui.components.AppActionSheet
-import com.timetrace.core.ui.components.AppActionSheetItem
 import com.timetrace.core.ui.components.TagChip
 import com.timetrace.core.ui.theme.NoteColorMarks
 import com.timetrace.core.ui.util.rememberViewModel
@@ -201,8 +188,6 @@ fun NoteEditorScreen(
     val imeVisible = WindowInsets.isImeVisible
     var imeWasVisible by remember { mutableStateOf(false) }
     val history = remember(noteId, ready) { NoteEditHistory(title, content) }
-    val liquid = LocalVisualSpec.current.style == VisualStyle.LIQUID_GLASS &&
-        LocalVisualCapabilities.current.liquidGlass
     LaunchedEffect(imeVisible) {
         if (imeVisible) {
             imeWasVisible = true
@@ -273,7 +258,6 @@ fun NoteEditorScreen(
     // 设置 · 编辑页显示颜色标记. Off means the colour only shows on the list card.
     val showColorMark = hasColor && settings.showNoteColorInEditor
 
-    var menuOpen by remember { mutableStateOf(false) }
     var showColors by remember { mutableStateOf(false) }
     var showTagDialog by remember { mutableStateOf(false) }
     var showFolderPicker by remember { mutableStateOf(false) }
@@ -429,6 +413,29 @@ fun NoteEditorScreen(
     var footerHeight by remember { mutableIntStateOf(0) }
     val chromeSemantics = if (hideChrome) Modifier.clearAndSetSemantics { hideFromAccessibility() } else Modifier
 
+    val menuItems = listOfNotNull(
+        noteId?.takeIf { preferences != null && ready }?.let { id ->
+            NoteMenuItem(if (readOnly) "解除只读" else "锁定为只读", Icons.Outlined.Lock) {
+                focusManager.clearFocus()
+                keyboard?.hide()
+                editing = false
+                titleExpanded = false
+                viewModel.flush {
+                    scope.launch { settingsRepository.setNoteReadOnly(id, !readOnly) }
+                }
+            }
+        },
+        NoteMenuItem("添加标签", Icons.Outlined.Add) { showTagDialog = true },
+        NoteMenuItem("移动到文件夹", Icons.Outlined.Folder) { showFolderPicker = true },
+        NoteMenuItem(if (isArchived) "取消归档" else "归档", if (isArchived) Icons.Outlined.Unarchive else Icons.Outlined.Archive) {
+            viewModel.setArchived(!isArchived)
+        },
+        NoteMenuItem("转为待办", Icons.Outlined.Add) {
+            viewModel.convertToTodo { todoId -> onTodoCreated(todoId) }
+        },
+        NoteMenuItem("移入回收站", Icons.Outlined.Delete, destructive = true) { confirmDelete = true }
+    )
+
     Scaffold(
         snackbarHost = { SnackbarHost(saveMessages, Modifier.imePadding()) },
         topBar = {
@@ -453,32 +460,17 @@ fun NoteEditorScreen(
                     }
                 },
                 navigationIcon = {
-                    IconButton(onClick = saveAndReturn, enabled = !hideChrome) {
-                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回")
+                    NoteEditorCapsule {
+                        IconButton(onClick = saveAndReturn, enabled = !hideChrome) {
+                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回")
+                        }
                     }
                 },
-                colors = appTopBarColors().copy(
-                    containerColor = MaterialTheme.colorScheme.background.copy(alpha = 1f),
-                    scrolledContainerColor = MaterialTheme.colorScheme.background.copy(alpha = 1f)
-                ),
+                colors = noteEditorBarColors(),
                 actions = {
-                    if (editing && !readOnly) {
-                        Box {
-                            if (liquid) {
-                                val material = rememberBackdropState()
-                                val surface = MaterialTheme.colorScheme.surface
-                                Box(Modifier.matchParentSize().backdropSource(material).background(surface, CircleShape))
-                                KyantGlassSurface(
-                                    state = material,
-                                    shape = CircleShape,
-                                    role = KyantGlassRole.CHROME,
-                                    modifier = Modifier.matchParentSize(),
-                                    showFixedEdgeLight = true
-                                )
-                            } else {
-                                Box(Modifier.matchParentSize().background(panelColor(elevated = true), CircleShape))
-                            }
-                            Row {
+                    NoteEditorCapsule {
+                        Row {
+                            if (editing && !readOnly) {
                                 IconButton(enabled = history.canUndo, onClick = { history.undo(); applyHistory() }) {
                                     Icon(Icons.AutoMirrored.Outlined.Undo, contentDescription = "撤销")
                                 }
@@ -488,27 +480,25 @@ fun NoteEditorScreen(
                                 IconButton(onClick = done, enabled = saveState != NoteEditorViewModel.SaveState.SAVING) {
                                     Icon(Icons.Outlined.Check, contentDescription = "完成")
                                 }
+                            } else {
+                                IconButton(onClick = viewModel::togglePin, enabled = !hideChrome) {
+                                    Icon(
+                                        Icons.Outlined.PushPin,
+                                        contentDescription = if (isPinned) "取消置顶" else "置顶",
+                                        tint = if (isPinned) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                IconButton(onClick = { showColors = !showColors }, enabled = !hideChrome) {
+                                    Icon(
+                                        Icons.Outlined.Palette,
+                                        contentDescription = if (hasColor) "颜色标记（已设置）" else "颜色标记",
+                                        tint = if (showColorMark) colorMark else LocalContentColor.current
+                                    )
+                                }
                             }
+                            NoteOverflowMenu(items = menuItems, enabled = !hideChrome)
                         }
-                    } else {
-                        IconButton(onClick = viewModel::togglePin, enabled = !hideChrome) {
-                            Icon(
-                                Icons.Outlined.PushPin,
-                                contentDescription = if (isPinned) "取消置顶" else "置顶",
-                                tint = if (isPinned) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        IconButton(onClick = { showColors = !showColors }, enabled = !hideChrome) {
-                            Icon(
-                                Icons.Outlined.Palette,
-                                contentDescription = if (hasColor) "颜色标记（已设置）" else "颜色标记",
-                                tint = if (showColorMark) colorMark else LocalContentColor.current
-                            )
-                        }
-                    }
-                    IconButton(onClick = { menuOpen = true }, enabled = !hideChrome) {
-                        Icon(Icons.Outlined.MoreVert, contentDescription = "更多")
                     }
                 }
             )
@@ -529,6 +519,12 @@ fun NoteEditorScreen(
         ) {
             Column(
                 modifier = Modifier.fillMaxSize().imePadding().onSizeChanged { viewportHeight = it.height }.nestedScroll(readingScroll)
+                    .drawWithContent {
+                        val top = (topBarHeight * visibility).coerceIn(0f, size.height)
+                        val bottom = (size.height - (if (imeVisible) 0 else footerHeight) * visibility)
+                            .coerceIn(top, size.height)
+                        clipRect(top = top, bottom = bottom) { this@drawWithContent.drawContent() }
+                    }
                     .verticalScroll(scroll).padding(horizontal = bodyLayout.horizontalPaddingDp.dp)
             ) {
             Spacer(Modifier.height((padding.calculateTopPadding() - statusBar).coerceAtLeast(0.dp)))
@@ -695,7 +691,6 @@ fun NoteEditorScreen(
                         alpha = visibility
                         translationY = (1f - visibility) * travel
                     }
-                    .background(MaterialTheme.colorScheme.background.copy(alpha = 1f))
                     .padding(horizontal = bodyLayout.horizontalPaddingDp.dp)
             ) {
                 NoteEditorFooter(
@@ -707,34 +702,6 @@ fun NoteEditorScreen(
                 )
             }
         }
-    }
-    if (menuOpen) {
-        AppActionSheet(
-            title = "便签操作",
-            onDismiss = { menuOpen = false },
-            items = listOfNotNull(
-                noteId?.takeIf { preferences != null && ready }?.let { id ->
-                    AppActionSheetItem(if (readOnly) "解除只读" else "锁定为只读", Icons.Outlined.Lock) {
-                        focusManager.clearFocus()
-                        keyboard?.hide()
-                        editing = false
-                        titleExpanded = false
-                        viewModel.flush {
-                            scope.launch { settingsRepository.setNoteReadOnly(id, !readOnly) }
-                        }
-                    }
-                },
-                AppActionSheetItem("添加标签", Icons.Outlined.Add) { showTagDialog = true },
-                AppActionSheetItem("移动到文件夹", Icons.Outlined.Folder) { showFolderPicker = true },
-                AppActionSheetItem(if (isArchived) "取消归档" else "归档", if (isArchived) Icons.Outlined.Unarchive else Icons.Outlined.Archive) {
-                    viewModel.setArchived(!isArchived)
-                },
-                AppActionSheetItem("转为待办", Icons.Outlined.Add) {
-                    viewModel.convertToTodo { todoId -> onTodoCreated(todoId) }
-                },
-                AppActionSheetItem("移入回收站", Icons.Outlined.Delete, destructive = true) { confirmDelete = true }
-            )
-        )
     }
 
     if (showTagDialog) {

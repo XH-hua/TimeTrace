@@ -11,20 +11,28 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.ui.graphics.Color
+import com.timetrace.core.ui.theme.KyantGlassRole
+import com.timetrace.core.ui.theme.KyantGlassSurface
+import com.timetrace.core.ui.theme.LocalVisualSpec
+import com.timetrace.core.ui.theme.LocalVisualCapabilities
+import com.timetrace.core.ui.theme.VisualStyle
+import com.timetrace.core.ui.theme.backdropSource
+import com.timetrace.core.ui.theme.rememberBackdropState
+import com.timetrace.core.ui.theme.panelColor
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.border
-import com.timetrace.core.ui.theme.LocalThemeAccent
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.contentDescription
@@ -33,6 +41,35 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.timetrace.core.data.model.NoteColor
 import com.timetrace.core.ui.theme.NoteColorMarks
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun noteEditorBarColors() = TopAppBarDefaults.topAppBarColors(
+    containerColor = Color.Transparent,
+    scrolledContainerColor = Color.Transparent
+)
+
+@Composable
+internal fun NoteEditorCapsule(
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    val liquid = LocalVisualSpec.current.style == VisualStyle.LIQUID_GLASS &&
+        LocalVisualCapabilities.current.liquidGlass
+    Box(modifier, contentAlignment = Alignment.Center) {
+        if (liquid) {
+            val paper = rememberBackdropState()
+            val surface = MaterialTheme.colorScheme.surface.copy(alpha = 1f)
+            // Sample theme paper only, including in the private editor.
+            Box(Modifier.matchParentSize().backdropSource(paper).background(surface, CircleShape))
+            KyantGlassSurface(paper, CircleShape, KyantGlassRole.CHROME, Modifier.matchParentSize(),
+                showFixedEdgeLight = true)
+        } else {
+            Box(Modifier.matchParentSize().background(panelColor(elevated = true), CircleShape))
+        }
+        content()
+    }
+}
 
 /** Shared footer for public and private editors: location on the left, filtered character count on the right. */
 @Composable
@@ -50,22 +87,24 @@ fun NoteEditorFooter(
         modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            modifier = Modifier.weight(1f).padding(end = 12.dp)
-                .border(1.dp, LocalThemeAccent.current.copy(alpha = if (enabled) 0.35f else 0.12f), RoundedCornerShape(8.dp))
-                .clip(RoundedCornerShape(8.dp))
-                .clickable(enabled = enabled, onClick = onChooseFolder)
-                .padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(Icons.Outlined.Folder, contentDescription = null, modifier = Modifier.size(16.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.width(6.dp))
-            Text(
-                text = folderName?.let { "文件夹：$it" } ?: if (enabled) "未分类 · 选择文件夹" else "未分类",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+        Box(Modifier.weight(1f).padding(end = 12.dp)) {
+            NoteEditorCapsule {
+                Row(
+                    modifier = Modifier.clip(CircleShape)
+                        .clickable(enabled = enabled, onClick = onChooseFolder)
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Outlined.Folder, contentDescription = null, modifier = Modifier.size(16.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = folderName?.let { "文件夹：$it" } ?: if (enabled) "未分类 · 选择文件夹" else "未分类",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
         }
         Text("$count 字", style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)

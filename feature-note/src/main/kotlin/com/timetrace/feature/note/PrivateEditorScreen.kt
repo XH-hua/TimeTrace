@@ -1,7 +1,5 @@
 package com.timetrace.feature.note
 
-import com.timetrace.core.ui.theme.rememberBackdropState
-import com.timetrace.core.ui.components.appTopBarColors
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -27,7 +25,6 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Unarchive
@@ -42,7 +39,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -52,6 +48,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.material3.Scaffold
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -65,8 +63,6 @@ import com.timetrace.core.data.settings.NoteDateDisplay
 import com.timetrace.core.data.settings.SettingsRepository
 import com.timetrace.core.data.util.TimeUtils
 import com.timetrace.core.ui.components.AppSnackbarHost
-import com.timetrace.core.ui.components.AppActionSheet
-import com.timetrace.core.ui.components.AppActionSheetItem
 import com.timetrace.core.ui.components.ConfirmDialog
 import com.timetrace.core.ui.components.EmptyState
 import com.timetrace.core.ui.theme.NoteColorMarks
@@ -125,20 +121,28 @@ fun PrivateEditorScreen(
     val currentFolderName = folders.firstOrNull { it.id == folderId }?.name
 
     val snackbarHostState = remember { SnackbarHostState() }
-    var menuOpen by remember { mutableStateOf(false) }
     var showColors by remember { mutableStateOf(false) }
     var showFolderPicker by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var confirmMakePublic by remember { mutableStateOf(false) }
 
     LaunchedEffect(noteId) { viewModel.load(noteId) }
+    LaunchedEffect(locked) {
+        if (locked) {
+            showColors = false
+            showFolderPicker = false
+            confirmDelete = false
+            confirmMakePublic = false
+        }
+    }
     LaunchedEffect(Unit) {
         viewModel.messages.collect { snackbarHostState.showSnackbar(it) }
     }
 
-    PrivacyScaffold(
-        backdrop = rememberBackdropState(),
-        unlocked = !locked && loadState == PrivateEditorViewModel.LoadState.READY,
+    Scaffold(
+        containerColor = if (!locked && loadState == PrivateEditorViewModel.LoadState.READY) {
+            Color.Transparent
+        } else MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
                 title = {
@@ -154,36 +158,56 @@ fun PrivateEditorScreen(
                     )
                 },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回")
+                    NoteEditorCapsule {
+                        IconButton(onClick = onBack) {
+                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回")
+                        }
                     }
                 },
                 actions = {
                     if (loadState == PrivateEditorViewModel.LoadState.READY) {
-                        IconButton(onClick = viewModel::togglePin, enabled = !locked) {
-                            Icon(
-                                Icons.Outlined.PushPin,
-                                contentDescription = if (isPinned) "取消置顶" else "置顶",
-                                tint = if (isPinned) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        IconButton(
-                            onClick = { showColors = !showColors },
-                            enabled = !locked
-                        ) {
-                            Icon(
-                                Icons.Outlined.Palette,
-                                contentDescription = if (hasColor) "颜色标记（已设置）" else "颜色标记",
-                                tint = if (showColorMark) colorMark else LocalContentColor.current
-                            )
-                        }
-                        IconButton(onClick = { menuOpen = true }, enabled = !locked) {
-                            Icon(Icons.Outlined.MoreVert, contentDescription = "更多")
+                        NoteEditorCapsule {
+                            Row {
+                                IconButton(onClick = viewModel::togglePin, enabled = !locked) {
+                                    Icon(
+                                        Icons.Outlined.PushPin,
+                                        contentDescription = if (isPinned) "取消置顶" else "置顶",
+                                        tint = if (isPinned) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { showColors = !showColors },
+                                    enabled = !locked
+                                ) {
+                                    Icon(
+                                        Icons.Outlined.Palette,
+                                        contentDescription = if (hasColor) "颜色标记（已设置）" else "颜色标记",
+                                        tint = if (showColorMark) colorMark else LocalContentColor.current
+                                    )
+                                }
+                                NoteOverflowMenu(
+                                    enabled = !locked,
+                                    secure = true,
+                                    items = listOf(
+                                        NoteMenuItem("移动到文件夹", Icons.Outlined.Folder) { showFolderPicker = true },
+                                        NoteMenuItem(
+                                            if (isArchived) "取消归档" else "归档",
+                                            if (isArchived) Icons.Outlined.Unarchive else Icons.Outlined.Archive
+                                        ) { viewModel.setArchived(!isArchived) },
+                                        NoteMenuItem("移入回收站", Icons.Outlined.Delete, destructive = true) {
+                                            confirmDelete = true
+                                        },
+                                        NoteMenuItem("取消私密", Icons.Outlined.Lock, destructive = true) {
+                                            confirmMakePublic = true
+                                        }
+                                    )
+                                )
+                            }
                         }
                     }
                 },
-                colors = appTopBarColors().copy(containerColor = androidx.compose.ui.graphics.Color.Transparent)
+                colors = noteEditorBarColors()
             )
         },
         snackbarHost = { AppSnackbarHost(snackbarHostState) }
@@ -311,7 +335,7 @@ fun PrivateEditorScreen(
         }
     }
 
-    if (showFolderPicker) {
+    if (!locked && showFolderPicker) {
         FolderPickerDialog(
             folders = folders,
             currentFolderId = folderId,
@@ -320,7 +344,7 @@ fun PrivateEditorScreen(
         )
     }
 
-    if (confirmDelete) {
+    if (!locked && confirmDelete) {
         ConfirmDialog(
             title = "移到回收站",
             message = "这条私密备忘会被移到隐私回收站，可以稍后恢复。",
@@ -334,7 +358,7 @@ fun PrivateEditorScreen(
         )
     }
 
-    if (confirmMakePublic) {
+    if (!locked && confirmMakePublic) {
         ConfirmDialog(
             title = "取消私密",
             message = "这条备忘会回到普通备忘列表，私密列表和隐私回收站里都不再有它。",
@@ -346,42 +370,8 @@ fun PrivateEditorScreen(
             onDismiss = { confirmMakePublic = false }
         )
     }
-
-    if (menuOpen) {
-        AppActionSheet(
-            title = "私密备忘操作",
-            subtitle = "这些操作不会把正文移出本机加密区",
-            onDismiss = { menuOpen = false },
-            items = listOf(
-                AppActionSheetItem(
-                    title = currentFolderName?.let { "文件夹：$it" } ?: "移动到文件夹",
-                    supportingText = "只修改分类，不改变私密内容",
-                    icon = Icons.Outlined.Folder,
-                    onClick = { showFolderPicker = true }
-                ),
-                AppActionSheetItem(
-                    title = if (isArchived) "取消归档" else "归档",
-                    supportingText = if (isArchived) "回到私密备忘列表" else "从私密备忘列表收起",
-                    icon = if (isArchived) Icons.Outlined.Unarchive else Icons.Outlined.Archive,
-                    onClick = { viewModel.setArchived(!isArchived) }
-                ),
-                AppActionSheetItem(
-                    title = "移入回收站",
-                    supportingText = "进入隐私回收站，可以稍后恢复",
-                    icon = Icons.Outlined.Delete,
-                    destructive = true,
-                    onClick = { confirmDelete = true }
-                ),
-                AppActionSheetItem(
-                    title = "取消私密",
-                    supportingText = "取消加密并移回普通备忘列表",
-                    icon = Icons.Outlined.Lock,
-                    onClick = { confirmMakePublic = true }
-                )
-            )
-        )
-    }
 }
+
 /** Shown once a save refused to write because the vault locked under the editor. */
 @Composable
 private fun LockedBanner() {
