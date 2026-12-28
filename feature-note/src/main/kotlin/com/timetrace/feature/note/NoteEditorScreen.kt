@@ -111,6 +111,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -298,6 +299,26 @@ fun NoteEditorScreen(
     var bodyTopInContent by remember { mutableStateOf(Float.NaN) }
     var topBarHeight by remember { mutableStateOf(0f) }
     var bodyMetrics by remember { mutableStateOf<TextLayoutResult?>(null) }
+    val checklistTapEnabled by rememberUpdatedState(showKeyboardToolbar)
+    fun applyBodyToolEdit(
+        revealCaret: Boolean = true,
+        transform: (TextFieldValue) -> TextFieldValue
+    ) {
+        if (!readOnly && ready && history.fields.body.composition == null) {
+            val before = history.fields.body
+            val after = transform(before)
+            if (after != before) {
+                history.breakGroup()
+                history.updateBody(after)
+                history.breakGroup()
+                if (after.text != before.text) {
+                    viewModel.onContentChange(after.text)
+                    if (revealCaret && after.selection.collapsed) bodyInputChange++
+                }
+            }
+        }
+    }
+
     var restoredPosition by remember(noteId, searchBodyOffset) { mutableStateOf(noteId == null) }
     var readingChange by remember(noteId) { mutableIntStateOf(0) }
     var savedChange by remember(noteId) { mutableIntStateOf(0) }
@@ -679,6 +700,26 @@ fun NoteEditorScreen(
                     .onGloballyPositioned {
                         bodyTopInContent = it.localToRoot(Offset.Zero).y + scroll.value
                     }
+                    .then(
+                        if (showKeyboardToolbar) Modifier.noteChecklistTap(
+                            key = history,
+                            isAllowed = { checklistTapEnabled && !scroll.isScrollInProgress },
+                            value = { history.fields.body },
+                            layout = { bodyMetrics },
+                            scrollPosition = { scroll.value },
+                            onTap = { marker, expectedText ->
+                                scope.launch {
+                                    // Let BasicTextField finish its ordinary tap/caret update first.
+                                    withFrameNanos { }
+                                    val current = history.fields.body
+                                    if (checklistTapEnabled && !scroll.isScrollInProgress &&
+                                        current.text == expectedText && current.composition == null &&
+                                        current.selection.collapsed
+                                    ) applyBodyToolEdit(revealCaret = false) { it.toggleChecklistAt(marker) }
+                                }
+                            }
+                        ) else Modifier
+                    )
                     .focusRequester(bodyFocus)
                     .onFocusChanged {
                         bodyFocused = it.isFocused
@@ -708,21 +749,7 @@ fun NoteEditorScreen(
                     value = history.fields.body,
                     expanded = toolbarExpanded,
                     onExpandedChange = { toolbarExpanded = it },
-                    onEdit = { transform ->
-                        if (!readOnly && ready && history.fields.body.composition == null) {
-                            val before = history.fields.body
-                            val after = transform(before)
-                            if (after != before) {
-                                history.breakGroup()
-                                history.updateBody(after)
-                                history.breakGroup()
-                                if (after.text != before.text) {
-                                    viewModel.onContentChange(after.text)
-                                    if (after.selection.collapsed) bodyInputChange++
-                                }
-                            }
-                        }
-                    },
+                    onEdit = { transform -> applyBodyToolEdit(transform = transform) },
                     modifier = Modifier.align(Alignment.BottomCenter)
                         .imePadding().padding(horizontal = 12.dp, vertical = 8.dp)
                 )

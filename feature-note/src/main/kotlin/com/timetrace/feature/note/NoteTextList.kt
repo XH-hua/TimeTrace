@@ -97,16 +97,27 @@ internal fun TextFieldValue.changeNoteList(kind: NoteListKind?): TextFieldValue 
     return TextFieldValue(updated, range)
 }
 
-internal fun TextFieldValue.canToggleChecklist(): Boolean =
-    composition == null && marker(text.substring(text.startOfLine(selection.min), text.endOfLine(selection.min)))?.kind ==
-        NoteListKind.CHECKLIST
-
-internal fun TextFieldValue.toggleChecklist(): TextFieldValue {
-    if (!canToggleChecklist()) return this
-    val start = text.startOfLine(selection.min)
-    val replacement = if (text[start] == '☑') "☐" else "☑"
-    return copy(text = text.replaceRange(start, start + 1, replacement))
+// A checklist marker is a leading checkbox plus its separating space, not a
+// checkbox symbol appearing in ordinary prose or a numbered/bulleted item.
+internal fun String.checklistMarkerAt(offset: Int): Int? {
+    if (offset !in 0..length) return null
+    val start = startOfLine(offset)
+    return start.takeIf {
+        it + 1 < length && this[it] in "☐☑" && this[it + 1] == ' '
+    }
 }
+
+internal fun TextFieldValue.canToggleChecklist(): Boolean =
+    composition == null && text.checklistMarkerAt(selection.min) != null
+
+internal fun TextFieldValue.toggleChecklistAt(markerOffset: Int): TextFieldValue {
+    if (composition != null || text.checklistMarkerAt(markerOffset) != markerOffset) return this
+    val replacement = if (text[markerOffset] == '☑') "☐" else "☑"
+    return copy(text = text.replaceRange(markerOffset, markerOffset + 1, replacement))
+}
+
+internal fun TextFieldValue.toggleChecklist(): TextFieldValue =
+    if (composition != null) this else text.checklistMarkerAt(selection.min)?.let(::toggleChecklistAt) ?: this
 
 internal fun TextFieldValue.insertNoteText(insertion: String): TextFieldValue {
     if (composition != null) return this
