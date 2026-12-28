@@ -1,5 +1,7 @@
 package com.timetrace.feature.note
 
+import com.timetrace.core.ui.components.appTopBarColors
+
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -55,7 +57,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -110,9 +111,12 @@ import com.timetrace.core.data.util.TimeUtils
 import com.timetrace.core.ui.components.AppSnackbarHost
 import com.timetrace.core.ui.components.AppActionSheet
 import com.timetrace.core.ui.components.AppActionSheetItem
+import com.timetrace.core.ui.components.FrostedFab
 import com.timetrace.core.ui.components.ConfirmDialog
 import com.timetrace.core.ui.components.EmptyState
 import com.timetrace.core.ui.theme.LocalBottomBarInset
+import com.timetrace.core.ui.theme.backdropSource
+import com.timetrace.core.ui.theme.rememberBackdropState
 import com.timetrace.core.ui.theme.LocalMotion
 import com.timetrace.core.ui.theme.MotionDurations
 import com.timetrace.core.ui.util.rememberViewModel
@@ -163,6 +167,7 @@ fun PrivacyScreen(
 
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    val backdrop = rememberBackdropState()
     val context = LocalContext.current
     // Resolved once: BiometricPrompt needs the Activity, and a prompt built from a plain
     // Context throws. If this is not an Activity the fingerprint path is simply not offered.
@@ -246,28 +251,24 @@ fun PrivacyScreen(
                         }
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
-                )
+                colors = appTopBarColors()
             )
         },
         floatingActionButton = {
             // Creating a memo only makes sense in the notes view; in the trash the FAB would
             // be a second way to do the same thing the empty state already explains.
             if (vaultState.status == VaultStatus.Unlocked && filter == PrivacyFilter.NOTES) {
-                ExtendedFloatingActionButton(
+                FrostedFab(
+                    state = backdrop,
                     onClick = { viewModel.create { id -> onOpenNote(id) } },
-                    modifier = Modifier
-                        .padding(bottom = LocalBottomBarInset.current)
-                        .semantics { contentDescription = "新建私密备忘" },
-                    icon = { Icon(Icons.Outlined.Add, contentDescription = null) },
-                    text = { Text("新建私密备忘") }
-                )
+                    modifier = Modifier.padding(bottom = LocalBottomBarInset.current)
+                        .semantics { contentDescription = "新建私密备忘" }
+                ) { Icon(Icons.Outlined.Add, contentDescription = "新建私密备忘") }
             }
         },
         snackbarHost = { AppSnackbarHost(snackbarHostState) }
     ) { padding ->
-        Box(modifier = Modifier.fillMaxSize().padding(padding)) {
+        Box(modifier = Modifier.fillMaxSize().padding(padding).backdropSource(backdrop)) {
             when (vaultState.status) {
                 VaultStatus.NotConfigured -> SetupPanel(
                     busy = busy,
@@ -276,8 +277,9 @@ fun PrivacyScreen(
 
                 VaultStatus.Locked -> LockedPanel(
                     busy = busy,
-                    biometricEnabled = vaultState.biometricEnabled,
+                    biometricEnabled = vaultState.biometricEnabled && !vaultState.passphraseRequired,
                     biometricSupported = biometricSupported,
+                    passphraseRequired = vaultState.passphraseRequired,
                     onUnlock = { passphrase -> viewModel.unlock(passphrase) },
                     onBiometric = startBiometricUnlock,
                     onRecovery = { recoveryUnlockOpen = true }
@@ -463,6 +465,7 @@ private fun LockedPanel(
     busy: Boolean,
     biometricEnabled: Boolean,
     biometricSupported: Boolean,
+    passphraseRequired: Boolean,
     onUnlock: (String) -> Unit,
     onBiometric: () -> Unit,
     onRecovery: () -> Unit
@@ -492,7 +495,7 @@ private fun LockedPanel(
         // No count, no titles, no summaries: while locked the page must not even confirm
         // that a private memo exists.
         Text(
-            "验证后才能查看私密备忘",
+            if (passphraseRequired) "已超过 72 小时未使用口令，请先输入口令验证" else "验证后才能查看私密备忘",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

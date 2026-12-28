@@ -52,7 +52,8 @@ sealed interface VaultStatus {
 data class VaultState(
     val status: VaultStatus,
     val biometricEnabled: Boolean = false,
-    val autoLockMinutes: Int = VaultRepository.DEFAULT_AUTO_LOCK_MINUTES
+    val autoLockMinutes: Int = VaultRepository.DEFAULT_AUTO_LOCK_MINUTES,
+    val passphraseRequired: Boolean = false
 )
 
 /**
@@ -118,6 +119,9 @@ class VaultRepository(
     @Volatile
     private var biometricIvB64: String? = null
 
+    @Volatile
+    private var lastPassphraseUseAt: Long = 0L
+
     /**
      * Incremented by every forced lock. A slow PBKDF2 unlock captures it before deriving and
      * refuses to install its key if a lock landed in between — otherwise "lock on background"
@@ -152,6 +156,7 @@ class VaultRepository(
                 return@withLock null
             }
             installSession(vaultKey)
+            recordPassphraseUse()
             code
         }
     }
@@ -167,6 +172,7 @@ class VaultRepository(
                 return@withLock false
             }
             installSession(vaultKey)
+            recordPassphraseUse()
             true
         }
     }
@@ -232,6 +238,7 @@ class VaultRepository(
                 return@withLock null
             }
             installSession(vaultKey)
+            recordPassphraseUse()
             newCode
         }
     }
@@ -287,10 +294,12 @@ class VaultRepository(
                     prefs[KEY_RECOVERY_ITERATIONS] = meta.recoveryIterations
                     prefs[KEY_WRAPPED_RECOVERY] = meta.wrappedKeyRecovery
                     prefs[KEY_CREATED_AT] = System.currentTimeMillis()
+                    prefs[KEY_LAST_PASSPHRASE_UNLOCK] = 0L
                     prefs.remove(KEY_BIOMETRIC_WRAPPED)
                     prefs.remove(KEY_BIOMETRIC_IV)
                 }
             }.isSuccess
+            lastPassphraseUseAt = 0L
 
             biometricIvB64 = null
             runCatching { keystore().deleteEntry(BIOMETRIC_ALIAS) }
@@ -304,7 +313,8 @@ class VaultRepository(
                     } else {
                         VaultStatus.NotConfigured
                     },
-                    biometricEnabled = false
+                    biometricEnabled = false,
+                    passphraseRequired = true
                 )
             }
             persisted
@@ -318,7 +328,9 @@ class VaultRepository(
         lockEpoch.incrementAndGet()
         clearSession()
         if (_state.value.status != VaultStatus.NotConfigured) {
-            _state.update { it.copy(status = VaultStatus.Locked) }
+            _state.update {
+                it.copy(status = VaultStatus.Locked, passphraseRequired = passphraseExpiredNow())
+            }
         }
     }
 
@@ -332,10 +344,17 @@ class VaultRepository(
      * loses foreground; a session that was never touched counts as idle.
      */
     suspend fun autoLockIfIdle(idleSeconds: Int = DEFAULT_AUTO_LOCK_SECONDS) {
+        refreshPassphraseRequirement()
         if (sessionKey == null) return
         val last = lastActiveAt
         val idleMillis = SystemClock.elapsedRealtime() - last
         if (last <= 0L || idleMillis >= idleSeconds * 1000L) lock()
+    }
+
+    /** Rechecks the 72-hour password rule when the privacy screen returns to foreground. */
+    fun refreshPassphraseRequirement() {
+        if (_state.value.status == VaultStatus.NotConfigured) return
+        _state.update { it.copy(passphraseRequired = passphraseExpiredNow()) }
     }
 
     // ---- biometric -------------------------------------------------------------------
@@ -417,6 +436,7 @@ class VaultRepository(
      * is forgotten and null is returned so the UI falls back to the passphrase.
      */
     fun biometricCipher(): Cipher? {
+        if (_state.value.passphraseRequired) return null
         val ivB64 = biometricIvB64 ?: return null
         val key = runCatching { existingBiometricKey() }.getOrNull()
         if (key == null) {
@@ -441,6 +461,7 @@ class VaultRepository(
     /** Completes a `BiometricPrompt` unlock with the cipher returned by [biometricCipher]. */
     suspend fun unlockWithBiometric(cipher: Cipher): Boolean {
         return mutex.withLock {
+            if (_state.value.passphraseRequired) return@withLock false
             val prefs = readPrefs() ?: return@withLock false
             val wrapped = unb64(prefs[KEY_BIOMETRIC_WRAPPED]) ?: return@withLock false
             // AAD after authentication; see biometricEnrollmentCipher.
@@ -472,14 +493,32 @@ class VaultRepository(
         val iv = prefs[KEY_BIOMETRIC_IV]
         biometricIvB64 = iv
         val biometric = prefs[KEY_BIOMETRIC_WRAPPED] != null && iv != null
+        lastPassphraseUseAt = prefs[KEY_LAST_PASSPHRASE_UNLOCK] ?: 0L
         val status = when {
             // setup() may have completed while the first read was in flight.
             sessionKey != null -> VaultStatus.Unlocked
             isConfigured(prefs) -> VaultStatus.Locked
             else -> VaultStatus.NotConfigured
         }
-        _state.update { it.copy(status = status, biometricEnabled = biometric) }
+        val lastPassphraseUse = prefs[KEY_LAST_PASSPHRASE_UNLOCK] ?: 0L
+        _state.update {
+            it.copy(
+                status = status,
+                biometricEnabled = biometric,
+                passphraseRequired = isPassphraseExpired(lastPassphraseUse, System.currentTimeMillis())
+            )
+        }
     }
+
+    private suspend fun recordPassphraseUse() {
+        val now = System.currentTimeMillis()
+        lastPassphraseUseAt = now
+        runCatching { store.edit { it[KEY_LAST_PASSPHRASE_UNLOCK] = now } }
+        _state.update { it.copy(passphraseRequired = false) }
+    }
+
+    private fun passphraseExpiredNow(): Boolean =
+        isPassphraseExpired(lastPassphraseUseAt, System.currentTimeMillis())
 
     private fun installSession(key: ByteArray) {
         val previous = sessionKey
@@ -654,6 +693,10 @@ class VaultRepository(
     companion object {
         const val DEFAULT_AUTO_LOCK_MINUTES: Int = 5
         const val DEFAULT_AUTO_LOCK_SECONDS: Int = DEFAULT_AUTO_LOCK_MINUTES * 60
+        const val PASSPHRASE_VALIDITY_MILLIS: Long = 72L * 60L * 60L * 1000L
+
+        internal fun isPassphraseExpired(lastUsedAt: Long, now: Long): Boolean =
+            lastUsedAt <= 0L || now < lastUsedAt || now - lastUsedAt >= PASSPHRASE_VALIDITY_MILLIS
 
         // One vault key is wrapped three times (passphrase, recovery code, biometric Keystore
         // key). The AAD keeps those wrappings from impersonating one another: a copy of the
@@ -679,5 +722,6 @@ class VaultRepository(
         private val KEY_BIOMETRIC_WRAPPED = stringPreferencesKey("biometric_wrapped_key")
         private val KEY_BIOMETRIC_IV = stringPreferencesKey("biometric_iv")
         private val KEY_CREATED_AT = longPreferencesKey("created_at")
+        private val KEY_LAST_PASSPHRASE_UNLOCK = longPreferencesKey("last_passphrase_unlock")
     }
 }

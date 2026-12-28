@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -25,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.timetrace.core.data.model.Note
@@ -36,6 +38,7 @@ import com.timetrace.core.ui.theme.NoteColorMarks
 import com.timetrace.core.ui.theme.panelBorderColor
 import com.timetrace.core.ui.theme.panelColor
 import com.timetrace.core.ui.theme.panelShape
+import com.timetrace.core.ui.theme.LocalThemeAccent
 
 /** Staggered-grid memo card (瀑布流卡片). */
 @OptIn(ExperimentalFoundationApi::class)
@@ -48,18 +51,22 @@ fun NoteCard(
     folderName: String? = null,
     /** Which timestamp to print; 设置 · 列表显示时间 decides. */
     time: Long = note.updatedAt,
+    selected: Boolean = false,
     onClick: () -> Unit,
     onLongClick: () -> Unit = {}
 ) {
     val mark = NoteColorMarks.getOrElse(note.color.ordinal) { NoteColorMarks.first() }
+    val accent = LocalThemeAccent.current
+    val cardBase = panelColor(elevated = true)
+    val cardColor = accent.copy(alpha = if (selected) 0.15f else 0.045f).compositeOver(cardBase)
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .clip(panelShape())
-            .border(1.dp, panelBorderColor(), panelShape())
+            .border(if (selected) 2.dp else 1.dp, accent.copy(alpha = if (selected) 0.75f else 0.18f), panelShape())
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
         shape = panelShape(),
-        color = panelColor(elevated = true),
+        color = cardColor,
         tonalElevation = 0.dp
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
@@ -89,6 +96,10 @@ fun NoteCard(
                         modifier = Modifier.size(14.dp),
                         tint = MaterialTheme.colorScheme.primary
                     )
+                }
+                if (selected) {
+                    Spacer(Modifier.width(4.dp))
+                    androidx.compose.material3.Icon(Icons.Outlined.CheckCircle, contentDescription = "已选中", tint = accent)
                 }
             }
             if (note.summary.isNotBlank()) {
@@ -136,15 +147,20 @@ fun NoteCompactRow(
     modifier: Modifier = Modifier,
     query: String = "",
     time: Long = note.updatedAt,
+    selected: Boolean = false,
     /** Shown only while browsing 全部 / 未分类, same rule as [NoteCard]. */
     folderName: String? = null,
     onClick: () -> Unit,
     onLongClick: () -> Unit = {}
 ) {
     val mark = NoteColorMarks.getOrElse(note.color.ordinal) { NoteColorMarks.first() }
+    val accent = LocalThemeAccent.current
+    val rowShape = RoundedCornerShape(12.dp)
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .clip(rowShape)
+            .then(if (selected) Modifier.border(1.5.dp, accent, rowShape).background(accent.copy(alpha = 0.12f)) else Modifier)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -160,6 +176,10 @@ fun NoteCompactRow(
                 modifier = Modifier.size(13.dp),
                 tint = MaterialTheme.colorScheme.primary
             )
+            Spacer(Modifier.width(6.dp))
+        }
+        if (selected) {
+            androidx.compose.material3.Icon(Icons.Outlined.CheckCircle, contentDescription = "已选中", tint = accent, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(6.dp))
         }
         HighlightedText(
