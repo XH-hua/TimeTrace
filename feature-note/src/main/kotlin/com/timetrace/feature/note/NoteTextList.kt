@@ -131,7 +131,9 @@ internal fun continueNoteList(before: TextFieldValue, after: TextFieldValue): Te
     val cursor = before.selection.start
     if (before.composition != null || after.composition != null || !before.selection.collapsed ||
         !after.selection.collapsed || after.selection.start != cursor + 1 ||
-        after.text != before.text.replaceRange(cursor, cursor, "\n")) return after
+        after.text.length != before.text.length + 1 || after.text.getOrNull(cursor) != '\n' ||
+        !after.text.regionMatches(0, before.text, 0, cursor) ||
+        !after.text.regionMatches(cursor + 1, before.text, cursor, before.text.length - cursor)) return after
 
     val text = before.text
     val start = text.startOfLine(cursor)
