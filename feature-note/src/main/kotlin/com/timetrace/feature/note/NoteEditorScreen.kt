@@ -497,7 +497,11 @@ fun NoteEditorScreen(
                                     )
                                 }
                             }
-                            NoteOverflowMenu(items = menuItems, enabled = !hideChrome)
+                            NoteOverflowMenu(
+                                items = menuItems,
+                                enabled = !hideChrome,
+                                preserveIme = editing
+                            )
                         }
                     }
                 }

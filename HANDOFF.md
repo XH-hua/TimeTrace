@@ -3574,3 +3574,10 @@ id=4201 channel=focus_timer  importance=2 … flags=…|SILENT
 普通编辑器、私密编辑器、隐私空间和备忘单选的三点入口改用按钮下缘的圆角小菜单。保留操作及原有确认，危险操作隔开；多选仅显示现有批量操作。私密弹窗使用安全窗口策略，锁定时移除。设置等非三点面板沿用原实现。
 
 验证范围为 `:feature-note:testDebugUnitTest` 和 `:app:assembleEditorPreview`，以及 APK 包身份与调试证书核对。模拟器和真机界面留给用户验收。
+
+
+## 72. 试用包输入中打开三点菜单
+
+普通和私密编辑器在键盘可见时打开三点菜单，为本次弹窗启用 `FLAG_ALT_FOCUSABLE_IM`。菜单仍接收返回键并拦截外点，不主动清除编辑器焦点或改变选区。窗口标志只在打开时确定，原有主动收键盘后返回阅读的逻辑保持。无键盘及其他三点入口沿用原来的 PopupProperties，私密菜单在两种路径均使用安全窗口。菜单以不透明的主题表面色呈现，并收轻阴影，编辑器顶栏和底栏背景仍透明。
+
+验证范围为 `:feature-note:testDebugUnitTest`、`:app:assembleEditorPreview` 和 APK 身份及签名核对。键盘保持、菜单返回和外点关闭的 API 36 界面行为待设备复测。
