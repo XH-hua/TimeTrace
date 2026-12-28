@@ -266,6 +266,15 @@ fun NoteEditorScreen(
 
     val scroll = rememberScrollState()
     var bodyFocused by remember { mutableStateOf(false) }
+    val showKeyboardToolbar = editing && imeVisible && bodyFocused && ready && !readOnly
+    var toolbarExpanded by remember(noteId) { mutableStateOf(false) }
+    // Key on selection existence, not offsets: moving handles must not reopen a
+    // toolbar that the user explicitly collapsed while selecting text.
+    LaunchedEffect(showKeyboardToolbar, history.fields.body.selection.collapsed) {
+        if (!showKeyboardToolbar) toolbarExpanded = false
+        else if (!history.fields.body.selection.collapsed) toolbarExpanded = true
+    }
+    val toolbarSpace = if (showKeyboardToolbar) 64.dp else 0.dp
     var viewportHeight by remember { mutableIntStateOf(0) }
     var bodyInputChange by remember { mutableIntStateOf(0) }
     val lineHeightPx = with(density) { bodyStyle.lineHeight.toPx() }
@@ -437,7 +446,7 @@ fun NoteEditorScreen(
     )
 
     Scaffold(
-        snackbarHost = { SnackbarHost(saveMessages, Modifier.imePadding()) },
+        snackbarHost = { SnackbarHost(saveMessages, Modifier.imePadding().padding(bottom = toolbarSpace)) },
         topBar = {
             TopAppBar(
                 modifier = chromeSemantics.graphicsLayer {
@@ -522,7 +531,8 @@ fun NoteEditorScreen(
             }
         ) {
             Column(
-                modifier = Modifier.fillMaxSize().imePadding().onSizeChanged { viewportHeight = it.height }.nestedScroll(readingScroll)
+                modifier = Modifier.fillMaxSize().imePadding().padding(bottom = toolbarSpace)
+                    .onSizeChanged { viewportHeight = it.height }.nestedScroll(readingScroll)
                     .drawWithContent {
                         val top = (topBarHeight * visibility).coerceIn(0f, size.height)
                         val bottom = (size.height - (if (imeVisible) 0 else footerHeight) * visibility)
@@ -650,11 +660,17 @@ fun NoteEditorScreen(
                 onTextLayout = { bodyMetrics = it },
                 readOnly = readOnly || !ready,
                 visualTransformation = if (firstLineTitle) firstLineStyle else VisualTransformation.None,
-                onValueChange = {
-                    val changed = it.text != history.fields.body.text
-                    history.updateBody(it)
-                    if (changed && it.selection.collapsed) bodyInputChange++
-                    if (it.composition == null) viewModel.onContentChange(it.text)
+                onValueChange = { input ->
+                    if (!readOnly && ready) {
+                        val value = continueNoteList(history.fields.body, input)
+                        val changed = value.text != history.fields.body.text
+                        history.updateBody(value)
+                        if (changed && value.selection.collapsed) bodyInputChange++
+                        if (value.composition == null) viewModel.onContentChange(value.text)
+                    } else {
+                        // Reading/locked notes still support native text selection.
+                        history.updateBody(history.fields.body.copy(selection = input.selection))
+                    }
                 },
                 textStyle = bodyStyle,
                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
@@ -686,6 +702,30 @@ fun NoteEditorScreen(
                 }
             )
             Spacer(Modifier.height(12.dp + if (imeVisible) inputTail else with(density) { footerHeight.toDp() }))
+            }
+            if (showKeyboardToolbar) {
+                NoteKeyboardToolbar(
+                    value = history.fields.body,
+                    expanded = toolbarExpanded,
+                    onExpandedChange = { toolbarExpanded = it },
+                    onEdit = { transform ->
+                        if (!readOnly && ready && history.fields.body.composition == null) {
+                            val before = history.fields.body
+                            val after = transform(before)
+                            if (after != before) {
+                                history.breakGroup()
+                                history.updateBody(after)
+                                history.breakGroup()
+                                if (after.text != before.text) {
+                                    viewModel.onContentChange(after.text)
+                                    if (after.selection.collapsed) bodyInputChange++
+                                }
+                            }
+                        }
+                    },
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                        .imePadding().padding(horizontal = 12.dp, vertical = 8.dp)
+                )
             }
             if (!imeVisible) Box(
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth()
