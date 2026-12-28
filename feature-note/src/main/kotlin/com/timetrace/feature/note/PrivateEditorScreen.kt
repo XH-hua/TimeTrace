@@ -189,6 +189,7 @@ fun PrivateEditorScreen(
                                 NoteOverflowMenu(
                                     enabled = !locked,
                                     secure = true,
+                                    preserveIme = true,
                                     items = listOf(
                                         NoteMenuItem("移动到文件夹", Icons.Outlined.Folder) { showFolderPicker = true },
                                         NoteMenuItem(
