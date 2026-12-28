@@ -479,7 +479,7 @@ fun NoteEditorScreen(
             // Only the paper and scrollable content are recorded. Glass and controls
             // are drawn as siblings above it, never inside their own source layer.
             Box(Modifier.fillMaxSize().then(
-                if (liveTopGlass && visibility > 0f) Modifier.backdropSource(topBackdrop) else Modifier
+                if (liveTopGlass && (visibility > 0f || showKeyboardToolbar)) Modifier.backdropSource(topBackdrop) else Modifier
             ).background(MaterialTheme.colorScheme.background)) {
             Column(
                 modifier = Modifier.fillMaxSize().imePadding().padding(bottom = toolbarSpace)
@@ -743,6 +743,7 @@ fun NoteEditorScreen(
             }
             if (showKeyboardToolbar) {
                 NoteKeyboardToolbar(
+                    liveBackdrop = if (liveTopGlass) topBackdrop else null,
                     value = history.fields.body,
                     expanded = toolbarExpanded,
                     onExpandedChange = { toolbarExpanded = it },

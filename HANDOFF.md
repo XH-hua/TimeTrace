@@ -3611,3 +3611,10 @@ id=4201 channel=focus_timer  importance=2 … flags=…|SILENT
 - 普通液态玻璃控件从单份正文/纸面录制层采样，悬浮控件在录制层外作为兄弟布局；私密编辑器及其他现有胶囊调用继续只采样主题底色。其他主题保留原胶囊样式。
 - 离线 :feature-note:testDebugUnitTest :app:testDebugUnitTest :core-data:testDebugUnitTest :app:assembleEditorPreview 通过（27 + 15 + 79 = 121 项 JVM 测试，0 失败、0 错误、0 跳过，1m35s）。新增普通编辑器真实入口 Compose 测试阅读控件间距、更多/只读/置顶/返回，:app:compileDebugAndroidTestKotlin 通过；按约定不安装设备，不运行设备端测试。实际玻璃效果、输入法和选区、滚动命中、中低端渲染性能仍待用户真机验收。
 - 试用 APK TimeTrace-0.9.9.4-editor-floating-top-preview.apk，2,473,740 B，SHA-256 9FF375552021752596BEA1317F50D7D22323ACF000B0370272EB763E047418EC；包 com.timetrace.app.editorpreview / 51 / 0.9.9.4-editor-preview-optimized，APK v2 调试签名及 16 KiB zipalign 通过，签名与既有试用一致。不构建正式 Release，不合并主线，不安装，不改 dist。
+
+
+## 74. 普通编辑器键盘工具悬浮
+
+普通备忘正文的键盘圆钮和展开胶囊使用顶部悬浮控件已有的全视口内容取样层。工具栏作为录制层的兄弟绘制，沿用键盘避让、局部固定柔光与菜单不透明表面。普通风格、私密编辑器和现有顶部控件布局保持原有实现。列表回车先检查长度和换行位置，再原位比较前后文本，普通输入不为识别回车复制正文。连续编号顺延仍由原有规则处理。中间两枚图标切换仅对新图标做 120ms 淡入，减少动效时直接切换。
+
+验证范围为 `:feature-note:testDebugUnitTest`、`:app:assembleEditorPreview` 及试用包身份与签名校验，设备观感待验收。

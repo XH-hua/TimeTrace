@@ -61,7 +61,8 @@ internal fun NoteOverflowMenu(
     preserveIme: Boolean = false,
     aboveAnchor: Boolean = false,
     triggerIcon: ImageVector = Icons.Outlined.MoreVert,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    triggerIconModifier: Modifier = Modifier
 ) {
     val keepKeyboard = preserveIme && WindowInsets.isImeVisible
     var open by remember { mutableStateOf(false) }
@@ -79,7 +80,7 @@ internal fun NoteOverflowMenu(
             },
             enabled = enabled
         ) {
-            Icon(triggerIcon, contentDescription = description)
+            Icon(triggerIcon, contentDescription = description, modifier = triggerIconModifier)
         }
         val properties = if (openedOverKeyboard) {
                 // Keep the popup focusable and touch-modal without attaching it to the IME.

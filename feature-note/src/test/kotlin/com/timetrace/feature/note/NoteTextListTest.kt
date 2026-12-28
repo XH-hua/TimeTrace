@@ -3,6 +3,7 @@ package com.timetrace.feature.note
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -62,6 +63,16 @@ class NoteTextListTest {
         val composing = TextFieldValue("• z", TextRange(3), TextRange(2, 3))
         assertEquals(composing, composing.changeNoteList(NoteListKind.CHECKLIST))
         assertEquals(composing, composing.insertNoteText("12:00"))
+    }
+
+    @Test fun ordinaryTypingAndDifferentTextWithANewlineAreNotListContinuation() {
+        val prefix = "1. 前文"
+        val text = prefix + "\n" + "长文".repeat(50_000)
+        val before = TextFieldValue(text, TextRange(prefix.length))
+        val typed = before.insertNoteText("字")
+        assertSame(typed, continueNoteList(before, typed))
+        val mixed = before.insertNoteText("\n").let { it.copy(text = it.text.replaceFirst("长", "另")) }
+        assertSame(mixed, continueNoteList(before, mixed))
     }
 
     @Test fun dateInsertionAndListActionUseUndoableTextValue() {
