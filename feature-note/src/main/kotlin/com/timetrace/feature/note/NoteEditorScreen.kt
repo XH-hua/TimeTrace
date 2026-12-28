@@ -12,9 +12,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.calculateStartPadding
-import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
@@ -29,7 +26,6 @@ import kotlinx.coroutines.delay
 import java.io.IOException
 import kotlin.math.roundToInt
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.hideFromAccessibility
@@ -43,8 +39,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.imePadding
@@ -87,7 +81,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.focus.FocusRequester
@@ -98,6 +91,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.automirrored.outlined.Redo
@@ -138,6 +132,11 @@ import com.timetrace.core.data.settings.SettingsRepository
 import com.timetrace.core.data.util.TimeUtils
 import com.timetrace.core.ui.components.ConfirmDialog
 import com.timetrace.core.ui.components.TagChip
+import com.timetrace.core.ui.theme.LocalVisualCapabilities
+import com.timetrace.core.ui.theme.LocalVisualSpec
+import com.timetrace.core.ui.theme.VisualStyle
+import com.timetrace.core.ui.theme.backdropSource
+import com.timetrace.core.ui.theme.rememberBackdropState
 import com.timetrace.core.ui.theme.NoteColorMarks
 import com.timetrace.core.ui.util.rememberViewModel
 
@@ -297,7 +296,7 @@ fun NoteEditorScreen(
     }
     var viewportTop by remember { mutableStateOf(Float.NaN) }
     var bodyTopInContent by remember { mutableStateOf(Float.NaN) }
-    var topBarHeight by remember { mutableStateOf(0f) }
+    val topBarHeight = with(density) { 64.dp.toPx() }
     var bodyMetrics by remember { mutableStateOf<TextLayoutResult?>(null) }
     val checklistTapEnabled by rememberUpdatedState(showKeyboardToolbar)
     fun applyBodyToolEdit(
@@ -466,103 +465,33 @@ fun NoteEditorScreen(
         NoteMenuItem("移入回收站", Icons.Outlined.Delete, destructive = true) { confirmDelete = true }
     )
 
+    val liveTopGlass = LocalVisualSpec.current.style == VisualStyle.LIQUID_GLASS &&
+        LocalVisualCapabilities.current.liquidGlass
+    val topBackdrop = rememberBackdropState()
     Scaffold(
-        snackbarHost = { SnackbarHost(saveMessages, Modifier.imePadding().padding(bottom = toolbarSpace)) },
-        topBar = {
-            TopAppBar(
-                modifier = chromeSemantics.graphicsLayer {
-                    alpha = visibility
-                    translationY = -(1f - visibility) * travel
-                },
-                title = {
-                    val canReturnToTop = !editing && !hideChrome && longEnough
-                    val topAction = Modifier.fillMaxWidth().height(48.dp).then(
-                        if (canReturnToTop) Modifier.clickable(onClickLabel = "回到开头") {
-                            scope.launch {
-                                reader.reveal()
-                                scroll.scrollTo(0)
-                                readingChange++
-                                saveReadingPosition()
-                            }
-                        } else Modifier
-                    )
-                    Box(topAction, contentAlignment = Alignment.CenterStart) {
-                    }
-                },
-                navigationIcon = {
-                    NoteEditorCapsule {
-                        IconButton(onClick = saveAndReturn, enabled = !hideChrome) {
-                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回")
-                        }
-                    }
-                },
-                colors = noteEditorBarColors(),
-                actions = {
-                    NoteEditorCapsule {
-                        Row {
-                            if (editing && !readOnly) {
-                                IconButton(enabled = history.canUndo, onClick = { history.undo(); applyHistory() }) {
-                                    Icon(Icons.AutoMirrored.Outlined.Undo, contentDescription = "撤销")
-                                }
-                                IconButton(enabled = history.canRedo, onClick = { history.redo(); applyHistory() }) {
-                                    Icon(Icons.AutoMirrored.Outlined.Redo, contentDescription = "重做")
-                                }
-                                IconButton(onClick = done, enabled = saveState != NoteEditorViewModel.SaveState.SAVING) {
-                                    Icon(Icons.Outlined.Check, contentDescription = "完成")
-                                }
-                            } else {
-                                IconButton(onClick = viewModel::togglePin, enabled = !hideChrome) {
-                                    Icon(
-                                        Icons.Outlined.PushPin,
-                                        contentDescription = if (isPinned) "取消置顶" else "置顶",
-                                        tint = if (isPinned) MaterialTheme.colorScheme.primary
-                                        else MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                IconButton(onClick = { showColors = !showColors }, enabled = !hideChrome) {
-                                    Icon(
-                                        Icons.Outlined.Palette,
-                                        contentDescription = if (hasColor) "颜色标记（已设置）" else "颜色标记",
-                                        tint = if (showColorMark) colorMark else LocalContentColor.current
-                                    )
-                                }
-                            }
-                            NoteOverflowMenu(
-                                items = menuItems,
-                                enabled = !hideChrome,
-                                preserveIme = editing
-                            )
-                        }
-                    }
-                }
-            )
-        }
+        snackbarHost = { SnackbarHost(saveMessages, Modifier.imePadding().padding(bottom = toolbarSpace)) }
     ) { padding ->
-        val direction = LocalLayoutDirection.current
-        val statusBar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
         Box(
-            Modifier.fillMaxSize().padding(PaddingValues(
-                start = padding.calculateStartPadding(direction),
-                end = padding.calculateEndPadding(direction),
-                top = statusBar,
-                bottom = padding.calculateBottomPadding()
-            )).onGloballyPositioned {
+            Modifier.fillMaxSize().padding(padding).onGloballyPositioned {
                 viewportTop = it.localToRoot(Offset.Zero).y
-                topBarHeight = with(density) { (padding.calculateTopPadding() - statusBar).toPx() }
             }
         ) {
+            // Only the paper and scrollable content are recorded. Glass and controls
+            // are drawn as siblings above it, never inside their own source layer.
+            Box(Modifier.fillMaxSize().then(
+                if (liveTopGlass && visibility > 0f) Modifier.backdropSource(topBackdrop) else Modifier
+            ).background(MaterialTheme.colorScheme.background)) {
             Column(
                 modifier = Modifier.fillMaxSize().imePadding().padding(bottom = toolbarSpace)
                     .onSizeChanged { viewportHeight = it.height }.nestedScroll(readingScroll)
                     .drawWithContent {
-                        val top = (topBarHeight * visibility).coerceIn(0f, size.height)
                         val bottom = (size.height - (if (imeVisible) 0 else footerHeight) * visibility)
-                            .coerceIn(top, size.height)
-                        clipRect(top = top, bottom = bottom) { this@drawWithContent.drawContent() }
+                            .coerceIn(0f, size.height)
+                        clipRect(bottom = bottom) { this@drawWithContent.drawContent() }
                     }
                     .verticalScroll(scroll).padding(horizontal = bodyLayout.horizontalPaddingDp.dp)
             ) {
-            Spacer(Modifier.height((padding.calculateTopPadding() - statusBar).coerceAtLeast(0.dp)))
+            Spacer(Modifier.height(64.dp))
             // The list marks a coloured note with a bar on its card; mirror that here so
             // the mark is visible while reading or editing, not only once the palette is
             // opened. Previously the editor showed no sign of the colour at all.
@@ -743,6 +672,74 @@ fun NoteEditorScreen(
                 }
             )
             Spacer(Modifier.height(12.dp + if (imeVisible) inputTail else with(density) { footerHeight.toDp() }))
+            }
+            }
+            // A transparent layout row only: it has no painted plate, divider, or
+            // pointer handler. The gaps pass touch through to the scrolled page.
+            if (visibility > 0f) Row(
+                modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth()
+                    .then(chromeSemantics).graphicsLayer {
+                        alpha = visibility
+                        translationY = -(1f - visibility) * travel
+                    }.padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                val backdrop = if (liveTopGlass) topBackdrop else null
+                NoteEditorCapsule(liveBackdrop = backdrop) {
+                    IconButton(onClick = saveAndReturn, enabled = !hideChrome) {
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回")
+                    }
+                }
+                if (!editing && longEnough) {
+                    NoteEditorCapsule(liveBackdrop = backdrop) {
+                        IconButton(enabled = !hideChrome, onClick = {
+                            scope.launch {
+                                reader.reveal()
+                                scroll.scrollTo(0)
+                                readingChange++
+                                saveReadingPosition()
+                            }
+                        }) {
+                            Icon(Icons.Outlined.KeyboardArrowUp, contentDescription = "回到开头")
+                        }
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                NoteEditorCapsule(liveBackdrop = backdrop) {
+                    Row {
+                        if (editing && !readOnly) {
+                            IconButton(enabled = !hideChrome && history.canUndo, onClick = { history.undo(); applyHistory() }) {
+                                Icon(Icons.AutoMirrored.Outlined.Undo, contentDescription = "撤销")
+                            }
+                            IconButton(enabled = !hideChrome && history.canRedo, onClick = { history.redo(); applyHistory() }) {
+                                Icon(Icons.AutoMirrored.Outlined.Redo, contentDescription = "重做")
+                            }
+                            IconButton(onClick = done, enabled = !hideChrome && saveState != NoteEditorViewModel.SaveState.SAVING) {
+                                Icon(Icons.Outlined.Check, contentDescription = "完成")
+                            }
+                        } else {
+                            IconButton(onClick = viewModel::togglePin, enabled = !hideChrome) {
+                                Icon(
+                                    Icons.Outlined.PushPin,
+                                    contentDescription = if (isPinned) "取消置顶" else "置顶",
+                                    tint = if (isPinned) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            IconButton(onClick = { showColors = !showColors }, enabled = !hideChrome) {
+                                Icon(
+                                    Icons.Outlined.Palette,
+                                    contentDescription = if (hasColor) "颜色标记（已设置）" else "颜色标记",
+                                    tint = if (showColorMark) colorMark else LocalContentColor.current
+                                )
+                            }
+                        }
+                    }
+                }
+                NoteEditorCapsule(liveBackdrop = backdrop) {
+                    NoteOverflowMenu(items = menuItems, enabled = !hideChrome, preserveIme = editing)
+                }
             }
             if (showKeyboardToolbar) {
                 NoteKeyboardToolbar(
