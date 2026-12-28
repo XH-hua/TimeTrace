@@ -87,10 +87,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.input.OffsetMapping
-import androidx.compose.ui.text.input.TransformedText
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.automirrored.outlined.Undo
@@ -226,14 +222,13 @@ fun NoteEditorScreen(
     val density = LocalDensity.current
     val titleStyle = MaterialTheme.typography.headlineSmall
     val titleSpan = titleStyle.toSpanStyle().copy(fontFamily = titleStyle.fontFamily ?: FontFamily.Default)
-    val firstLineStyle = remember(titleSpan) {
-        VisualTransformation { text ->
-            TransformedText(buildAnnotatedString {
-                append(text)
-                val end = text.text.indexOf('\n').let { if (it == -1) text.length else it }
-                if (end > 0) addStyle(titleSpan, 0, end)
-            }, OffsetMapping.Identity)
-        }
+    val listBodyColor = MaterialTheme.colorScheme.onSurface
+    val presentation = remember(titleSpan, firstLineTitle, listBodyColor, bodyLayout.fontSizeSp) {
+        NoteListPresentation(
+            if (firstLineTitle) titleSpan else null,
+            listBodyColor,
+            bodyLayout.fontSizeSp.sp
+        )
     }
 
     fun applyHistory() {
@@ -268,11 +263,26 @@ fun NoteEditorScreen(
     var bodyFocused by remember { mutableStateOf(false) }
     val showKeyboardToolbar = editing && imeVisible && bodyFocused && ready && !readOnly
     var toolbarExpanded by remember(noteId) { mutableStateOf(false) }
-    // Key on selection existence, not offsets: moving handles must not reopen a
-    // toolbar that the user explicitly collapsed while selecting text.
+    var toolbarAutoExpanded by remember(noteId) { mutableStateOf(false) }
+    var toolbarManualCollapsed by remember(noteId) { mutableStateOf(false) }
     LaunchedEffect(showKeyboardToolbar, history.fields.body.selection.collapsed) {
-        if (!showKeyboardToolbar) toolbarExpanded = false
-        else if (!history.fields.body.selection.collapsed) toolbarExpanded = true
+        val collapsed = history.fields.body.selection.collapsed
+        if (!showKeyboardToolbar) {
+            toolbarExpanded = false
+            toolbarAutoExpanded = false
+            toolbarManualCollapsed = false
+        } else if (!collapsed) {
+            if (!toolbarManualCollapsed && !toolbarExpanded) {
+                toolbarExpanded = true
+                toolbarAutoExpanded = true
+            }
+        } else {
+            toolbarManualCollapsed = false
+            if (toolbarAutoExpanded) {
+                toolbarExpanded = false
+                toolbarAutoExpanded = false
+            }
+        }
     }
     val toolbarSpace = if (showKeyboardToolbar) 64.dp else 0.dp
     var viewportHeight by remember { mutableIntStateOf(0) }
@@ -301,7 +311,7 @@ fun NoteEditorScreen(
     val fittingBody = bodyFocused && editing && !readOnly
     val bodyBudgetPx = (viewportHeight - (bodyTopInContent - viewportTop))
         .takeIf { it.isFinite() }?.toInt()?.coerceAtLeast(0) ?: 0
-    val spacerBasePx = with(density) { 12.dp.roundToPx() }
+    val spacerBasePx = with(density) { (12.dp + toolbarSpace).roundToPx() }
     val desiredTailPx = with(density) { inputTail.roundToPx() }
     val naturalBodyPx = bodyMetrics?.let { layout ->
         kotlin.math.ceil(layout.getLineBottom(layout.lineCount - 1)).toInt()
@@ -311,7 +321,7 @@ fun NoteEditorScreen(
         minOf(desiredTailPx, bodyBudgetPx - spacerBasePx - naturalBodyPx)
     } else desiredTailPx
 
-    val checklistTapEnabled by rememberUpdatedState(showKeyboardToolbar)
+    val toolbarDock = remember(noteId) { NoteToolbarDock() }
     fun applyBodyToolEdit(
         revealCaret: Boolean = true,
         transform: (TextFieldValue) -> TextFieldValue
@@ -337,7 +347,7 @@ fun NoteEditorScreen(
     val hasGeometry = viewportTop.isFinite() && bodyTopInContent.isFinite()
     val longEnough = scroll.maxValue != Int.MAX_VALUE &&
         scroll.maxValue > with(density) { 56.dp.toPx() }
-    val layoutMatches = bodyMetrics?.layoutInput?.text?.text == content
+    val layoutMatches = bodyMetrics?.layoutInput?.text?.text?.length == content.length
     LaunchedEffect(bodyInputChange) {
         if (bodyInputChange == 0 || !imeVisible || !bodyFocused || readOnly || scroll.isScrollInProgress) {
             return@LaunchedEffect
@@ -345,13 +355,13 @@ fun NoteEditorScreen(
         withFrameNanos { }
         val value = history.fields.body
         val layout = bodyMetrics ?: return@LaunchedEffect
-        if (!value.selection.collapsed || layout.layoutInput.text.text != value.text ||
+        if (!value.selection.collapsed || layout.layoutInput.text.text.length != value.text.length ||
             scroll.isScrollInProgress || !bodyTopInContent.isFinite() || !viewportTop.isFinite()) return@LaunchedEffect
         val caret = layout.getCursorRect(value.selection.start)
         val target = if (settings.noteTypewriter) {
             bodyTopInContent - viewportTop + caret.center.y - (viewportHeight + topBarHeight) / 2
         } else {
-            val lowerLimit = viewportHeight - 2f * lineHeightPx
+            val lowerLimit = viewportHeight - 2f * lineHeightPx - with(density) { toolbarSpace.toPx() }
             if (lowerLimit <= topBarHeight) return@LaunchedEffect
             maxOf(scroll.value.toFloat(), bodyTopInContent - viewportTop + caret.bottom - lowerLimit)
         }
@@ -495,7 +505,7 @@ fun NoteEditorScreen(
                 if (liveTopGlass && (visibility > 0f || showKeyboardToolbar)) Modifier.backdropSource(topBackdrop) else Modifier
             ).background(MaterialTheme.colorScheme.background)) {
             Column(
-                modifier = Modifier.fillMaxSize().imePadding().padding(bottom = toolbarSpace)
+                modifier = Modifier.fillMaxSize().imePadding()
                     .onSizeChanged { viewportHeight = it.height }.nestedScroll(readingScroll)
                     .drawWithContent {
                         val bottom = (size.height - (if (imeVisible) 0 else footerHeight) * visibility)
@@ -622,12 +632,16 @@ fun NoteEditorScreen(
                 value = history.fields.body,
                 onTextLayout = { bodyMetrics = it },
                 readOnly = readOnly || !ready,
-                visualTransformation = if (firstLineTitle) firstLineStyle else VisualTransformation.None,
+                visualTransformation = presentation,
                 onValueChange = { input ->
                     if (!readOnly && ready) {
-                        val value = continueNoteList(history.fields.body, input)
-                        val changed = value.text != history.fields.body.text
+                        val before = history.fields.body
+                        val value = applyNoteInput(before, input)
+                        val structural = value.text != input.text
+                        if (structural) history.breakGroup()
                         history.updateBody(value)
+                        if (structural) history.breakGroup()
+                        val changed = value.text != before.text
                         if (changed && value.selection.collapsed) bodyInputChange++
                         if (value.composition == null) viewModel.onContentChange(value.text)
                     } else {
@@ -642,22 +656,37 @@ fun NoteEditorScreen(
                     .onGloballyPositioned {
                         bodyTopInContent = it.localToRoot(Offset.Zero).y + scroll.value
                     }
+                    .noteDividerLines({ bodyMetrics }, { history.fields.body }, listBodyColor.copy(alpha = 0.48f))
                     .then(
-                        if (showKeyboardToolbar) Modifier.noteChecklistTap(
+                        if (!readOnly && ready) Modifier.noteChecklistTap(
                             key = history,
-                            isAllowed = { checklistTapEnabled && !scroll.isScrollInProgress },
+                            isAllowed = { !readOnly && ready && !scroll.isScrollInProgress },
                             value = { history.fields.body },
                             layout = { bodyMetrics },
                             scrollPosition = { scroll.value },
                             onTap = { marker, expectedText ->
-                                scope.launch {
-                                    // Let BasicTextField finish its ordinary tap/caret update first.
-                                    withFrameNanos { }
+                                val current = history.fields.body
+                                if (!scroll.isScrollInProgress && current.text == expectedText &&
+                                    current.composition == null
+                                ) applyBodyToolEdit(revealCaret = false) { it.toggleChecklistAt(marker) }
+                            },
+                            onDivider = { start, end ->
+                                if (!readOnly && ready && !scroll.isScrollInProgress) {
                                     val current = history.fields.body
-                                    if (checklistTapEnabled && !scroll.isScrollInProgress &&
-                                        current.text == expectedText && current.composition == null &&
-                                        current.selection.collapsed
-                                    ) applyBodyToolEdit(revealCaret = false) { it.toggleChecklistAt(marker) }
+                                    val last = current.text.length
+                                    history.breakGroup()
+                                    history.updateBody(
+                                        current.copy(
+                                            selection = androidx.compose.ui.text.TextRange(
+                                                start.coerceIn(0, last),
+                                                end.coerceIn(0, last)
+                                            ),
+                                            composition = null
+                                        )
+                                    )
+                                    editing = true
+                                    bodyFocus.requestFocus()
+                                    keyboard?.show()
                                 }
                             }
                         ) else Modifier
@@ -689,7 +718,7 @@ fun NoteEditorScreen(
                     inner()
                 }
             )
-            Spacer(Modifier.height(12.dp + with(density) { (if (imeVisible) tailPx else footerHeight).toDp() }))
+            Spacer(Modifier.height(12.dp + toolbarSpace + with(density) { (if (imeVisible) tailPx else footerHeight).toDp() }))
             }
             }
             // A transparent layout row only: it has no painted plate, divider, or
@@ -726,7 +755,7 @@ fun NoteEditorScreen(
                 Spacer(Modifier.weight(1f))
                 NoteEditorCapsule(liveBackdrop = backdrop) {
                     Row {
-                        if (editing && !readOnly) {
+                        if (editing && imeVisible && !readOnly) {
                             IconButton(enabled = !hideChrome && history.canUndo, onClick = { history.undo(); applyHistory() }) {
                                 Icon(Icons.AutoMirrored.Outlined.Undo, contentDescription = "撤销")
                             }
@@ -764,10 +793,17 @@ fun NoteEditorScreen(
                     liveBackdrop = if (liveTopGlass) topBackdrop else null,
                     value = history.fields.body,
                     expanded = toolbarExpanded,
-                    onExpandedChange = { toolbarExpanded = it },
-                    onEdit = { transform -> applyBodyToolEdit(transform = transform) },
-                    modifier = Modifier.align(Alignment.BottomCenter)
-                        .imePadding().padding(horizontal = 12.dp, vertical = 8.dp)
+                    onExpandedChange = {
+                        toolbarExpanded = it
+                        toolbarAutoExpanded = false
+                        if (!it && !history.fields.body.selection.collapsed) toolbarManualCollapsed = true
+                    },
+                    onEdit = { newValue ->
+                        toolbarAutoExpanded = false
+                        applyBodyToolEdit { newValue }
+                    },
+                    dock = toolbarDock,
+                    modifier = Modifier.fillMaxSize().imePadding().padding(top = 64.dp)
                 )
             }
             if (!imeVisible) Box(

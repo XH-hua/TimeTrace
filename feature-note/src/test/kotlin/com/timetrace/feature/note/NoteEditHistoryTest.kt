@@ -38,9 +38,9 @@ class NoteEditHistoryTest {
         var clock = 0L
         val history = NoteEditHistory("", "") { clock }
         history.updateBody(atEnd("a"))
-        clock += 100
+        clock += 800
         history.updateBody(atEnd("ab"))
-        clock += 400
+        clock += 900
         history.updateBody(atEnd("abc"))
         history.updateBody(TextFieldValue("abc", TextRange(1)))
         history.updateBody(TextFieldValue("aXbc", TextRange(2)))
