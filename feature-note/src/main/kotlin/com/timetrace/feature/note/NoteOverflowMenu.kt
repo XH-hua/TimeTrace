@@ -2,6 +2,10 @@ package com.timetrace.feature.note
 
 import android.view.WindowManager.LayoutParams
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -117,7 +121,8 @@ internal fun NoteOverflowMenu(
         // Leave composition immediately on lock, including the popup's exit animation.
         if (enabled && aboveAnchor && open) {
             val gap = with(density) { 4.dp.roundToPx() }
-            val position = remember(gap) {
+            val sideMargin = with(density) { 8.dp.roundToPx() }
+            val position = remember(gap, sideMargin) {
                 object : PopupPositionProvider {
                     override fun calculatePosition(
                         anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection,
@@ -125,24 +130,31 @@ internal fun NoteOverflowMenu(
                     ): IntOffset {
                         val x = if (layoutDirection == LayoutDirection.Ltr) anchorBounds.right - popupContentSize.width
                             else anchorBounds.left
+                        val freeWidth = (windowSize.width - popupContentSize.width).coerceAtLeast(0)
+                        val margin = minOf(sideMargin, freeWidth / 2)
                         return IntOffset(
-                            x.coerceIn(0, (windowSize.width - popupContentSize.width).coerceAtLeast(0)),
+                            x.coerceIn(margin, freeWidth - margin),
                             (anchorBounds.top - popupContentSize.height - gap).coerceAtLeast(0)
                         )
                     }
                 }
             }
             Popup(position, onDismissRequest = { open = false }, properties = properties) {
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 1f),
-                    shadowElevation = 3.dp
-                ) {
-                    val room = with(density) { anchorTop.toDp() }
-                    Column(
-                        Modifier.heightIn(max = (room - 36.dp).coerceIn(48.dp, 360.dp))
-                            .verticalScroll(rememberScrollState()).padding(vertical = 8.dp)
-                    ) { entries() }
+                BoxWithConstraints {
+                    val maxMenuWidth = (maxWidth - 16.dp).coerceIn(0.dp, 280.dp)
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 1f),
+                        shadowElevation = 3.dp
+                    ) {
+                        val room = with(density) { anchorTop.toDp() }
+                        Column(
+                            Modifier.widthIn(min = minOf(128.dp, maxMenuWidth), max = maxMenuWidth)
+                                .width(IntrinsicSize.Max)
+                                .heightIn(max = (room - 36.dp).coerceIn(48.dp, 360.dp))
+                                .verticalScroll(rememberScrollState()).padding(vertical = 8.dp)
+                        ) { entries() }
+                    }
                 }
             }
         } else if (enabled && !aboveAnchor) DropdownMenu(
