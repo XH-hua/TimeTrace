@@ -132,6 +132,6 @@ internal class NoteEditHistory(
     }
 
     private companion object {
-        const val GROUP_GAP_MS = 400L
+        const val GROUP_GAP_MS = 900L
     }
 }
