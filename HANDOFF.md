@@ -3556,3 +3556,12 @@ id=4201 channel=focus_timer  importance=2 … flags=…|SILENT
 - `KyantGlass` 用共享取样层和 1.0.6 的透镜、色散与高光。动态局部弧光由按压强度控制。独立液态 FAB 沿用页面录制层。顶栏和毛玻璃样式参数沿用旧值。
 - `AppSnackbarHost` 区分胶囊普通消息、带撤销操作的圆角横幅及显式错误横幅。主 Tab 的消息移到根壳录制层外。待办顺延截图中，消息与底栏上沿间距从约 189dp 降至约 10dp。
 - Debug、全模块 JVM、Release、`lintVitalRelease` 与 API 36 设备端套件通过。API 36 Pixel 6 AVD（`-gpu host`）使用薰衣草深色和合成数据。验证记录与实验边界见 [v0.9.9.4 实施方案](docs/时迹-液态玻璃底栏与消息提示（0.9.9.4）.md)。小米 14 真机待验。
+
+
+## 70. 普通备忘录优化试用包
+
+`codex/note-editor` 上的 `7124fc6` 增加 `:app:assembleEditorPreview`。产物 `app/build/outputs/apk/editorPreview/app-editorPreview.apk` 使用调试签名，应用名「时迹·试用」，应用 ID `com.timetrace.app.editorpreview`，版本 `0.9.9.4-editor-preview-optimized`（51）。继承 GlassLab 的 R8 和资源压缩，实验默认掩码为 3。正式版号、正式 APK、底栏手势和画质保持原样。
+
+在同一台 GPU host、60 Hz 的 API 36 Pixel 6 模拟器只读实例临时用户上，已验证覆盖安装旧 `.editorpreview` 并保留外观设置。薰衣草深色、液态玻璃、系统动画 1×，空备忘和待办；每个版本重启，按备忘录 → 待办 → 专注 → 统计 → 备忘录点按，预热后测三轮，每次前重置 `gfxinfo`。合并 `framestats` 的 `Flags=0` 帧，以 `FrameCompleted - IntendedVsync` 统计 P95。
+
+旧 Debug 为 150.6 ms，超过 100 ms 的帧为 19/178；原 GlassLab 为 41.8 ms、0/260；固定柔光 GlassLab 为 33.9 ms、0/260；优化试用包默认掩码为 38.2 ms、0/261，掩码 0 为 39.9 ms、0/261。主要差异指向 Debug 与优化构建，未隔离 R8 单因素。小米 14、120 Hz 和长列表尚未验证。复测方法见 [普通备忘录试用包](docs/普通备忘录试用包.md)。
