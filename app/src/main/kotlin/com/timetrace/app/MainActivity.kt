@@ -1,8 +1,27 @@
 package com.timetrace.app
 
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.Alignment
+import androidx.compose.runtime.SideEffect
+import com.timetrace.core.ui.components.AppMessageOverlay
+import com.timetrace.core.ui.components.FrostedFab
+import com.timetrace.core.ui.components.LocalShellFab
+import com.timetrace.core.ui.components.LocalShellFabClearance
+import com.timetrace.core.ui.components.LocalTabChrome
+import com.timetrace.core.ui.components.TabChrome
+import com.timetrace.core.data.settings.BottomGlassClarity
+import com.timetrace.core.data.settings.FloatingBarMode
+import com.timetrace.feature.focus.FocusTimer
+import com.timetrace.feature.focus.prefersCompactNavigation
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import android.Manifest
 import android.app.Activity
 import android.content.pm.PackageManager
+import com.timetrace.core.data.settings.accentKey
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -14,10 +33,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.CheckCircle
@@ -26,6 +49,7 @@ import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -49,6 +73,7 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -70,6 +95,7 @@ import com.timetrace.core.ui.components.LocalLiquidGlassFab
 import com.timetrace.core.ui.components.LiquidGlassBottomBar
 import com.timetrace.core.ui.components.LiquidGlassBottomBarItem
 import com.timetrace.core.ui.components.LIQUID_GLASS_BOTTOM_BAR_GAP_DP
+import com.timetrace.core.ui.components.LIQUID_GLASS_BOTTOM_BAR_COMPACT_DP
 import com.timetrace.core.ui.components.LIQUID_GLASS_BOTTOM_BAR_HEIGHT_DP
 import com.timetrace.core.ui.theme.ChromeEdge
 import com.timetrace.core.ui.theme.FrostedFill
@@ -88,6 +114,11 @@ import com.timetrace.core.ui.theme.bottomBarHeavyBlurRadius
 import com.timetrace.core.ui.theme.capture
 import com.timetrace.core.ui.theme.chromeFill
 import com.timetrace.core.ui.theme.chromeHairlineOrNull
+import com.timetrace.core.ui.theme.GlassExperiments
+import com.timetrace.core.ui.theme.LocalGlassExperiments
+import com.timetrace.core.ui.theme.BottomGlassMaterial
+import com.timetrace.core.ui.theme.LocalBottomGlassMaterial
+import com.timetrace.core.ui.theme.ExperimentalGlassJoin
 import com.timetrace.core.ui.theme.chromeHighlight
 import com.timetrace.core.ui.theme.glassLip
 import com.timetrace.core.ui.theme.rememberBackdropState
@@ -99,6 +130,7 @@ import com.timetrace.core.ui.theme.snapshotSource
 import com.timetrace.core.ui.theme.tierPaper
 import com.timetrace.core.ui.theme.VisualStyle as ThemeVisualStyle
 import com.timetrace.feature.focus.FocusScreen
+import com.timetrace.feature.focus.FocusHistoryScreen
 import com.timetrace.feature.note.ArchiveScreen
 import com.timetrace.feature.note.NoteEditorScreen
 import com.timetrace.feature.note.NoteListScreen
@@ -116,6 +148,11 @@ import com.timetrace.feature.todo.TodoTrashScreen
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val glassExperiments = GlassExperiments(
+            if (BuildConfig.GLASS_LAB) {
+                intent.getIntExtra("glass_experiments", 3) and 7
+            } else 0
+        )
         val app = application as TimeTraceApp
         val container = app.container
         val syncRepository = app.sync
@@ -239,17 +276,21 @@ class MainActivity : ComponentActivity() {
                         TimeTraceTheme(
                             darkTheme = shownDark,
                             dynamicColor = settings.dynamicColor,
-                            visualStyle = settings.visualStyle.toThemeStyle()
+                            visualStyle = settings.visualStyle.toThemeStyle(),
+                            brandPalette = settings.brandPalette,
+                            brandAccent = settings.themeAccents[settings.accentKey(Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)] ?: "AUTO",
+                            sakuraBackground = settings.sakuraBackground
                         ) {
                             CompositionLocalProvider(
                                 LocalVisualTuning provides visualTuning,
+                                LocalGlassExperiments provides glassExperiments,
                                 // 设置 · 样式 → 悬浮按钮样式. The FAB still falls back on its
                                 // own when the tier or the device cannot supply a backdrop.
                                 LocalLiquidGlassFab provides (settings.fabStyle == FabStyle.LIQUID_GLASS)
                             ) {
                                 Surface(modifier = Modifier.fillMaxSize(), color = Color.Transparent) {
                                     NotificationPermissionRequest()
-                                    AppShell(container = container, syncRepository = syncRepository)
+                                    AppShell(container, syncRepository, settings.floatingBarMode, settings.bottomGlassClarity)
                                 }
                             }
                         }
@@ -319,13 +360,52 @@ private fun NotificationPermissionRequest() {
 
 private data class TabSpec(val route: String, val label: String, val icon: ImageVector)
 
+private class LiquidNavigationGeometry(val progress: Float, safeBottom: Dp, bottomGap: Dp) {
+    private val barHeight = (LIQUID_GLASS_BOTTOM_BAR_HEIGHT_DP -
+        (LIQUID_GLASS_BOTTOM_BAR_HEIGHT_DP - LIQUID_GLASS_BOTTOM_BAR_COMPACT_DP) * progress).dp
+    val barTop = safeBottom + bottomGap + barHeight
+    val fabDiameter = (56f - 4f * progress).dp
+    val fabBottom = safeBottom + bottomGap + (barHeight + 16.dp) * (1f - progress)
+    val fabTop = fabBottom + fabDiameter
+}
+
 @Composable
-private fun AppShell(container: AppContainer, syncRepository: SyncRepository) {
+private fun TabMessageOverlay(
+    host: SnackbarHostState,
+    modifier: Modifier,
+    barInset: Dp,
+    safeBottom: Dp,
+    liquid: Boolean,
+    hasFab: Boolean,
+    geometry: () -> LiquidNavigationGeometry
+) {
+    val live = if (liquid) geometry() else null
+    val inset = live?.barTop ?: maxOf(barInset, safeBottom)
+    AppMessageOverlay(
+        hostState = host,
+        bottomInset = inset,
+        fabTop = if (hasFab) live?.fabTop ?: (inset + 72.dp) else 0.dp,
+        fabEndSpan = if (hasFab) 16.dp + (live?.fabDiameter ?: 56.dp) else 0.dp,
+        modifier = modifier
+    )
+}
+
+@Composable
+private fun AppShell(
+    container: AppContainer,
+    syncRepository: SyncRepository,
+    barMode: FloatingBarMode,
+    glassClarity: BottomGlassClarity
+) {
     val navController = rememberNavController()
     val motion = LocalMotion.current
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
-    val showBottomBar = Routes.tabs.any { currentRoute?.startsWith(it) == true }
+    var contextualSelection by remember { mutableStateOf(false) }
+    LaunchedEffect(currentRoute) { contextualSelection = false }
+    val liquidStyle = LocalVisualSpec.current.style == ThemeVisualStyle.LIQUID_GLASS
+    val onTab = if (liquidStyle) currentRoute in Routes.tabs else Routes.tabs.any { currentRoute?.startsWith(it) == true }
+    val showBottomBar = onTab && !contextualSelection
 
     // 隐私备忘录: one visit, one unlock. Leaving the privacy pages (back to the list, or the
     // bottom bar) locks the vault immediately, so the next visit needs the fingerprint or
@@ -350,21 +430,55 @@ private fun AppShell(container: AppContainer, syncRepository: SyncRepository) {
         TabSpec(Routes.STATS, "统计", Icons.Outlined.BarChart)
     )
 
-    val useLiquidBottomBar = showBottomBar &&
-        LocalVisualSpec.current.style == ThemeVisualStyle.LIQUID_GLASS
+    val useLiquidBottomBar = showBottomBar && liquidStyle
 
-    // Both bars float over the content instead of pushing it up, so list rows slide
-    // under them. The ordinary Material bar is 80dp; the AndroidLiquidGlass capsule is
-    // 64dp with an 8dp gap below it. The system navigation inset is added in both cases.
-    val bottomBarInset = if (showBottomBar) {
-        val barHeight = if (useLiquidBottomBar) {
-            (LIQUID_GLASS_BOTTOM_BAR_HEIGHT_DP + LIQUID_GLASS_BOTTOM_BAR_GAP_DP).dp
-        } else {
-            80.dp
+    val tabChrome = remember { Routes.tabs.associateWith { TabChrome() } }
+    val activeChrome = tabChrome[currentRoute]
+    val focusCompactFlow = remember { FocusTimer.state.map { it.prefersCompactNavigation }.distinctUntilChanged() }
+    val focusCompact by focusCompactFlow.collectAsStateWithLifecycle(FocusTimer.state.value.prefersCompactNavigation)
+    val focusTab = currentRoute == Routes.FOCUS
+    val wantsCompact = if (focusTab) focusCompact else activeChrome?.compact == true
+    SideEffect {
+        tabChrome.forEach { (route, chrome) ->
+            chrome.enabled = useLiquidBottomBar && currentRoute == route && route != Routes.FOCUS
+            chrome.immersive = barMode == FloatingBarMode.IMMERSIVE
         }
-        barHeight + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    } else {
-        0.dp
+    }
+    var barTouched by remember { mutableStateOf(false) }
+    var fabTouched by remember { mutableStateOf(false) }
+    val progress = remember { Animatable(0f) }
+    var settledProgress by remember { mutableStateOf(0f) }
+    LaunchedEffect(wantsCompact, barTouched, fabTouched, useLiquidBottomBar, motion) {
+        if (!barTouched && !fabTouched) {
+            val target = if (useLiquidBottomBar && wantsCompact) 1f else 0f
+            if (motion.reduced || !useLiquidBottomBar) progress.snapTo(target)
+            else progress.animateTo(target, motion.glassLayout())
+            settledProgress = target
+        }
+    }
+    val safeBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val bottomGap = LIQUID_GLASS_BOTTOM_BAR_GAP_DP.dp
+    val fab = activeChrome?.fab
+    fun liquidGeometry(value: Float): LiquidNavigationGeometry =
+        LiquidNavigationGeometry(value.coerceIn(0f, 1f), safeBottom, bottomGap)
+    // Keep the recorded list stable while the floating controls resize. Apply the
+    // final padding once at rest, while the overlays follow the live geometry.
+    val settled = liquidGeometry(settledProgress)
+    val bottomBarInset = when {
+        useLiquidBottomBar -> settled.barTop
+        showBottomBar -> safeBottom + 80.dp
+        else -> 0.dp
+    }
+    fun selectTab(route: String, reselect: Boolean) {
+        if (currentRoute == route) {
+            if (reselect) activeChrome?.scrollToTop()
+        } else {
+            navController.navigate(route) {
+                popUpTo(Routes.NOTES) { saveState = true }
+                launchSingleTop = true
+                restoreState = true
+            }
+        }
     }
     val scrim = scrimColor()
     val barBrush = Brush.verticalGradient(
@@ -392,25 +506,48 @@ private fun AppShell(container: AppContainer, syncRepository: SyncRepository) {
         bottomBar = {
             if (showBottomBar) {
                 if (useLiquidBottomBar) {
-                    LiquidGlassBottomBar(
-                        state = backdrop,
-                        items = tabs.map { tab ->
-                            LiquidGlassBottomBarItem(
-                                label = tab.label,
-                                icon = tab.icon,
-                                selected = currentRoute?.startsWith(tab.route) == true,
-                                onClick = {
-                                    if (currentRoute != tab.route) {
-                                        navController.navigate(tab.route) {
-                                            popUpTo(Routes.NOTES) { saveState = true }
-                                            launchSingleTop = true
-                                            restoreState = true
+                    val geometry = liquidGeometry(progress.value)
+                    val layoutProgress = geometry.progress
+                    BoxWithConstraints(
+                        Modifier.fillMaxWidth().height(maxOf(geometry.barTop, if (fab != null) geometry.fabTop else 0.dp))
+                            .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal))
+                            .padding(start = 16.dp, end = 16.dp)
+                    ) {
+                        val reserve = 60.dp.coerceAtMost(maxWidth / 3)
+                        val navWidth = maxWidth - reserve * layoutProgress
+                        val glassMaterial = when (glassClarity) {
+                            BottomGlassClarity.CLEAR -> BottomGlassMaterial.Clear
+                            BottomGlassClarity.BALANCED -> BottomGlassMaterial.Balanced
+                            BottomGlassClarity.SOFT -> BottomGlassMaterial.Soft
+                        }
+                        CompositionLocalProvider(LocalBottomGlassMaterial provides glassMaterial) {
+                            ExperimentalGlassJoin(backdrop, layoutProgress, fab != null) {
+                                LiquidGlassBottomBar(
+                                    state = backdrop,
+                                    items = tabs.map { tab ->
+                                        LiquidGlassBottomBarItem(tab.label, tab.icon, currentRoute == tab.route) {
+                                            selectTab(tab.route, reselect = true)
                                         }
+                                    },
+                                    compactProgress = layoutProgress,
+                                    onTouch = { barTouched = it },
+                                    modifier = Modifier.align(if (fab != null) Alignment.BottomStart else Alignment.BottomCenter)
+                                        .padding(bottom = safeBottom + bottomGap).width(navWidth)
+                                )
+                                if (fab != null) {
+                                    FrostedFab(
+                                        state = backdrop,
+                                        onClick = fab.action,
+                                        modifier = Modifier.align(Alignment.BottomEnd).padding(bottom = geometry.fabBottom),
+                                        diameter = geometry.fabDiameter,
+                                        onTouch = { fabTouched = it }
+                                    ) {
+                                        Icon(Icons.Outlined.Add, contentDescription = fab.label)
                                     }
                                 }
-                            )
+                            }
                         }
-                    )
+                    }
                 } else {
                     Box(
                         modifier = Modifier
@@ -459,7 +596,13 @@ private fun AppShell(container: AppContainer, syncRepository: SyncRepository) {
             }
         }
     ) { padding ->
-        CompositionLocalProvider(LocalBottomBarInset provides bottomBarInset) {
+        CompositionLocalProvider(
+            LocalBottomBarInset provides bottomBarInset,
+            LocalShellFab provides liquidStyle,
+            LocalShellFabClearance provides if (useLiquidBottomBar && fab != null)
+                (settled.fabTop - settled.barTop).coerceAtLeast(0.dp) else 0.dp
+        ) {
+        Box(Modifier.fillMaxSize()) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -494,30 +637,37 @@ private fun AppShell(container: AppContainer, syncRepository: SyncRepository) {
                 popExitTransition = { transitionPopExit(motion) }
             ) {
                 composable(Routes.NOTES) {
-                    NoteListScreen(
-                        noteRepository = container.notes,
-                        todoRepository = container.todos,
-                        settingsRepository = container.settings,
-                        folderRepository = container.folders,
-                        vault = container.vault,
-                        privateNoteRepository = container.privateNotes,
-                        syncStatusRepository = container.syncStatus,
-                        // The sync line in the top chrome runs the same manual sync as
-                        // 设置 · 坚果云同步 →「立即同步」. feature-note cannot see
-                        // SyncRepository (it lives in feature-sync), so the app hands the
-                        // call down as a suspend lambda and the screen only reports it.
-                        onSyncNow = { syncRepository.syncNow().describe() },
-                        onOpenNote = { id -> navController.navigate(Routes.noteEditor(id)) },
-                        onCreateNote = { folderId -> navController.navigate(Routes.noteEditor(null, folderId)) },
-                        onOpenSearch = { navController.navigate(Routes.NOTE_SEARCH) },
-                        onOpenPrivacy = { navController.navigate(Routes.PRIVACY) },
-                        onOpenSettings = { navController.navigate(Routes.SETTINGS) },
-                        onOpenFolderManager = { navController.navigate(Routes.FOLDER_MANAGER) }
-                    )
+                    CompositionLocalProvider(LocalTabChrome provides tabChrome.getValue(Routes.NOTES)) {
+                        NoteListScreen(
+                            noteRepository = container.notes,
+                            todoRepository = container.todos,
+                            settingsRepository = container.settings,
+                            folderRepository = container.folders,
+                            vault = container.vault,
+                            privateNoteRepository = container.privateNotes,
+                            syncStatusRepository = container.syncStatus,
+                            // The sync line in the top chrome runs the same manual sync as
+                            // 设置 · 坚果云同步 →「立即同步」. feature-note cannot see
+                            // SyncRepository (it lives in feature-sync), so the app hands the
+                            // call down as a suspend lambda and the screen only reports it.
+                            onSyncNow = { syncRepository.syncNow().describe() },
+                            onOpenNote = { id -> navController.navigate(Routes.noteEditor(id)) },
+                            onCreateNote = { folderId -> navController.navigate(Routes.noteEditor(null, folderId)) },
+                            onOpenSearch = { navController.navigate(Routes.NOTE_SEARCH) },
+                            onOpenPrivacy = { navController.navigate(Routes.PRIVACY) },
+                            onOpenSettings = { navController.navigate(Routes.SETTINGS) },
+                            onOpenFolderManager = { navController.navigate(Routes.FOLDER_MANAGER) },
+                            onSelectionModeChange = { contextualSelection = it }
+                        )
+                    }
                 }
 
                 composable(Routes.FOLDER_MANAGER) {
-                    FolderManagerScreen(container.folders) { navController.popBackStack() }
+                    FolderManagerScreen(
+                        repository = container.folders,
+                        onBack = { navController.popBackStack() },
+                        onSelectionModeChange = { contextualSelection = it }
+                    )
                 }
 
                 composable(
@@ -620,18 +770,20 @@ private fun AppShell(container: AppContainer, syncRepository: SyncRepository) {
                 }
 
                 composable(Routes.TODOS) {
-                    TodoDayScreen(
-                        todoRepository = container.todos,
-                        onAddTodo = { date -> navController.navigate(Routes.todoEditor(null, date)) },
-                        onEditTodo = { id -> navController.navigate(Routes.todoEditor(id, TimeUtils.today())) },
-                        onStartFocus = { todoId ->
-                            pendingFocusTodoId = todoId
-                            navController.navigate(Routes.FOCUS) {
-                                popUpTo(Routes.NOTES) { saveState = true }
-                                launchSingleTop = true
+                    CompositionLocalProvider(LocalTabChrome provides tabChrome.getValue(Routes.TODOS)) {
+                        TodoDayScreen(
+                            todoRepository = container.todos,
+                            onAddTodo = { date -> navController.navigate(Routes.todoEditor(null, date)) },
+                            onEditTodo = { id -> navController.navigate(Routes.todoEditor(id, TimeUtils.today())) },
+                            onStartFocus = { todoId ->
+                                pendingFocusTodoId = todoId
+                                navController.navigate(Routes.FOCUS) {
+                                    popUpTo(Routes.NOTES) { saveState = true }
+                                    launchSingleTop = true
+                                }
                             }
-                        }
-                    )
+                        )
+                    }
                 }
 
                 composable(
@@ -657,21 +809,30 @@ private fun AppShell(container: AppContainer, syncRepository: SyncRepository) {
                 }
 
                 composable(Routes.FOCUS) {
-                    FocusScreen(
-                        todoRepository = container.todos,
-                        focusRepository = container.focus,
-                        settingsRepository = container.settings,
-                        preselectedTodoId = pendingFocusTodoId,
-                        onConsumePreselection = { pendingFocusTodoId = null }
-                    )
+                    CompositionLocalProvider(LocalTabChrome provides tabChrome.getValue(Routes.FOCUS)) {
+                        FocusScreen(
+                            todoRepository = container.todos,
+                            focusRepository = container.focus,
+                            settingsRepository = container.settings,
+                            preselectedTodoId = pendingFocusTodoId,
+                            onConsumePreselection = { pendingFocusTodoId = null },
+                            onOpenHistory = { navController.navigate(Routes.FOCUS_HISTORY) }
+                        )
+                    }
+                }
+
+                composable(Routes.FOCUS_HISTORY) {
+                    FocusHistoryScreen(container.focus, onBack = { navController.popBackStack() })
                 }
 
                 composable(Routes.STATS) {
-                    StatsScreen(
-                        todoRepository = container.todos,
-                        focusRepository = container.focus,
-                        settingsRepository = container.settings
-                    )
+                    CompositionLocalProvider(LocalTabChrome provides tabChrome.getValue(Routes.STATS)) {
+                        StatsScreen(
+                            todoRepository = container.todos,
+                            focusRepository = container.focus,
+                            settingsRepository = container.settings
+                        )
+                    }
                 }
 
                 // 设置分成一个索引页和四个叶子页，每个一条路由。
@@ -694,6 +855,14 @@ private fun AppShell(container: AppContainer, syncRepository: SyncRepository) {
                     }
                 }
             }
+        }
+        activeChrome?.messages?.let { host ->
+            TabMessageOverlay(
+                host, Modifier.align(Alignment.BottomCenter),
+                bottomBarInset, safeBottom, useLiquidBottomBar, fab != null,
+                geometry = { liquidGeometry(progress.value) }
+            )
+        }
         }
         }
     }

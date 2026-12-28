@@ -32,6 +32,11 @@ class SettingsRepository(context: Context) {
             themeMode = prefs[KEY_THEME]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() }
                 ?: defaults.themeMode,
             dynamicColor = prefs[KEY_DYNAMIC_COLOR] ?: defaults.dynamicColor,
+            brandPalette = prefs[KEY_BRAND_PALETTE] ?: defaults.brandPalette,
+            themeAccents = listOf("TEAL", "SAKURA", "LAVENDER", "AMBER", "WALLPAPER").associateWith { palette ->
+                prefs[stringPreferencesKey("theme_accent_$palette")] ?: "AUTO"
+            },
+            sakuraBackground = prefs[KEY_SAKURA_BACKGROUND] ?: defaults.sakuraBackground,
             visualStyle = prefs[KEY_VISUAL_STYLE]?.let { runCatching { VisualStyle.valueOf(it) }.getOrNull() }
                 ?: defaults.visualStyle,
             reduceMotion = prefs[KEY_REDUCE_MOTION] ?: defaults.reduceMotion,
@@ -49,6 +54,8 @@ class SettingsRepository(context: Context) {
                 ?: defaults.noteSort,
             noteLayout = prefs[KEY_NOTE_LAYOUT]?.let { runCatching { NoteLayout.valueOf(it) }.getOrNull() }
                 ?: defaults.noteLayout,
+            bottomGlassClarity = BottomGlassClarity.fromPreference(prefs[KEY_BOTTOM_GLASS_CLARITY]),
+            floatingBarMode = FloatingBarMode.fromPreference(prefs[KEY_FLOATING_BAR_MODE]),
             fabStyle = prefs[KEY_FAB_STYLE]?.let { runCatching { FabStyle.valueOf(it) }.getOrNull() }
                 ?: defaults.fabStyle,
             showNoteColorInEditor = prefs[KEY_COLOR_IN_EDITOR] ?: defaults.showNoteColorInEditor,
@@ -100,6 +107,9 @@ class SettingsRepository(context: Context) {
 
     suspend fun setThemeMode(mode: ThemeMode) = put(KEY_THEME, mode.name)
     suspend fun setDynamicColor(enabled: Boolean) = put(KEY_DYNAMIC_COLOR, enabled)
+    suspend fun setBrandPalette(palette: String) = put(KEY_BRAND_PALETTE, palette)
+    suspend fun setThemeAccent(palette: String, accent: String) = put(stringPreferencesKey("theme_accent_$palette"), accent)
+    suspend fun setSakuraBackground(enabled: Boolean) = put(KEY_SAKURA_BACKGROUND, enabled)
     suspend fun setVisualStyle(style: VisualStyle) = put(KEY_VISUAL_STYLE, style.name)
     suspend fun setReduceMotion(enabled: Boolean) = put(KEY_REDUCE_MOTION, enabled)
     suspend fun setNoteListTime(value: NoteListTime) = put(KEY_NOTE_LIST_TIME, value.name)
@@ -113,6 +123,10 @@ class SettingsRepository(context: Context) {
 
     suspend fun setNoteSort(sort: NoteSort) = put(KEY_NOTE_SORT, sort.name)
     suspend fun setNoteLayout(layout: NoteLayout) = put(KEY_NOTE_LAYOUT, layout.name)
+    suspend fun setBottomGlassClarity(clarity: BottomGlassClarity) = put(KEY_BOTTOM_GLASS_CLARITY, clarity.name)
+
+    suspend fun setFloatingBarMode(mode: FloatingBarMode) = put(KEY_FLOATING_BAR_MODE, mode.name)
+
     suspend fun setFabStyle(style: FabStyle) = put(KEY_FAB_STYLE, style.name)
 
     suspend fun setShowNoteColorInEditor(enabled: Boolean) = put(KEY_COLOR_IN_EDITOR, enabled)
@@ -186,6 +200,8 @@ class SettingsRepository(context: Context) {
     private companion object {
         val KEY_THEME = stringPreferencesKey("theme_mode")
         val KEY_DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
+        val KEY_BRAND_PALETTE = stringPreferencesKey("brand_palette")
+        val KEY_SAKURA_BACKGROUND = booleanPreferencesKey("sakura_background")
         val KEY_VISUAL_STYLE = stringPreferencesKey("visual_style")
         val KEY_REDUCE_MOTION = booleanPreferencesKey("reduce_motion")
         val KEY_FOCUS_MIN = intPreferencesKey("focus_minutes")
@@ -199,6 +215,8 @@ class SettingsRepository(context: Context) {
         val KEY_NOTE_SORT = stringPreferencesKey("note_sort")
         val KEY_NOTE_LAYOUT = stringPreferencesKey("note_layout")
         /** 0.9.6: 设置 · 样式 → 悬浮按钮样式（默认 / 液态玻璃）。 */
+        val KEY_BOTTOM_GLASS_CLARITY = stringPreferencesKey("bottom_glass_clarity")
+        val KEY_FLOATING_BAR_MODE = stringPreferencesKey("floating_bar_mode")
         val KEY_FAB_STYLE = stringPreferencesKey("fab_style")
         val KEY_SEARCH_HISTORY = stringPreferencesKey("search_history_v1")
         val KEY_COLOR_IN_EDITOR = booleanPreferencesKey("show_note_color_in_editor")

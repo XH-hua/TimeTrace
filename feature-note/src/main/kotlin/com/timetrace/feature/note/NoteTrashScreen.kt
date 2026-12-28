@@ -1,5 +1,7 @@
 package com.timetrace.feature.note
 
+import com.timetrace.core.ui.components.appTopBarColors
+
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -79,9 +81,7 @@ fun NoteTrashScreen(
                         }
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
-                )
+                colors = appTopBarColors()
             )
         },
         snackbarHost = { AppSnackbarHost(snackbarHostState) }

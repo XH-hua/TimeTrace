@@ -20,12 +20,15 @@ val LocalLiquidGlassFab = staticCompositionLocalOf { false }
 internal fun LiquidGlassFabSurface(
     state: BackdropState,
     fabShape: Shape,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    press: Float
 ) {
     KyantGlassSurface(
         state = state,
         shape = fabShape,
         role = KyantGlassRole.FLOATING_BUTTON,
-        modifier = modifier
+        modifier = modifier,
+        press = press,
+        showFixedEdgeLight = true
     )
 }

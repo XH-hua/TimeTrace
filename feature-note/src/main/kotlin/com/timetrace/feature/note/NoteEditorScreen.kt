@@ -1,5 +1,7 @@
 package com.timetrace.feature.note
 
+import com.timetrace.core.ui.components.appTopBarColors
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -11,6 +13,7 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -31,8 +34,6 @@ import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Unarchive
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -71,6 +72,8 @@ import com.timetrace.core.data.settings.NoteDateDisplay
 import com.timetrace.core.data.settings.SettingsRepository
 import com.timetrace.core.data.util.TimeUtils
 import com.timetrace.core.ui.components.ConfirmDialog
+import com.timetrace.core.ui.components.AppActionSheet
+import com.timetrace.core.ui.components.AppActionSheetItem
 import com.timetrace.core.ui.components.TagChip
 import com.timetrace.core.ui.theme.NoteColorMarks
 import com.timetrace.core.ui.util.rememberViewModel
@@ -144,9 +147,7 @@ fun NoteEditorScreen(
                         Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回")
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
-                ),
+                colors = appTopBarColors(),
                 actions = {
                     IconButton(onClick = viewModel::togglePin) {
                         Icon(
@@ -163,62 +164,19 @@ fun NoteEditorScreen(
                             tint = if (showColorMark) colorMark else LocalContentColor.current
                         )
                     }
-                    Box {
-                        IconButton(onClick = { menuOpen = true }) {
-                            Icon(Icons.Outlined.MoreVert, contentDescription = "更多")
-                        }
-                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                            DropdownMenuItem(
-                                text = { Text("添加标签") },
-                                leadingIcon = { Icon(Icons.Outlined.Add, contentDescription = null) },
-                                onClick = { menuOpen = false; showTagDialog = true }
-                            )
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        folders.firstOrNull { it.id == folderId }?.let { "文件夹：" + it.name }
-                                            ?: "移动到文件夹"
-                                    )
-                                },
-                                leadingIcon = { Icon(Icons.Outlined.Folder, contentDescription = null) },
-                                onClick = { menuOpen = false; showFolderPicker = true }
-                            )
-                            DropdownMenuItem(
-                                text = { Text(if (isArchived) "取消归档" else "归档") },
-                                leadingIcon = {
-                                    Icon(
-                                        if (isArchived) Icons.Outlined.Unarchive else Icons.Outlined.Archive,
-                                        contentDescription = null
-                                    )
-                                },
-                                onClick = { menuOpen = false; viewModel.setArchived(!isArchived) }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("转为待办") },
-                                leadingIcon = { Icon(Icons.Outlined.Add, contentDescription = null) },
-                                onClick = {
-                                    menuOpen = false
-                                    viewModel.convertToTodo { todoId -> onTodoCreated(todoId) }
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("移入回收站") },
-                                leadingIcon = { Icon(Icons.Outlined.Delete, contentDescription = null) },
-                                onClick = { menuOpen = false; confirmDelete = true }
-                            )
-                        }
+                    IconButton(onClick = { menuOpen = true }) {
+                        Icon(Icons.Outlined.MoreVert, contentDescription = "更多")
                     }
                 }
             )
         }
     ) { padding ->
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp)
+            modifier = Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp)
         ) {
+            Column(
+                modifier = Modifier.weight(1f).fillMaxWidth().imePadding().verticalScroll(rememberScrollState())
+            ) {
             // The list marks a coloured note with a bar on its card; mirror that here so
             // the mark is visible while reading or editing, not only once the palette is
             // opened. Previously the editor showed no sign of the colour at all.
@@ -235,7 +193,7 @@ fun NoteEditorScreen(
             }
 
             if (showColors) {
-                ColorPickerRow(current = color, onPick = { viewModel.setColor(it); showColors = false })
+                NoteColorPickerRow(current = color, onPick = { viewModel.setColor(it); showColors = false })
                 Spacer(Modifier.height(8.dp))
             }
 
@@ -292,32 +250,6 @@ fun NoteEditorScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
-            // 所属文件夹 is editable right here rather than only inside 「更多」. The old
-            // overflow entry was easy to miss *and* broken, which together read as "this
-            // app has no way to change a memo's folder".
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 6.dp)
-                    .clip(RoundedCornerShape(6.dp))
-                    .clickable { showFolderPicker = true }
-                    .padding(vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    Icons.Outlined.Folder,
-                    contentDescription = null,
-                    modifier = Modifier.size(14.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = currentFolderName?.let { "文件夹：$it" } ?: "未分类 · 点击选择文件夹",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
             Spacer(Modifier.height(12.dp))
 
             BasicTextField(
@@ -341,8 +273,33 @@ fun NoteEditorScreen(
                     inner()
                 }
             )
-            Spacer(Modifier.height(96.dp))
+            Spacer(Modifier.height(12.dp))
+            }
+            NoteEditorFooter(
+                folderName = currentFolderName,
+                title = title,
+                content = content,
+                enabled = true,
+                onChooseFolder = { showFolderPicker = true }
+            )
         }
+    }
+    if (menuOpen) {
+        AppActionSheet(
+            title = "便签操作",
+            onDismiss = { menuOpen = false },
+            items = listOf(
+                AppActionSheetItem("添加标签", Icons.Outlined.Add) { showTagDialog = true },
+                AppActionSheetItem("移动到文件夹", Icons.Outlined.Folder) { showFolderPicker = true },
+                AppActionSheetItem(if (isArchived) "取消归档" else "归档", if (isArchived) Icons.Outlined.Unarchive else Icons.Outlined.Archive) {
+                    viewModel.setArchived(!isArchived)
+                },
+                AppActionSheetItem("转为待办", Icons.Outlined.Add) {
+                    viewModel.convertToTodo { todoId -> onTodoCreated(todoId) }
+                },
+                AppActionSheetItem("移入回收站", Icons.Outlined.Delete, destructive = true) { confirmDelete = true }
+            )
+        )
     }
 
     if (showTagDialog) {
@@ -402,44 +359,3 @@ private fun noteDateLabel(display: NoteDateDisplay, createdAt: Long, updatedAt: 
         NoteDateDisplay.CREATED -> "创建于 " + TimeUtils.formatDateTime(createdAt)
         NoteDateDisplay.MODIFIED -> "修改于 " + TimeUtils.formatDateTime(updatedAt)
     }
-
-/** Screen-reader names for the swatches; the circles themselves carry no text. */
-private val NoteColorLabels = listOf("无颜色", "红色", "橙色", "黄色", "绿色", "蓝色", "紫色")
-
-@Composable
-private fun ColorPickerRow(current: NoteColor, onPick: (NoteColor) -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        NoteColor.entries.forEachIndexed { index, option ->
-            val mark = NoteColorMarks.getOrElse(index) { NoteColorMarks.first() }
-            val isSelected = option == current
-            val label = NoteColorLabels.getOrElse(index) { "颜色 " + index }
-            Box(
-                modifier = Modifier
-                    .size(if (isSelected) 26.dp else 22.dp)
-                    .clip(CircleShape)
-                    .background(
-                        if (index == 0) MaterialTheme.colorScheme.surfaceVariant else mark
-                    )
-                    .clickable(onClickLabel = label) { onPick(option) }
-                    .semantics {
-                        contentDescription = label
-                        selected = isSelected
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                if (index == 0) {
-                    Icon(
-                        Icons.Outlined.Close,
-                        contentDescription = "无颜色",
-                        modifier = Modifier.size(12.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-        }
-    }
-}

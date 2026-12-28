@@ -16,6 +16,22 @@ enum class NoteLayout { WATERFALL, LIST, COMPACT }
  * can feed it a recorded backdrop (Android 13+, 毛玻璃/液态玻璃); everywhere else the
  * button keeps the [DEFAULT] look rather than showing a clear rectangle.
  */
+enum class BottomGlassClarity {
+    CLEAR, BALANCED, SOFT;
+
+    companion object {
+        fun fromPreference(value: String?): BottomGlassClarity =
+            entries.firstOrNull { it.name == value } ?: BALANCED
+    }
+}
+
+enum class FloatingBarMode { SMART, IMMERSIVE;
+    companion object {
+        fun fromPreference(value: String?): FloatingBarMode =
+            entries.firstOrNull { it.name == value } ?: SMART
+    }
+}
+
 enum class FabStyle { DEFAULT, LIQUID_GLASS }
 
 /**
@@ -146,6 +162,9 @@ data class BarTuning(
 data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val dynamicColor: Boolean = true,
+    val brandPalette: String = "TEAL",
+    val themeAccents: Map<String, String> = emptyMap(),
+    val sakuraBackground: Boolean = false,
     // 简约 is the default on purpose: it is the tier that reads as "just a notebook",
     // works on every device without a blur budget, and is the least surprising first
     // impression. The other two tier up from here, and picking one says so out loud.
@@ -171,6 +190,8 @@ data class AppSettings(
     val noteLayout: NoteLayout = NoteLayout.WATERFALL,
 
     /** 设置 · 样式 → 悬浮按钮样式. */
+    val bottomGlassClarity: BottomGlassClarity = BottomGlassClarity.BALANCED,
+    val floatingBarMode: FloatingBarMode = FloatingBarMode.SMART,
     val fabStyle: FabStyle = FabStyle.DEFAULT,
 
     /**
@@ -229,3 +250,7 @@ data class AppSettings(
     /** The bars' rendering numbers, chosen by [experimentalGlass]; see [BarTuning]. */
     val barTuning: BarTuning = BarTuning()
 )
+
+/** Wallpaper colours have their own override, independent of the hidden preset. */
+fun AppSettings.accentKey(supportsDynamic: Boolean): String =
+    if (dynamicColor && supportsDynamic && visualStyle != VisualStyle.MINIMAL) "WALLPAPER" else brandPalette

@@ -5,6 +5,7 @@ object Routes {
     const val NOTES = "notes"
     const val TODOS = "todos"
     const val FOCUS = "focus"
+    const val FOCUS_HISTORY = "focus_history"
     const val STATS = "stats"
     const val SETTINGS = "settings"
 

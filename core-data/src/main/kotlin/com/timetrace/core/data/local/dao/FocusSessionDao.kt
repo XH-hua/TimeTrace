@@ -23,6 +23,9 @@ interface FocusSessionDao {
     @Query("SELECT * FROM focus_sessions WHERE isDeleted = 0 AND date = :date ORDER BY startAt DESC")
     fun observeByDate(date: Long): Flow<List<FocusSessionEntity>>
 
+    @Query("SELECT * FROM focus_sessions WHERE isDeleted = 0 AND kind = 0 ORDER BY startAt DESC LIMIT :limit")
+    fun observeRecentFocus(limit: Int): Flow<List<FocusSessionEntity>>
+
     @Query("SELECT * FROM focus_sessions WHERE isDeleted = 0 AND date = :date ORDER BY startAt DESC")
     suspend fun sessionsOn(date: Long): List<FocusSessionEntity>
 

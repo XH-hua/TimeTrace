@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import com.timetrace.core.ui.components.tabScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -66,6 +67,10 @@ fun StatsScreen(
     val statusBarInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val chrome = rememberTopChrome(seedHeight = statusBarInset + 64.dp)
 
+    val scrollState = rememberScrollState()
+    val trackScroll = tabScroll(atTop = { scrollState.value == 0 }) { animate ->
+        if (animate) scrollState.animateScrollTo(0) else scrollState.scrollTo(0)
+    }
     Scaffold(
         // The chrome is drawn inside the content, not handed to the topBar slot: Material 3
         // paints that slot before its content, so the page would cover the bar. See
@@ -92,7 +97,8 @@ fun StatsScreen(
                         // is a no-op and the first spacer carries the inset instead, so the
                         // cards slide up under the frost.
                         .padding(top = chrome.containerTopPadding)
-                        .verticalScroll(rememberScrollState())
+                        .then(trackScroll)
+                        .verticalScroll(scrollState)
                 ) {
                     Spacer(Modifier.height(chrome.contentTopPadding))
 
