@@ -298,6 +298,19 @@ fun NoteEditorScreen(
     var bodyTopInContent by remember { mutableStateOf(Float.NaN) }
     val topBarHeight = with(density) { 64.dp.toPx() }
     var bodyMetrics by remember { mutableStateOf<TextLayoutResult?>(null) }
+    val fittingBody = bodyFocused && editing && !readOnly
+    val bodyBudgetPx = (viewportHeight - (bodyTopInContent - viewportTop))
+        .takeIf { it.isFinite() }?.toInt()?.coerceAtLeast(0) ?: 0
+    val spacerBasePx = with(density) { 12.dp.roundToPx() }
+    val desiredTailPx = with(density) { inputTail.roundToPx() }
+    val naturalBodyPx = bodyMetrics?.let { layout ->
+        kotlin.math.ceil(layout.getLineBottom(layout.lineCount - 1)).toInt()
+    }
+    val tailPx = if (fittingBody && !settings.noteTypewriter && naturalBodyPx != null &&
+        naturalBodyPx <= bodyBudgetPx - spacerBasePx) {
+        minOf(desiredTailPx, bodyBudgetPx - spacerBasePx - naturalBodyPx)
+    } else desiredTailPx
+
     val checklistTapEnabled by rememberUpdatedState(showKeyboardToolbar)
     fun applyBodyToolEdit(
         revealCaret: Boolean = true,
@@ -658,12 +671,9 @@ fun NoteEditorScreen(
                         }
                     }
                     .defaultMinSize(minHeight = with(density) {
-                        if (bodyFocused && editing && !readOnly) {
-                            // A short focused field should fit below its title and date as the
-                            // viewport shrinks. Its text can still grow and scroll normally.
-                            val bodyStart = (bodyTopInContent - viewportTop)
-                                .takeIf { it.isFinite() } ?: viewportHeight.toFloat()
-                            ((viewportHeight - bodyStart).toDp() - 12.dp).coerceAtLeast(0.dp)
+                        if (fittingBody) {
+                            // The field and its trailing caret room share the same height budget.
+                            (bodyBudgetPx - spacerBasePx - tailPx).coerceAtLeast(0).toDp()
                         } else {
                             maxOf(320.dp, (viewportHeight - topBarHeight).coerceAtLeast(0f).toDp() - 100.dp)
                         }
@@ -679,7 +689,7 @@ fun NoteEditorScreen(
                     inner()
                 }
             )
-            Spacer(Modifier.height(12.dp + if (imeVisible) inputTail else with(density) { footerHeight.toDp() }))
+            Spacer(Modifier.height(12.dp + with(density) { (if (imeVisible) tailPx else footerHeight).toDp() }))
             }
             }
             // A transparent layout row only: it has no painted plate, divider, or
