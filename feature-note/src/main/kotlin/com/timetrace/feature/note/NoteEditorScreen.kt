@@ -657,9 +657,17 @@ fun NoteEditorScreen(
                             editing = true
                         }
                     }
-                    .defaultMinSize(minHeight = maxOf(320.dp, with(density) {
-                        (viewportHeight - topBarHeight).coerceAtLeast(0f).toDp() - 100.dp
-                    })),
+                    .defaultMinSize(minHeight = with(density) {
+                        if (bodyFocused && editing && !readOnly) {
+                            // A short focused field should fit below its title and date as the
+                            // viewport shrinks. Its text can still grow and scroll normally.
+                            val bodyStart = (bodyTopInContent - viewportTop)
+                                .takeIf { it.isFinite() } ?: viewportHeight.toFloat()
+                            ((viewportHeight - bodyStart).toDp() - 12.dp).coerceAtLeast(0.dp)
+                        } else {
+                            maxOf(320.dp, (viewportHeight - topBarHeight).coerceAtLeast(0f).toDp() - 100.dp)
+                        }
+                    }),
                 decorationBox = { inner ->
                     if (content.isEmpty()) {
                         Text(
