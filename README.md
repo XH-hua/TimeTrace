@@ -267,3 +267,10 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 7. **待办增强**：子任务、清单分组、拖拽排序、自然语言快速添加、周 / 月视图。
 8. **通知增强**：渠道细分、免打扰时段、通知分组。
 9. **数据安全**：JSON / Markdown 导出导入、应用锁、单条加密、同步前快照。
+
+
+## 开源许可
+
+Copyright © 2026 RainBloom。TimeTrace 原创项目代码按 [GNU GPL version 3.0 only](LICENSE) 发布（SPDX: `GPL-3.0-only`）。第三方库、图标、构建工具与拼音数据保留各自许可，详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+
+公开历史经过隐私整理：旧本机路径、个人账户文字、历史生成日志已删除或匿名化；保留提交顺序与原有版本节点，历史提交哈希因此变化。请配置本机 `JAVA_HOME`、`ANDROID_HOME` 后运行 `gradlew`，工具脚本不会使用维护者的私有路径。
