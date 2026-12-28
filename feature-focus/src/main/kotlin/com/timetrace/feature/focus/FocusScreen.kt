@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import com.timetrace.core.ui.components.tabScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -31,10 +32,11 @@ import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.SkipNext
 import androidx.compose.material.icons.outlined.Stop
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
+import com.timetrace.core.ui.components.AccentFilterChip as FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -96,7 +98,8 @@ fun FocusScreen(
     focusRepository: FocusRepository,
     settingsRepository: SettingsRepository,
     preselectedTodoId: String?,
-    onConsumePreselection: () -> Unit
+    onConsumePreselection: () -> Unit,
+    onOpenHistory: () -> Unit
 ) {
     val viewModel = rememberViewModel {
         FocusViewModel(todoRepository, focusRepository, settingsRepository)
@@ -180,6 +183,10 @@ fun FocusScreen(
         }
     }
 
+    val scrollState = rememberScrollState()
+    val trackScroll = tabScroll(atTop = { scrollState.value == 0 }) { animate ->
+        if (animate) scrollState.animateScrollTo(0) else scrollState.scrollTo(0)
+    }
     Scaffold(
         // The chrome is drawn inside the content, not handed to the topBar slot: Material 3
         // paints that slot before its content, so the page would cover the bar. See
@@ -194,6 +201,7 @@ fun FocusScreen(
                 bar = {
                     TopAppBar(
                         title = { Text("专注") },
+                        actions = { IconButton(onClick = onOpenHistory) { Icon(Icons.Outlined.History, contentDescription = "专注记录") } },
                         colors = TopAppBarDefaults.topAppBarColors(
                             containerColor = chrome.barContainerColor()
                         )
@@ -207,7 +215,8 @@ fun FocusScreen(
                         // is a no-op and the first spacer carries the inset instead, so the
                         // ring slides up under the frost.
                         .padding(top = chrome.containerTopPadding)
-                        .verticalScroll(rememberScrollState())
+                        .then(trackScroll)
+                        .verticalScroll(scrollState)
                         .padding(horizontal = 16.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {

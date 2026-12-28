@@ -98,7 +98,17 @@ object MotionEasing {
  * are driven by `withFrameNanos` rather than by `ValueAnimator`, so the platform never gets
  * a chance to scale them. Reading it here is the whole reason this class exists.
  */
-class Motion internal constructor(val reduced: Boolean) {
+class Motion internal constructor(val reduced: Boolean, val systemDisabled: Boolean = false) {
+    fun glassSelection(pressed: Boolean, speed: Float): AnimationSpec<Float> =
+        if (pressed) spring(dampingRatio = 1f, stiffness = 700f)
+        else spring(dampingRatio = 0.88f - speed * 0.20f, stiffness = 410f)
+
+    fun glassLayout(): AnimationSpec<Float> = spring(dampingRatio = 0.80f, stiffness = 390f)
+
+    fun glassScale(active: Boolean): AnimationSpec<Float> =
+        if (active) tween(100, MotionEasing.Decelerate)
+        else spring(dampingRatio = 0.72f, stiffness = 420f)
+
 
     /**
      * A duration-based spec, or `snap()` when motion is off.
@@ -194,6 +204,6 @@ fun rememberMotion(reduceMotion: Boolean): Motion {
     }
 
     return remember(reduceMotion, systemAllows) {
-        if (reduceMotion || !systemAllows) Motion(reduced = true) else Motion.Enabled
+        if (reduceMotion || !systemAllows) Motion(reduced = true, systemDisabled = !systemAllows) else Motion.Enabled
     }
 }

@@ -16,7 +16,14 @@ class FocusRepository(
 ) {
 
     fun observeByDate(date: Long): Flow<List<FocusSession>> =
-        focusDao.observeByDate(date).map { rows ->
+        focusDao.observeByDate(date).mapRowsWithTitles(todoDao)
+
+    fun observeRecentFocus(limit: Int = 100): Flow<List<FocusSession>> =
+        focusDao.observeRecentFocus(limit.coerceIn(1, 500)).mapRowsWithTitles(todoDao)
+
+    private fun Flow<List<com.timetrace.core.data.local.entity.FocusSessionEntity>>.mapRowsWithTitles(
+        todoDao: TodoDao
+    ): Flow<List<FocusSession>> = map { rows ->
             val titles = rows.mapNotNull { it.todoId }.distinct()
                 .let { ids -> if (ids.isEmpty()) emptyList() else todoDao.byIds(ids) }
                 .associate { it.id to it.title }

@@ -19,6 +19,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.rememberLazyListState
+import com.timetrace.core.ui.components.AppMessage
+import com.timetrace.core.ui.components.LocalShellFab
+import com.timetrace.core.ui.components.LocalShellFabClearance
+import com.timetrace.core.ui.components.RegisterTabFab
+import com.timetrace.core.ui.components.tabScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -108,6 +114,16 @@ fun TodoDayScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     // The navigation bar floats over this list; reserve room so nothing hides behind it.
     val bottomInset = LocalBottomBarInset.current
+    val shellFab = LocalShellFab.current
+    val fabClearance = if (shellFab) 16.dp + LocalShellFabClearance.current else 96.dp
+    val addTodo = { onAddTodo(state.date) }
+    RegisterTabFab("新建待办", action = addTodo)
+    val listState = rememberLazyListState()
+    val trackScroll = tabScroll(atTop = { state.total == 0 || (listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0) }) { animate ->
+        if (state.total > 0) {
+            if (animate) listState.animateScrollToItem(0) else listState.scrollToItem(0)
+        }
+    }
 
     // The chrome floats over the day, so it needs a recording that excludes itself. One
     // recording feeds both the bar and the FAB — the same single pass the memo page uses.
@@ -123,11 +139,10 @@ fun TodoDayScreen(
     LaunchedEffect(message) {
         message?.let {
             val result = snackbarHostState.showSnackbar(
-                message = it.text,
-                actionLabel = if (it.canUndo) "撤销" else null
+                AppMessage(it.text, isError = it.isError, actionLabel = if (it.canUndo) "撤销" else null)
             )
+            viewModel.consumeMessage(it)
             if (result == SnackbarResult.ActionPerformed) viewModel.undoDelete()
-            viewModel.consumeMessage()
         }
     }
 
@@ -137,9 +152,9 @@ fun TodoDayScreen(
         // FrostedTopChrome.
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         floatingActionButton = {
-            FrostedFab(
+            if (!shellFab) FrostedFab(
                 state = backdrop,
-                onClick = { onAddTodo(state.date) },
+                onClick = addTodo,
                 modifier = Modifier.padding(bottom = bottomInset)
             ) {
                 Icon(Icons.Outlined.Add, contentDescription = "新建待办")
@@ -199,12 +214,13 @@ fun TodoDayScreen(
                     }
                 } else {
                     LazyColumn(
-                        modifier = Modifier.fillMaxSize().padding(top = chrome.containerTopPadding),
+                        state = listState,
+                        modifier = Modifier.fillMaxSize().padding(top = chrome.containerTopPadding).then(trackScroll),
                         contentPadding = PaddingValues(
                             // The first row starts below the chrome; every row after it
                             // scrolls under the frost.
                             top = chrome.contentTopPadding + 8.dp,
-                            bottom = 96.dp + bottomInset
+                            bottom = fabClearance + bottomInset
                         )
                     ) {
                         items(state.active, key = { it.id }) { todo ->
