@@ -57,7 +57,6 @@ import androidx.compose.material.icons.outlined.DeleteForever
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.RestoreFromTrash
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.AlertDialog
@@ -115,8 +114,6 @@ import com.timetrace.core.data.settings.NoteListTime
 import com.timetrace.core.data.settings.SettingsRepository
 import com.timetrace.core.data.util.TimeUtils
 import com.timetrace.core.ui.components.AppSnackbarHost
-import com.timetrace.core.ui.components.AppActionSheet
-import com.timetrace.core.ui.components.AppActionSheetItem
 import com.timetrace.core.ui.components.FrostedFab
 import com.timetrace.core.ui.components.ConfirmDialog
 import com.timetrace.core.ui.components.EmptyState
@@ -179,7 +176,6 @@ fun PrivacyScreen(
     val activity = remember(context) { findActivity(context) }
     val biometricSupported = remember(context) { biometricsAvailable(context) }
 
-    var overflowOpen by remember { mutableStateOf(false) }
     var recoveryUnlockOpen by remember { mutableStateOf(false) }
     var searchOpen by remember { mutableStateOf(false) }
     val unlocked = vaultState.status == VaultStatus.Unlocked
@@ -191,7 +187,6 @@ fun PrivacyScreen(
     LaunchedEffect(unlocked) {
         if (!unlocked) {
             searchOpen = false
-            overflowOpen = false
         }
     }
 
@@ -270,9 +265,21 @@ fun PrivacyScreen(
                                     else Icon(Icons.Outlined.Search, contentDescription = "搜索私密备忘")
                                 }
                             }
-                            IconButton(onClick = { overflowOpen = true }) {
-                                Icon(Icons.Outlined.MoreVert, contentDescription = "更多")
-                            }
+                            NoteOverflowMenu(
+                                secure = true,
+                                items = buildList {
+                                    add(NoteMenuItem("立即上锁", Icons.Outlined.Lock, onClick = viewModel::lock))
+                                    if (biometricSupported || vaultState.biometricEnabled) {
+                                        add(NoteMenuItem(
+                                            if (vaultState.biometricEnabled) "关闭指纹解锁" else "开启指纹解锁",
+                                            Icons.Outlined.Fingerprint
+                                        ) {
+                                            if (vaultState.biometricEnabled) viewModel.disableBiometric()
+                                            else startBiometricEnrollment()
+                                        })
+                                    }
+                                }
+                            )
                         }
                     },
                     colors = appTopBarColors().copy(containerColor = Color.Transparent)
@@ -355,45 +362,6 @@ fun PrivacyScreen(
     // Unlocked underneath the dialog, and the code still has to be read exactly once.
     recoveryCode?.let { code ->
         RecoveryCodeDialog(code = code, onConfirm = viewModel::dismissRecoveryCode)
-    }
-
-    if (overflowOpen) {
-        val actions = buildList {
-            add(
-                AppActionSheetItem(
-                    title = "立即上锁",
-                    supportingText = "清除内存中的解锁状态，回到验证页",
-                    icon = Icons.Outlined.Lock,
-                    onClick = viewModel::lock
-                )
-            )
-            if (biometricSupported || vaultState.biometricEnabled) {
-                add(
-                    AppActionSheetItem(
-                        title = if (vaultState.biometricEnabled) "关闭指纹解锁" else "开启指纹解锁",
-                        supportingText = if (vaultState.biometricEnabled) {
-                            "之后需要用口令解锁"
-                        } else {
-                            "下次进入时优先使用系统指纹验证"
-                        },
-                        icon = Icons.Outlined.Fingerprint,
-                        onClick = {
-                            if (vaultState.biometricEnabled) {
-                                viewModel.disableBiometric()
-                            } else {
-                                startBiometricEnrollment()
-                            }
-                        }
-                    )
-                )
-            }
-        }
-        AppActionSheet(
-            title = "隐私空间",
-            subtitle = "离开隐私备忘录后会自动重新上锁",
-            items = actions,
-            onDismiss = { overflowOpen = false }
-        )
     }
 }
 
