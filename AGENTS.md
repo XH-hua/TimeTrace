@@ -18,6 +18,8 @@
 | 签名 | `keystore/timetrace-release.jks`（**必须另行备份**；丢失后无法覆盖安装） |
 | git | `C:\usedata\Git\cmd\git.exe`（不在 PATH）；每个功能一个提交，文档随代码同一提交 |
 
+**编辑器试用（`codex/note-editor`）**　`:app:assembleEditorPreview` 生成调试签名的「时迹·试用」（`.editorpreview`，版本 51），继承 GlassLab 优化。构建、覆盖安装与同设备切页数据见 [普通备忘录试用包](docs/普通备忘录试用包.md) 和 HANDOFF §70。
+
 > **0.9.0 的主题是隐私备忘录**（方案 A：字段级加密 + 口令派生密钥）：`notes.isPrivate`（库 v3）+ vault（口令/恢复码/指纹三层包裹）+ 隐私页与私密编辑器 + 备份 v2 的 `vault` 段。设计稿 `docs/时迹-隐私加密方案.md`（§6 三个决策已拍板、§8 是实现记录）。实现前必须先读它，别在 UI 层做加密。
 
 **栏参数（0.8.7，两套，都没有遮罩）**：
