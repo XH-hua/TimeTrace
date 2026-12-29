@@ -1,5 +1,7 @@
 package com.timetrace.feature.focus
 
+import com.timetrace.core.ui.components.FloatingTopBar
+import com.timetrace.core.ui.components.FloatingScaffold
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -9,15 +11,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -29,7 +30,6 @@ import com.timetrace.core.data.model.FocusSession
 import com.timetrace.core.data.repository.FocusRepository
 import com.timetrace.core.ui.components.appTopBarColors
 import com.timetrace.core.ui.util.rememberViewModel
-import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.flow.SharingStarted
@@ -40,8 +40,8 @@ import kotlinx.coroutines.flow.stateIn
 fun FocusHistoryScreen(repository: FocusRepository, onBack: () -> Unit) {
     val viewModel = rememberViewModel { FocusHistoryViewModel(repository) }
     val sessions by viewModel.sessions.collectAsStateWithLifecycle()
-    Scaffold(topBar = {
-        TopAppBar(
+    FloatingScaffold(topBar = {
+        FloatingTopBar(
             title = { Text("专注记录") },
             navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "返回") } },
             colors = appTopBarColors()
@@ -49,10 +49,9 @@ fun FocusHistoryScreen(repository: FocusRepository, onBack: () -> Unit) {
     }) { padding ->
         if (sessions.isEmpty()) {
             Column(Modifier.fillMaxSize().padding(padding).padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("还没有专注记录", style = MaterialTheme.typography.titleMedium)
-                Text("完成或提前结束的专注会显示在这里", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                com.timetrace.core.ui.components.EmptyState(Icons.Outlined.History, "还没有专注记录")
             }
-        } else LazyColumn(Modifier.fillMaxSize().padding(padding), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 8.dp)) {
+        } else LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(top = padding.calculateTopPadding() + 8.dp, bottom = 8.dp)) {
             items(sessions, key = { it.id }) { session -> FocusSessionCard(session) }
         }
     }

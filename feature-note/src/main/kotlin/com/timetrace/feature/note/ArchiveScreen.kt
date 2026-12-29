@@ -1,5 +1,7 @@
 package com.timetrace.feature.note
 
+import com.timetrace.core.ui.components.FloatingTopBar
+import com.timetrace.core.ui.components.FloatingScaffold
 import com.timetrace.core.ui.components.appTopBarColors
 
 import androidx.compose.animation.Crossfade
@@ -22,11 +24,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -62,9 +61,9 @@ fun ArchiveScreen(
 
     LaunchedEffect(Unit) { viewModel.messages.collect { snackbarHostState.showSnackbar(it) } }
 
-    Scaffold(
+    FloatingScaffold(
         topBar = {
-            TopAppBar(
+            FloatingTopBar(
                 title = { Text("归档") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
@@ -81,7 +80,7 @@ fun ArchiveScreen(
         Crossfade(
             targetState = notes.isEmpty(),
             animationSpec = motion.tween(MotionDurations.BASE),
-            modifier = Modifier.fillMaxSize().padding(padding),
+            modifier = Modifier.fillMaxSize(),
             label = "archiveBody"
         ) { empty ->
             if (empty) {
@@ -94,7 +93,7 @@ fun ArchiveScreen(
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(vertical = 8.dp)
+                    contentPadding = PaddingValues(top = padding.calculateTopPadding() + 8.dp, bottom = 8.dp)
                 ) {
                     items(notes, key = { it.id }) { note ->
                         Row(

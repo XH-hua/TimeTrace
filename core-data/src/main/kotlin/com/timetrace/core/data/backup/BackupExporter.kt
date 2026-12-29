@@ -1,12 +1,9 @@
 package com.timetrace.core.data.backup
 
-import com.timetrace.core.data.local.dao.FolderDao
-import com.timetrace.core.data.local.dao.FocusSessionDao
-import com.timetrace.core.data.local.dao.NoteDao
-import com.timetrace.core.data.local.dao.TagDao
-import com.timetrace.core.data.local.dao.TodoDao
+import androidx.room.withTransaction
+import com.timetrace.core.data.local.TimeTraceDatabase
 import com.timetrace.core.data.security.VaultMeta
-import com.timetrace.core.data.security.VaultRepository
+import com.timetrace.core.data.security.BackupVault
 
 /** Marker written into every document so an importer can recognise its own files. */
 const val BACKUP_FORMAT = "timetrace-backup"
@@ -37,18 +34,31 @@ const val BACKUP_VERSION = 2
  * restored rows with the same passphrase the exporting device used.
  */
 class BackupExporter(
-    private val noteDao: NoteDao,
-    private val todoDao: TodoDao,
-    private val focusDao: FocusSessionDao,
-    private val tagDao: TagDao,
-    private val folderDao: FolderDao,
-    private val vault: VaultRepository? = null
+    private val database: TimeTraceDatabase,
+    private val vault: BackupVault? = null
 ) {
+    private val noteDao get() = database.noteDao()
+    private val todoDao get() = database.todoDao()
+    private val focusDao get() = database.focusDao()
+    private val tagDao get() = database.tagDao()
+    private val folderDao get() = database.folderDao()
+
+    class Archive internal constructor(val bytes: ByteArray, val summary: ImportSummary, internal val meta: VaultMeta?)
+
+    suspend fun exportZip(appVersion: String): ByteArray = archive(appVersion).bytes
+
+    suspend fun archive(appVersion: String): Archive {
+        val json = exportJson(appVersion)
+        val parsed = parseBackup(json)
+        return Archive(BackupArchive.pack(json), parsed.summary, parsed.meta)
+    }
 
     suspend fun exportJson(
         appVersion: String,
         now: Long = System.currentTimeMillis()
-    ): String {
+    ): String = database.withTransaction { document(appVersion, now) }
+
+    private suspend fun document(appVersion: String, now: Long): String {
         val tags = tagDao.allIncludingDeleted()
         val notes = noteDao.allWithTags()
         val todos = todoDao.allWithTags()
@@ -56,6 +66,11 @@ class BackupExporter(
         val folders = folderDao.allIncludingDeleted()
         val vaultMeta = vault?.exportMeta()
         val privateNotes = notes.count { it.note.isPrivate }
+        require(privateNotes == 0 || vaultMeta != null) { "私密备忘缺少 vault，已中止备份" }
+        vaultMeta?.validate()
+        notes.filter { it.note.isPrivate }.forEach {
+            validateCiphertext(it.note.title, it.note.content)
+        }
 
         val out = StringBuilder(4096)
         out.append("{\n")

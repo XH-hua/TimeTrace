@@ -1,5 +1,6 @@
 package com.timetrace.feature.todo
 
+import com.timetrace.core.ui.components.FloatingTopBar
 import android.app.DatePickerDialog
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
@@ -54,7 +55,6 @@ import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
@@ -106,6 +106,7 @@ fun TodoDayScreen(
     onEditTodo: (String) -> Unit,
     onStartFocus: (String) -> Unit
 ) {
+    val feedback = com.timetrace.core.ui.components.rememberAppHaptics()
     val viewModel = rememberViewModel { TodoDayViewModel(todoRepository) }
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val message by viewModel.messages.collectAsStateWithLifecycle()
@@ -161,14 +162,14 @@ fun TodoDayScreen(
             }
         },
         snackbarHost = { AppSnackbarHost(snackbarHostState) }
-    ) { _ ->
-        Box(modifier = Modifier.fillMaxSize()) {
+    ) { insets ->
+        Box(modifier = Modifier.fillMaxSize().padding(insets)) {
             FrostedTopChrome(
                 state = chrome,
                 backdrop = backdrop,
                 forceRecording = liquidFab,
                 bar = {
-                    TopAppBar(
+                    FloatingTopBar(
                         title = { Text("待办") },
                         actions = {
                             IconButton(onClick = { viewModel.rollOverOverdue() }) {
@@ -180,25 +181,27 @@ fun TodoDayScreen(
                         )
                     )
 
-                    DaySelector(
-                        date = state.date,
-                        onShift = viewModel::shiftDay,
-                        onPick = viewModel::selectDate,
-                        onOpenCalendar = {
-                            val local = TimeUtils.toLocalDate(state.date)
-                            DatePickerDialog(
-                                context,
-                                { _, year, month, day ->
-                                    viewModel.selectDate(TimeUtils.startOfDay(java.time.LocalDate.of(year, month + 1, day)))
-                                },
-                                local.year,
-                                local.monthValue - 1,
-                                local.dayOfMonth
-                            ).show()
-                        }
-                    )
+                    com.timetrace.core.ui.components.FloatingBarGroup {
+                        DaySelector(
+                            date = state.date,
+                            onShift = viewModel::shiftDay,
+                            onPick = viewModel::selectDate,
+                            onOpenCalendar = {
+                                val local = TimeUtils.toLocalDate(state.date)
+                                DatePickerDialog(
+                                    context,
+                                    { _, year, month, day ->
+                                        viewModel.selectDate(TimeUtils.startOfDay(java.time.LocalDate.of(year, month + 1, day)))
+                                    },
+                                    local.year,
+                                    local.monthValue - 1,
+                                    local.dayOfMonth
+                                ).show()
+                            }
+                        )
 
-                    ProgressSummary(done = state.doneCount, total = state.total)
+                        ProgressSummary(done = state.doneCount, total = state.total)
+                    }
                 }
             ) {
                 if (state.total == 0) {
@@ -234,7 +237,10 @@ fun TodoDayScreen(
                                 ),
                                 todo = todo,
                                 onClick = { onEditTodo(todo.id) },
-                                onToggle = { viewModel.toggleDone(todo.id) },
+                                onToggle = {
+                                    viewModel.toggleDone(todo.id)
+                                    feedback.tick()
+                                },
                                 onDelete = { viewModel.delete(todo.id) },
                                 onStartFocus = { onStartFocus(todo.id) }
                             )

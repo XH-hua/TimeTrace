@@ -1,5 +1,7 @@
 package com.timetrace.feature.todo
 
+import com.timetrace.core.ui.components.FloatingTopBar
+import com.timetrace.core.ui.components.FloatingScaffold
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import androidx.compose.foundation.layout.Arrangement
@@ -22,11 +24,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import com.timetrace.core.ui.components.AccentSwitch as Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -61,9 +61,9 @@ fun TodoEditorScreen(
     val context = LocalContext.current
     var confirmDelete by remember { mutableStateOf(false) }
 
-    Scaffold(
+    FloatingScaffold(
         topBar = {
-            TopAppBar(
+            FloatingTopBar(
                 title = { Text(if (state.isNew) "新建待办" else "编辑待办") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
@@ -89,8 +89,8 @@ fun TodoEditorScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
                 .verticalScroll(rememberScrollState())
+                .padding(padding)
                 .padding(horizontal = 16.dp)
         ) {
             OutlinedTextField(

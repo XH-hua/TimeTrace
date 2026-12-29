@@ -7,9 +7,6 @@ import com.timetrace.core.data.model.Note
 import com.timetrace.core.data.model.NoteSort
 import com.timetrace.core.data.repository.FolderRepository
 import com.timetrace.core.data.repository.NoteRepository
-import com.timetrace.core.data.repository.PrivateNoteRepository
-import com.timetrace.core.data.security.VaultRepository
-import com.timetrace.core.data.security.VaultStatus
 import com.timetrace.core.data.settings.AppSettings
 import com.timetrace.core.data.settings.NoteLayout
 import com.timetrace.core.data.settings.NoteListTime
@@ -27,6 +24,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -48,11 +46,6 @@ class NoteListViewModel(
     private val noteRepository: NoteRepository,
     private val settingsRepository: SettingsRepository,
     private val folderRepository: FolderRepository,
-    // 设为私密 needs both: the vault for "is the session key in memory", the private
-    // repository for the seal itself. Kept on the ViewModel rather than the screen so the
-    // unlocked check and the failure share one message.
-    private val privateNoteRepository: PrivateNoteRepository,
-    private val vault: VaultRepository,
     /**
      * 坚果云 backlog for the top chrome's sync line. A projection in core-data rather than
      * feature-sync's SyncRepository, so this module never touches the WebDAV client.
@@ -211,43 +204,24 @@ class NoteListViewModel(
         publishMessage(if (name != null) "已移动到「$name」" else "已移到未分类")
     }
 
+    fun setFolder(ids: Collection<String>, folderId: String?) = viewModelScope.launch {
+        if (ids.isEmpty()) return@launch
+        ids.forEach { noteRepository.setFolder(it, folderId) }
+        val name = folderId?.let { target -> folders.value.firstOrNull { it.id == target }?.name }
+        publishMessage(
+            if (name != null) "已将 ${ids.size} 条便签移动到「$name」"
+            else "已将 ${ids.size} 条便签移到未分类"
+        )
+    }
+
     fun renameNote(id: String, title: String) = viewModelScope.launch {
-        noteRepository.rename(id, title)
+        if (id !in settingsRepository.settings.first().readOnlyNoteIds) noteRepository.rename(id, title)
         publishMessage("便签名称已更新")
     }
 
     fun moveToTrash(id: String) = viewModelScope.launch {
         noteRepository.moveToTrash(id)
         publishMessage("已移入回收站")
-    }
-
-    /**
-     * 设为私密 straight from the long-press menu: the memo's text is sealed under the vault
-     * key, so from then on it is only reachable through 隐私备忘录 and drops out of this list.
-     *
-     * A locked vault is not an error the screen can recover from — the caller has to go
-     * unlock it first — and [PrivateNoteRepository.makePrivate] returns false for the same
-     * reason, so both paths print the same hint.
-     */
-    fun makePrivate(id: String) = viewModelScope.launch {
-        when (vault.state.value.status) {
-            VaultStatus.NotConfigured -> {
-                publishMessage("请先在隐私备忘录里设置口令")
-                return@launch
-            }
-            VaultStatus.Locked -> {
-                publishMessage("请先在隐私备忘录里解锁")
-                return@launch
-            }
-            VaultStatus.Unlocked -> Unit
-        }
-        if (privateNoteRepository.makePrivate(id)) {
-            publishMessage("已设为私密")
-        } else {
-            // The session key vanished between the check and the seal (auto-lock on
-            // background, for one), which is exactly the same user-facing situation.
-            publishMessage("请先在隐私备忘录里解锁")
-        }
     }
 
     fun setArchived(id: String, archived: Boolean) = viewModelScope.launch {

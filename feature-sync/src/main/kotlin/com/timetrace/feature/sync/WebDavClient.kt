@@ -65,10 +65,14 @@ class WebDavClient(
     }
 
     /** Reads [path], or returns null when the server says it does not exist. */
-    suspend fun read(path: String): String? = withContext(Dispatchers.IO) {
+    suspend fun read(path: String): String? = readDocument(path)?.text
+
+    internal data class Document(val text: String, val etag: String?)
+
+    internal suspend fun readDocument(path: String): Document? = withContext(Dispatchers.IO) {
         execute(Request.Builder().url(urlOf(path)).get().build()).use { response ->
             when (response.code) {
-                200 -> response.body?.string()
+                200 -> Document(requireNotNull(response.body).string(), response.header("ETag"))
                 404 -> null
                 else -> throw failure(response, "下载失败")
             }
@@ -76,11 +80,40 @@ class WebDavClient(
     }
 
     /** Uploads [text]; returns the new ETag when the server supplies one. */
-    suspend fun write(path: String, text: String): String? = withContext(Dispatchers.IO) {
-        val body = text.toRequestBody(JSON)
-        execute(Request.Builder().url(urlOf(path)).put(body).build()).use { response ->
+    suspend fun write(path: String, text: String, ifMatch: String? = null): String? = withContext(Dispatchers.IO) {
+        val request = Request.Builder().url(urlOf(path)).put(text.toRequestBody(JSON))
+        if (ifMatch != null) request.header("If-Match", ifMatch)
+        execute(request.build()).use { response ->
             if (response.code !in 200..299) throw failure(response, "上传失败")
             response.header("ETag")
+        }
+    }
+
+    /** Create only, then read back the exact bytes before recording success. */
+    suspend fun uploadVerified(path: String, bytes: ByteArray) = withContext(Dispatchers.IO) {
+        val body = bytes.toRequestBody("application/zip".toMediaType())
+        execute(Request.Builder().url(urlOf(path)).header("If-None-Match", "*").put(body).build()).use {
+            if (!it.isSuccessful) throw failure(it, "备份失败")
+        }
+        check(download(path).contentEquals(bytes)) { "云端写后校验失败" }
+    }
+
+    suspend fun download(path: String) = withContext(Dispatchers.IO) {
+        execute(Request.Builder().url(urlOf(path)).get().build()).use {
+            if (it.code != 200) throw failure(it, "下载失败")
+            com.timetrace.core.data.backup.BackupArchive.read(requireNotNull(it.body).byteStream())
+        }
+    }
+
+    suspend fun listSnapshots(folder: String) = withContext(Dispatchers.IO) {
+        val body = """<propfind xmlns="DAV:"><prop><getcontentlength/></prop></propfind>"""
+            .toRequestBody("application/xml".toMediaType())
+        execute(Request.Builder().url(urlOf(folder) + "/").method("PROPFIND", body).header("Depth", "1").build()).use {
+            when (it.code) {
+                404 -> emptyList()
+                207 -> snapshots(requireNotNull(it.body).string())
+                else -> throw failure(it, "读取快照失败")
+            }
         }
     }
 
@@ -164,6 +197,7 @@ class WebDavClient(
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)
+            .followRedirects(false)
             .retryOnConnectionFailure(true)
             .build()
 

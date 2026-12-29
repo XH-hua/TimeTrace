@@ -48,6 +48,30 @@ class BackupReminderRestoreTest {
     )
 
     @Test
+    fun schedulingFailureReportsACommittedRestoreAndLeavesThePriorSnapshot() = runBlocking {
+        val source = TestGraph()
+        val destination = TestGraph()
+        val scheduler = object : TodoReminderScheduler {
+            override fun schedule(todo: Todo) = error("synthetic failure")
+            override fun cancel(todoId: String) = Unit
+        }
+        try {
+            source.database.todoDao().upsert(todo("new", reminderAt = 20_000L))
+            val oldId = destination.notes.create("before")
+            val restore = BackupImporter(destination.database, destination.snapshotDirectory, todoReminders = scheduler)
+            val summary = restore.import(source.backup.exportJson("test"))
+            assertEquals(true, summary.reminderWarning)
+            assertEquals("new", destination.database.todoDao().findById("new")?.title)
+            assertEquals(false, restore.interrupted)
+            restore.rollback()
+            assertEquals("before", destination.notes.getNote(oldId)?.title)
+        } finally {
+            source.close()
+            destination.close()
+        }
+    }
+
+    @Test
     fun importReplacesRegisteredRemindersOnlyAfterTheRestoreSucceeds() = runBlocking {
         val source = TestGraph()
         val destination = TestGraph()
@@ -57,7 +81,7 @@ class BackupReminderRestoreTest {
             destination.database.todoDao().upsert(todo("old", reminderAt = 10_000L))
             val json = source.backup.exportJson("test")
 
-            BackupImporter(destination.database, todoReminders = scheduler).import(json)
+            BackupImporter(destination.database, destination.snapshotDirectory, todoReminders = scheduler).import(json)
 
             assertEquals(listOf("old"), scheduler.cancelled)
             assertEquals(listOf("new"), scheduler.scheduled.map { it.id })

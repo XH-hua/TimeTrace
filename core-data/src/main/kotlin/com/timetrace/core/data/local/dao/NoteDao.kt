@@ -33,15 +33,19 @@ interface NoteDao {
     fun observeTrash(): Flow<List<NoteWithTags>>
 
     @Transaction
-    @Query("SELECT * FROM notes WHERE id = :id")
+    @Query("SELECT * FROM notes WHERE id = :id AND isPrivate = 0")
     fun observeById(id: String): Flow<NoteWithTags?>
 
-    @Query("SELECT * FROM notes WHERE id = :id")
-    suspend fun findById(id: String): NoteEntity?
+    /** Collision guard only. Public sync never reads private fields. */
+    @Query("SELECT EXISTS (SELECT 1 FROM notes WHERE id = :id AND isPrivate = 1)")
+    suspend fun hasPrivateId(id: String): Boolean
+
+    @Query("SELECT * FROM notes WHERE id = :id AND isPrivate = 0")
+    suspend fun findPublicEntity(id: String): NoteEntity?
 
     @Transaction
-    @Query("SELECT * FROM notes WHERE id = :id")
-    suspend fun findWithTags(id: String): NoteWithTags?
+    @Query("SELECT * FROM notes WHERE id = :id AND isPrivate = 1")
+    suspend fun findPrivate(id: String): NoteWithTags?
 
     @Query("SELECT COUNT(*) FROM notes WHERE isDeleted = 1 AND isPrivate = 0")
     fun observeTrashCount(): Flow<Int>
@@ -52,14 +56,25 @@ interface NoteDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(note: NoteEntity)
 
-    @Query("UPDATE notes SET isPinned = :pinned, updatedAt = :now, isDirty = 1 WHERE id = :id")
+    @Transaction
+    suspend fun savePublic(note: NoteEntity) {
+        val old = findPublicEntity(note.id)
+        check(!note.isPrivate && (old != null || !hasPrivateId(note.id)))
+        upsert(note.copy(lastSyncedAt = old?.lastSyncedAt, reminderAt = old?.reminderAt ?: note.reminderAt))
+    }
+
+    @Transaction
+    @Query("SELECT * FROM notes WHERE id = :id AND isPrivate = 0")
+    suspend fun findPublic(id: String): NoteWithTags?
+
+    @Query("UPDATE notes SET isPinned = :pinned, updatedAt = :now, isDirty = 1 WHERE id = :id AND isPrivate = 0")
     suspend fun setPinned(id: String, pinned: Boolean, now: Long)
 
-    @Query("UPDATE notes SET isArchived = :archived, updatedAt = :now, isDirty = 1 WHERE id = :id")
+    @Query("UPDATE notes SET isArchived = :archived, updatedAt = :now, isDirty = 1 WHERE id = :id AND isPrivate = 0")
     suspend fun setArchived(id: String, archived: Boolean, now: Long)
 
     /** Moves a memo into [folderId], or out of every folder when it is null. */
-    @Query("UPDATE notes SET folderId = :folderId, updatedAt = :now, isDirty = 1 WHERE id = :id")
+    @Query("UPDATE notes SET folderId = :folderId, updatedAt = :now, isDirty = 1 WHERE id = :id AND isPrivate = 0")
     suspend fun setFolder(id: String, folderId: String?, now: Long)
 
     /**
@@ -69,13 +84,13 @@ interface NoteDao {
     @Query("UPDATE notes SET folderId = NULL, updatedAt = :now, isDirty = 1 WHERE folderId = :folderId")
     suspend fun unfileFolder(folderId: String, now: Long)
 
-    @Query("UPDATE notes SET isDeleted = 1, deletedAt = :now, updatedAt = :now, isDirty = 1 WHERE id = :id")
+    @Query("UPDATE notes SET isDeleted = 1, deletedAt = :now, updatedAt = :now, isDirty = 1 WHERE id = :id AND isPrivate = 0")
     suspend fun softDelete(id: String, now: Long)
 
-    @Query("UPDATE notes SET isDeleted = 0, deletedAt = NULL, updatedAt = :now, isDirty = 1 WHERE id = :id")
+    @Query("UPDATE notes SET isDeleted = 0, deletedAt = NULL, updatedAt = :now, isDirty = 1 WHERE id = :id AND isPrivate = 0")
     suspend fun restore(id: String, now: Long)
 
-    @Query("DELETE FROM notes WHERE id = :id")
+    @Query("DELETE FROM notes WHERE id = :id AND isPrivate = 0")
     suspend fun hardDelete(id: String)
 
     /** Empties the **public** recycle bin; the private one has its own [emptyPrivateTrash]. */
@@ -147,19 +162,35 @@ interface NoteDao {
     fun observePrivateCount(): Flow<Int>
 
     /** Flips a row's private flag; the caller passes already encrypted/plaintext content. */
-    @Query("UPDATE notes SET isPrivate = :isPrivate, title = :title, content = :content, updatedAt = :now, isDirty = 1 WHERE id = :id")
-    suspend fun setPrivate(id: String, isPrivate: Boolean, title: String, content: String, now: Long)
+    @Query("UPDATE notes SET isPrivate = :isPrivate, title = :title, content = :content, updatedAt = :now, isDirty = 1, lastSyncedAt = NULL, remoteEtag = NULL WHERE id = :id AND isPrivate != :isPrivate")
+    suspend fun setPrivate(id: String, isPrivate: Boolean, title: String, content: String, now: Long): Int
+
+    @Query("UPDATE notes SET isDeleted = 1, deletedAt = :now, updatedAt = :now, isDirty = 1 WHERE id = :id AND isPrivate = 1")
+    suspend fun softDeletePrivate(id: String, now: Long)
+
+    @Query("UPDATE notes SET isDeleted = 0, deletedAt = NULL, updatedAt = :now, isDirty = 1 WHERE id = :id AND isPrivate = 1")
+    suspend fun restorePrivate(id: String, now: Long)
+
+    @Query("DELETE FROM notes WHERE id = :id AND isPrivate = 1")
+    suspend fun hardDeletePrivate(id: String)
 
     @Query("DELETE FROM notes WHERE isPrivate = 1 AND isDeleted = 1")
     suspend fun emptyPrivateTrash()
 
-    @Query("UPDATE notes SET isDirty = 0, lastSyncedAt = :now, remoteEtag = :etag WHERE id = :id")
+    @Query("UPDATE notes SET isDirty = 0, lastSyncedAt = :now, remoteEtag = :etag WHERE id = :id AND isPrivate = 0")
     suspend fun markSynced(id: String, etag: String?, now: Long)
 
     /** Everything, trash included: a backup that dropped the recycle bin would not be one. */
     @Transaction
     @Query("SELECT * FROM notes ORDER BY createdAt ASC")
     suspend fun allWithTags(): List<NoteWithTags>
+
+    @Transaction
+    @Query("SELECT * FROM notes WHERE isPrivate = 0 ORDER BY createdAt ASC")
+    suspend fun allPublicWithTags(): List<NoteWithTags>
+
+    @Query("UPDATE notes SET isDirty = 0, lastSyncedAt = :now, remoteEtag = NULL WHERE id = :id AND updatedAt = :updatedAt AND isPrivate = 0")
+    suspend fun confirmPublicUpload(id: String, updatedAt: Long, now: Long)
 
     // ---- restore -----------------------------------------------------------------
 

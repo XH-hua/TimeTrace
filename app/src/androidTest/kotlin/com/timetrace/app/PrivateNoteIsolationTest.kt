@@ -78,7 +78,11 @@ class PrivateNoteIsolationTest {
     fun deletedPrivateRowsStayOutOfThePublicTrash() = runBlocking {
         val graph = TestGraph()
         graph.database.noteDao().upsert(note("p1", private = true))
-        graph.database.noteDao().softDelete("p1", now = 3L)
+        graph.database.noteDao().softDelete("p1", now = 2L)
+        assertTrue("public actions must leave private notes untouched",
+            graph.database.noteDao().observePrivateTrash().first().isEmpty())
+        graph.database.noteDao().softDeletePrivate("p1", now = 3L)
+        graph.notes.emptyTrash()
 
         assertTrue(graph.notes.observeTrash().first().isEmpty())
         assertEquals(0, graph.notes.observeTrashCount().first())

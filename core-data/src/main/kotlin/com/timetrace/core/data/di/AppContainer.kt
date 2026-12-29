@@ -34,20 +34,11 @@ class AppContainer(
     }
 
     /** Reads every table for 设置 · 导出备份. */
-    val backup: BackupExporter by lazy {
-        BackupExporter(
-            noteDao = database.noteDao(),
-            todoDao = database.todoDao(),
-            focusDao = database.focusDao(),
-            tagDao = database.tagDao(),
-            folderDao = database.folderDao(),
-            vault = vault
-        )
-    }
+    val backup: BackupExporter by lazy { BackupExporter(database, vault) }
 
     /** Restores a file written by [backup]. */
     val restore: BackupImporter by lazy {
-        BackupImporter(database, vault, reminderScheduler)
+        BackupImporter(database, appContext.noBackupFilesDir, vault, reminderScheduler, settings)
     }
 
     /**

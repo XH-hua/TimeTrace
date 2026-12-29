@@ -1,19 +1,23 @@
 package com.timetrace.feature.sync
 
+import androidx.room.withTransaction
+import com.timetrace.core.data.backup.dataOperations
+import kotlinx.coroutines.sync.withLock
+
 import com.timetrace.core.data.backup.EntityJson
 import com.timetrace.core.data.backup.JsonValue
 import com.timetrace.core.data.local.TimeTraceDatabase
-import com.timetrace.core.data.local.entity.FolderEntity
-import com.timetrace.core.data.local.entity.FocusSessionEntity
+import com.timetrace.core.data.local.entity.toDomain
+import com.timetrace.core.data.repository.TodoReminderScheduler
 import com.timetrace.core.data.local.entity.NoteTagCrossRef
 import com.timetrace.core.data.local.entity.TodoTagCrossRef
 import com.timetrace.core.data.settings.SettingsRepository
 import com.timetrace.core.data.sync.CloudFiles
-import com.timetrace.core.data.util.Ids
 import kotlinx.coroutines.flow.first
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.UUID
 
 private const val KIND_TAGS = "tags"
 private const val KIND_NOTES = "notes"
@@ -82,7 +86,7 @@ internal fun decide(
         if (!cloudAuthoritative) return Decision.PUSH
         // Absent upstream. Deletions travel as tombstones, so a row that never synced is
         // simply new here; one that had synced was hard-deleted (trash purged) elsewhere.
-        return if (local.lastSyncedAt != null) Decision.REMOTE_GONE else Decision.PUSH
+        return if (local.lastSyncedAt != null && !local.isDirty) Decision.REMOTE_GONE else Decision.PUSH
     }
     val localChanged = local.isDirty
     val remoteChanged = local.lastSyncedAt == null || remote.updatedAt > local.lastSyncedAt
@@ -95,6 +99,9 @@ internal fun decide(
         else -> Decision.PULL
     }
 }
+
+internal fun conflictCopyId(kind: String, id: String, remoteUpdatedAt: Long): String =
+    UUID.nameUUIDFromBytes("timetrace-conflict:$kind:$remoteUpdatedAt:$id".toByteArray(Charsets.UTF_8)).toString()
 
 private data class KindResult(
     val count: Int,
@@ -122,7 +129,8 @@ private data class KindResult(
  */
 class SyncRepository(
     private val settings: SettingsRepository,
-    private val database: TimeTraceDatabase
+    private val database: TimeTraceDatabase,
+    private val reminders: TodoReminderScheduler? = null
 ) {
 
     /** Builds a client from the stored credentials, or explains exactly what is missing. */
@@ -131,20 +139,129 @@ class SyncRepository(
         if (prefs.syncAccount.isBlank()) {
             throw WebDavException("还没有填写坚果云账号")
         }
+        validateConnection(prefs.syncUrl, prefs.syncAccount, prefs.syncFolder)
         val password = settings.syncPassword()
             ?: throw WebDavException("还没有设置应用密码（坚果云 → 账户信息 → 安全选项 → 添加应用密码）")
         return WebDavClient(prefs.syncUrl, prefs.syncAccount, password)
     }
 
-    /** Verifies the address, account and application password against the real server. */
-    suspend fun testConnection(): String = client().checkConnection()
+    suspend fun comparison(token: String): Comparison? = dataOperations.withLock {
+        if (token !in settings.settings.first().conflicts) return@withLock null
+        database.withTransaction { database.compareConflict(token) }
+    }
 
-    /**
-     * Sync only ever runs because somebody tapped 立即同步 — never on a schedule. A
-     * Wi-Fi gate on top of that would only refuse a request the user just made, so
-     * mobile data is allowed and the settings page states the traffic cost instead.
-     */
-    suspend fun syncNow(): SyncReport {
+    suspend fun resolve(token: String, shown: Comparison?, choice: Resolution) = dataOperations.withLock {
+        check(token in settings.settings.first().conflicts)
+        database.withTransaction {
+            val current = database.compareConflict(token)
+            check(current == shown) { "内容已变更，请重新对比" }
+            if (current != null && choice != Resolution.BOTH) database.resolveConflict(token, choice)
+            settings.markConflict(token, false)
+        }
+        val (kind, id, copy) = parseConflict(token)
+        if (kind == KIND_TODOS && reminders != null) {
+            for (key in listOf(id, copy)) {
+                val todo = database.todoDao().findById(key)
+                if (todo == null || todo.isDeleted || !todo.reminderEnabled || todo.reminderAt == null || todo.isDone) {
+                    reminders.cancel(key)
+                } else reminders.schedule(todo.toDomain())
+            }
+        }
+    }
+
+    suspend fun backup(exporter: com.timetrace.core.data.backup.BackupExporter, version: String) =
+        dataOperations.withLock {
+            val archive = exporter.archive(version)
+            val bytes = archive.bytes
+            val count = archive.summary.total
+            val now = System.currentTimeMillis()
+            val folder = settings.settings.first().syncFolder
+            val dav = client()
+            dav.ensureCollection(folder)
+            dav.ensureCollection("$folder/backups")
+            val path = "$folder/backups/" + snapshotName(now, count)
+            dav.uploadVerified(path, bytes)
+            settings.setCloudBackupAt(now)
+        }
+
+    data class Listing(val target: List<String>, val items: List<Snapshot>)
+
+    private suspend fun target() = settings.settings.first().run { listOf(syncUrl, syncAccount, syncFolder) }
+
+    suspend fun listBackups() = dataOperations.withLock {
+        val target = target()
+        Listing(target, client().listSnapshots(target.last() + "/backups"))
+    }
+
+    suspend fun download(list: Listing, item: Snapshot) = dataOperations.withLock {
+        require(target() == list.target && item in list.items && snapshotPattern.matches(item.name))
+        client().download(list.target.last() + "/backups/" + item.name)
+    }
+
+    suspend fun cleanup(list: Listing, confirmed: List<Snapshot>) = dataOperations.withLock {
+        check(target() == list.target) { "连接已变更，请刷新" }
+        val dav = client()
+        val path = list.target.last() + "/backups"
+        val current = dav.listSnapshots(path)
+        check(current == list.items && cleanupCandidates(current) == confirmed) { "快照已变化，请刷新" }
+        confirmed.forEach { dav.delete("$path/" + it.name) }
+    }
+
+    suspend fun configure(url: String, account: String, folder: String, password: String,
+                          reuse: Boolean, save: Boolean): String = dataOperations.withLock {
+        val old = settings.settings.first()
+        val same = old.syncUrl == url && old.syncAccount == account
+        validateConnection(url, account, folder)
+        val secret = if (reuse && same && password.isEmpty()) settings.syncPassword().orEmpty() else password
+        require(secret.isNotBlank()) { "请重新填写应用密码" }
+        if (!save) return@withLock WebDavClient(url, account, secret).checkConnection()
+        val changed = !same || folder != old.syncFolder
+        database.withTransaction {
+            if (changed) {
+                for (table in listOf("notes", "todos", "folders", "focus_sessions")) {
+                    val filter = if (table == "notes") " WHERE isPrivate = 0" else ""
+                    database.openHelper.writableDatabase.execSQL(
+                        "UPDATE $table SET lastSyncedAt = NULL, remoteEtag = NULL, isDirty = 1$filter")
+                }
+            }
+            settings.saveConnection(url, account, folder, secret, changed)
+        }
+        "连接已保存"
+    }
+
+    suspend fun convert(id: String, privateNotes: com.timetrace.core.data.repository.PrivateNoteRepository,
+                        password: CharArray, cipher: javax.crypto.Cipher?,
+                        onConverted: suspend () -> Unit = {}): String = dataOperations.withLock {
+        val prefs = settings.settings.first()
+        val synced = try {
+            database.withTransaction {
+                val wasSynced = privateNotes.convertOnce(id, password, cipher)
+                settings.forgetPublicNote(id)
+                wasSynced
+            }
+        } finally {
+            password.fill('\u0000')
+        }
+        onConverted()
+        if (!synced) return@withLock "已设为私密"
+        if (!prefs.removePublicCopy || !prefs.syncPasswordSet || prefs.syncAccount.isBlank())
+            return@withLock "已设为私密，云端公开副本尚未移除"
+        runCatching {
+            client().withdrawNote(prefs.syncFolder, id)
+            "已设为私密，云端公开副本已移除"
+        }.getOrElse { "已设为私密，移除云端公开副本失败，请重新同步" }
+    }
+
+    private val _review = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val review: kotlinx.coroutines.flow.SharedFlow<Unit> = _review
+
+    suspend fun syncNow(): SyncReport = dataOperations.withLock {
+        val result = syncLocked()
+        if (settings.settings.first().conflicts.isNotEmpty()) _review.tryEmit(Unit)
+        result
+    }
+
+    private suspend fun syncLocked(): SyncReport {
         val prefs = settings.settings.first()
         val client = client()
         val folder = prefs.syncFolder
@@ -157,12 +274,11 @@ class SyncRepository(
         client.ensureCollection(folder)
 
         val manifest = client.read(CloudLayout.manifest(folder))
-            ?.let { runCatching { CloudFiles.decodeManifest(it) }.getOrNull() }
+            ?.let(CloudFiles::decodeManifest)
 
         // A kind only needs downloading when the cloud copy moved since this device last
         // looked. On a first sync (no manifest, no lastSyncAt) everything comes down.
         // No manifest at all means an empty or reset account, not a mass deletion.
-        val cloudAuthoritative = manifest != null
 
         fun needsDownload(kind: String): Boolean {
             if (manifest == null || lastSync == null) return true
@@ -181,23 +297,23 @@ class SyncRepository(
         val tags = syncTags(client, folder, needsDownload(KIND_TAGS), startedAt)
         guard()
         val notes = syncNotes(
-            client, folder, needsDownload(KIND_NOTES), startedAt, suffix,
-            cloudAuthoritative
+            client, folder, true, startedAt, suffix,
+            manifest?.kinds?.get(KIND_NOTES)?.count
         )
         guard()
         val todos = syncTodos(
             client, folder, needsDownload(KIND_TODOS), startedAt, suffix,
-            cloudAuthoritative
+            manifest?.kinds?.get(KIND_TODOS)?.count
         )
         guard()
         val focus = syncFocus(
             client, folder, needsDownload(KIND_FOCUS), startedAt,
-            cloudAuthoritative
+            manifest?.kinds?.get(KIND_FOCUS)?.count
         )
         guard()
         val folders = syncFolders(
             client, folder, needsDownload(KIND_FOLDERS), startedAt, suffix,
-            cloudAuthoritative
+            manifest?.kinds?.get(KIND_FOLDERS)?.count
         )
 
         client.write(
@@ -292,7 +408,7 @@ class SyncRepository(
         download: Boolean,
         generatedAt: Long,
         suffix: String,
-        cloudAuthoritative: Boolean
+        expectedRemoteCount: Int?
     ): KindResult {
         val noteDao = database.noteDao()
         val tagDao = database.tagDao()
@@ -301,7 +417,7 @@ class SyncRepository(
         // no business holding, and without the vault record a second device could not read
         // it anyway. Filtering both directions also stops an older build's file from being
         // pulled in as an ordinary memo. See docs/时迹-隐私加密方案.md §4.
-        val localRows = noteDao.allWithTags().filterNot { it.note.isPrivate }
+        val localRows = noteDao.allPublicWithTags()
         val localById = localRows.associateBy { it.note.id }
         val remoteRows = if (download) {
             readKind(client, folder, KIND_NOTES) { EntityJson.noteFromObj(it) }
@@ -311,9 +427,10 @@ class SyncRepository(
         }
         val remoteById = remoteRows?.associateBy { it.first.id }.orEmpty()
 
+        var hidden = false
         val decisions = LinkedHashMap<String, Decision>()
         if (download) {
-            val authoritative = cloudAuthoritative && remoteRows != null
+            val authoritative = !remoteRows.isNullOrEmpty() && remoteRows.size == expectedRemoteCount
             for (row in localRows) {
                 val entity = row.note
                 val other = remoteById[entity.id]?.first
@@ -324,7 +441,10 @@ class SyncRepository(
                 )
             }
             for (row in remoteRows.orEmpty()) {
-                if (!localById.containsKey(row.first.id)) decisions[row.first.id] = Decision.PULL
+                val id = row.first.id
+                if (id in localById) continue
+                if (noteDao.hasPrivateId(id)) hidden = true
+                else if (noteDao.findPublicEntity(id) == null) decisions[id] = Decision.PULL
             }
         } else {
             // The cloud has not moved since this device last looked, so the only work is
@@ -347,17 +467,18 @@ class SyncRepository(
                 Decision.NOTHING -> Unit
 
                 Decision.PUSH, Decision.CONFLICT -> {
-                    val localRow = localById[id]
-                    if (localRow == null) continue
+                    if (id !in localById) continue
+                    uploaded++
                     if (decision == Decision.CONFLICT) {
                         val (remoteEntity, remoteTagIds) = remoteById[id] ?: continue
+                        val copyId = conflictCopyId(KIND_NOTES, id, remoteEntity.updatedAt)
+                        if (noteDao.hasPrivateId(copyId) || noteDao.findPublicEntity(copyId) != null) continue
                         val copy = remoteEntity.copy(
-                            id = Ids.newId(),
+                            id = copyId,
                             title = conflictTitle(remoteEntity.title, suffix),
                             createdAt = now,
                             updatedAt = now,
-                            isDeleted = false,
-                            deletedAt = null,
+                            deletedAt = if (remoteEntity.isDeleted) now else null,
                             remoteEtag = null,
                             lastSyncedAt = null,
                             isDirty = true
@@ -366,16 +487,9 @@ class SyncRepository(
                         remoteTagIds.forEach { tagId ->
                             tagDao.linkNoteTag(NoteTagCrossRef(noteId = copy.id, tagId = tagId))
                         }
+                        settings.markConflict(conflictToken(KIND_NOTES, id, copyId), true)
                         conflicts++
                     }
-                    noteDao.upsert(
-                        localRow.note.copy(
-                            remoteEtag = null,
-                            lastSyncedAt = syncStamp(now, localRow.note.updatedAt),
-                            isDirty = false
-                        )
-                    )
-                    uploaded++
                 }
 
                 Decision.PULL -> {
@@ -394,15 +508,14 @@ class SyncRepository(
 
                 Decision.REMOTE_GONE -> {
                     noteDao.softDelete(id, now)
-                    noteDao.markSynced(id, null, now)
                     removed++
                 }
             }
         }
 
-        val finalRows = noteDao.allWithTags()
+        val finalRows = noteDao.allPublicWithTags()
         val remoteMissing = download && remoteRows == null
-        if (uploaded + downloaded + conflicts + removed > 0 || remoteMissing) {
+        if (hidden || uploaded + downloaded + conflicts + removed > 0 || remoteMissing) {
             client.write(
                 CloudLayout.notes(folder),
                 CloudFiles.encode(
@@ -415,7 +528,7 @@ class SyncRepository(
             // more — including conflict copies, which are deliberately born dirty.
             finalRows.forEach { row ->
                 if (row.note.isDirty || row.note.lastSyncedAt == null) {
-                    noteDao.markSynced(row.note.id, null, syncStamp(now, row.note.updatedAt))
+                    noteDao.confirmPublicUpload(row.note.id, row.note.updatedAt, syncStamp(now, row.note.updatedAt))
                 }
             }
         }
@@ -437,7 +550,7 @@ class SyncRepository(
         download: Boolean,
         generatedAt: Long,
         suffix: String,
-        cloudAuthoritative: Boolean
+        expectedRemoteCount: Int?
     ): KindResult {
         val todoDao = database.todoDao()
         val tagDao = database.tagDao()
@@ -453,7 +566,7 @@ class SyncRepository(
 
         val decisions = LinkedHashMap<String, Decision>()
         if (download) {
-            val authoritative = cloudAuthoritative && remoteRows != null
+            val authoritative = !remoteRows.isNullOrEmpty() && remoteRows.size == expectedRemoteCount
             for (row in localRows) {
                 val entity = row.todo
                 val other = remoteById[entity.id]?.first
@@ -484,17 +597,18 @@ class SyncRepository(
                 Decision.NOTHING -> Unit
 
                 Decision.PUSH, Decision.CONFLICT -> {
-                    val localRow = localById[id]
-                    if (localRow == null) continue
+                    if (id !in localById) continue
+                    uploaded++
                     if (decision == Decision.CONFLICT) {
                         val (remoteEntity, remoteTagIds) = remoteById[id] ?: continue
+                        val copyId = conflictCopyId(KIND_TODOS, id, remoteEntity.updatedAt)
+                        if (copyId in localById) continue
                         val copy = remoteEntity.copy(
-                            id = Ids.newId(),
+                            id = copyId,
                             title = conflictTitle(remoteEntity.title, suffix),
                             createdAt = now,
                             updatedAt = now,
-                            isDeleted = false,
-                            deletedAt = null,
+                            deletedAt = if (remoteEntity.isDeleted) now else null,
                             remoteEtag = null,
                             lastSyncedAt = null,
                             isDirty = true
@@ -503,16 +617,9 @@ class SyncRepository(
                         remoteTagIds.forEach { tagId ->
                             tagDao.linkTodoTag(TodoTagCrossRef(todoId = copy.id, tagId = tagId))
                         }
+                        settings.markConflict(conflictToken(KIND_TODOS, id, copyId), true)
                         conflicts++
                     }
-                    todoDao.upsert(
-                        localRow.todo.copy(
-                            remoteEtag = null,
-                            lastSyncedAt = syncStamp(now, localRow.todo.updatedAt),
-                            isDirty = false
-                        )
-                    )
-                    uploaded++
                 }
 
                 Decision.PULL -> {
@@ -533,7 +640,6 @@ class SyncRepository(
                     // Keep the platform side in step: a reminder for a row that no longer
                     // exists would fire forever.
                     database.todoDao().softDelete(id, now)
-                    database.todoDao().markSynced(id, null, now)
                     removed++
                 }
             }
@@ -552,7 +658,7 @@ class SyncRepository(
             )
             finalRows.forEach { row ->
                 if (row.todo.isDirty || row.todo.lastSyncedAt == null) {
-                    todoDao.markSynced(row.todo.id, null, syncStamp(now, row.todo.updatedAt))
+                    todoDao.confirmUpload(row.todo.id, row.todo.updatedAt, syncStamp(now, row.todo.updatedAt))
                 }
             }
         }
@@ -573,7 +679,7 @@ class SyncRepository(
         folder: String,
         download: Boolean,
         generatedAt: Long,
-        cloudAuthoritative: Boolean
+        expectedRemoteCount: Int?
     ): KindResult {
         val focusDao = database.focusDao()
         val local = focusDao.all()
@@ -587,7 +693,7 @@ class SyncRepository(
 
         val decisions = LinkedHashMap<String, Decision>()
         if (download) {
-            val authoritative = cloudAuthoritative && remote != null
+            val authoritative = !remote.isNullOrEmpty() && remote.size == expectedRemoteCount
             for (entity in local) {
                 val other = remoteById[entity.id]
                 decisions[entity.id] = decide(
@@ -611,19 +717,21 @@ class SyncRepository(
         var conflicts = 0
         var removed = 0
         val now = System.currentTimeMillis()
-        val extras = ArrayList<FocusSessionEntity>()
 
         for ((id, decision) in decisions) {
             when (decision) {
                 Decision.NOTHING -> Unit
 
                 Decision.PUSH, Decision.CONFLICT -> {
-                    val localEntity = localById[id] ?: continue
+                    if (id !in localById) continue
+                    uploaded++
                     if (decision == Decision.CONFLICT) {
                         val remoteEntity = remoteById[id] ?: continue
-                        extras.add(
+                        val copyId = conflictCopyId(KIND_FOCUS, id, remoteEntity.updatedAt)
+                        if (copyId in localById) continue
+                        focusDao.upsert(
                             remoteEntity.copy(
-                                id = Ids.newId(),
+                                id = copyId,
                                 createdAt = now,
                                 updatedAt = now,
                                 remoteEtag = null,
@@ -631,16 +739,9 @@ class SyncRepository(
                                 isDirty = true
                             )
                         )
+                        settings.markConflict(conflictToken(KIND_FOCUS, id, copyId), true)
                         conflicts++
                     }
-                    focusDao.upsert(
-                        localEntity.copy(
-                            remoteEtag = null,
-                            lastSyncedAt = syncStamp(now, localEntity.updatedAt),
-                            isDirty = false
-                        )
-                    )
-                    uploaded++
                 }
 
                 Decision.PULL -> {
@@ -656,12 +757,11 @@ class SyncRepository(
                 }
 
                 Decision.REMOTE_GONE -> {
-                    focusDao.delete(id)
-                    removed++
+                    // A missing row cannot safely represent deletion of a focus record.
+                    uploaded++
                 }
             }
         }
-        extras.forEach { focusDao.upsert(it) }
 
         val finalRows = focusDao.all()
         val remoteMissing = download && remote == null
@@ -672,7 +772,7 @@ class SyncRepository(
             )
             finalRows.forEach { row ->
                 if (row.isDirty || row.lastSyncedAt == null) {
-                    focusDao.markSynced(row.id, null, syncStamp(now, row.updatedAt))
+                    focusDao.confirmUpload(row.id, row.updatedAt, syncStamp(now, row.updatedAt))
                 }
             }
         }
@@ -694,7 +794,7 @@ class SyncRepository(
         download: Boolean,
         generatedAt: Long,
         suffix: String,
-        cloudAuthoritative: Boolean
+        expectedRemoteCount: Int?
     ): KindResult {
         val folderDao = database.folderDao()
         val local = folderDao.allIncludingDeleted()
@@ -708,7 +808,7 @@ class SyncRepository(
 
         val decisions = LinkedHashMap<String, Decision>()
         if (download) {
-            val authoritative = cloudAuthoritative && remote != null
+            val authoritative = !remote.isNullOrEmpty() && remote.size == expectedRemoteCount
             for (entity in local) {
                 val other = remoteById[entity.id]
                 decisions[entity.id] = decide(
@@ -732,21 +832,22 @@ class SyncRepository(
         var conflicts = 0
         var removed = 0
         val now = System.currentTimeMillis()
-        val extras = ArrayList<FolderEntity>()
 
         for ((id, decision) in decisions) {
             when (decision) {
                 Decision.NOTHING -> Unit
 
                 Decision.PUSH, Decision.CONFLICT -> {
-                    val localEntity = localById[id] ?: continue
+                    if (id !in localById) continue
+                    uploaded++
                     if (decision == Decision.CONFLICT) {
                         val remoteEntity = remoteById[id] ?: continue
-                        extras.add(
+                        val copyId = conflictCopyId(KIND_FOLDERS, id, remoteEntity.updatedAt)
+                        if (copyId in localById) continue
+                        folderDao.upsert(
                             remoteEntity.copy(
-                                id = Ids.newId(),
+                                id = copyId,
                                 name = conflictTitle(remoteEntity.name, suffix),
-                                sortOrder = remoteEntity.sortOrder + 1,
                                 createdAt = now,
                                 updatedAt = now,
                                 remoteEtag = null,
@@ -754,16 +855,9 @@ class SyncRepository(
                                 isDirty = true
                             )
                         )
+                        settings.markConflict(conflictToken(KIND_FOLDERS, id, copyId), true)
                         conflicts++
                     }
-                    folderDao.upsert(
-                        localEntity.copy(
-                            remoteEtag = null,
-                            lastSyncedAt = syncStamp(now, localEntity.updatedAt),
-                            isDirty = false
-                        )
-                    )
-                    uploaded++
                 }
 
                 Decision.PULL -> {
@@ -782,12 +876,10 @@ class SyncRepository(
                     // Take the memos with it, exactly as a local delete does.
                     database.noteDao().unfileFolder(id, now)
                     folderDao.softDelete(id, now)
-                    folderDao.markSynced(id, null, now)
                     removed++
                 }
             }
         }
-        extras.forEach { folderDao.upsert(it) }
 
         val finalRows = folderDao.allIncludingDeleted()
         val remoteMissing = download && remote == null
@@ -802,7 +894,7 @@ class SyncRepository(
             )
             finalRows.forEach { row ->
                 if (row.isDirty || row.lastSyncedAt == null) {
-                    folderDao.markSynced(row.id, null, syncStamp(now, row.updatedAt))
+                    folderDao.confirmUpload(row.id, row.updatedAt, syncStamp(now, row.updatedAt))
                 }
             }
         }
@@ -832,7 +924,7 @@ class SyncRepository(
             else -> CloudLayout.focus(folder)
         }
         val text = client.read(path) ?: return null
-        return CloudFiles.decode(text).map(parse)
+        return CloudFiles.decode(text, kind).map(parse)
     }
 }
 
@@ -848,4 +940,33 @@ private fun syncStamp(now: Long, rowUpdatedAt: Long): Long = maxOf(now, rowUpdat
 
 /** "标题 (冲突副本 2026-10-01 10:30)" — the design doc's naming, never an overwrite. */
 private fun conflictTitle(title: String, suffix: String): String =
-    (title.ifBlank { "无标题" }) + " (冲突副本 " + suffix + ")"
+    "$title (冲突副本 $suffix)"
+
+internal fun validateConnection(url: String, account: String, folder: String) {
+    val uri = runCatching { java.net.URI(url) }.getOrNull()
+    require(uri != null && uri.scheme == "https" && !uri.host.isNullOrBlank() &&
+        uri.userInfo == null && uri.query == null && uri.fragment == null &&
+        (uri.port == -1 || uri.port in 1..65535)) { "请填写有效的 HTTPS 地址" }
+    require(account.isNotBlank() && ':' !in account && account.none(Char::isISOControl)) { "请检查账号" }
+    require(folder.split('/').none { it.isBlank() || it == "." || it == ".." ||
+        '\\' in it || it.any(Char::isISOControl) }) { "请检查同步目录" }
+}
+
+/** Touch only the notes file and its manifest entry. Never overwrite a newer ETag. */
+internal suspend fun WebDavClient.withdrawNote(folder: String, id: String) {
+    val path = CloudLayout.notes(folder)
+    val original = readDocument(path) ?: return
+    val rows = CloudFiles.decode(original.text, KIND_NOTES)
+    val keep = rows.filterNot { row ->
+        val privateFlag = row.fields["isPrivate"]
+        privateFlag == JsonValue.Bool(true) || row.fields["id"] == JsonValue.Str(id)
+    }
+    if (keep.size == rows.size) return
+    val manifestPath = CloudLayout.manifest(folder)
+    val manifest = readDocument(manifestPath)
+    val kinds = manifest?.let { CloudFiles.decodeManifest(it.text).kinds }.orEmpty()
+    val now = System.currentTimeMillis()
+    write(path, CloudFiles.encode(KIND_NOTES, keep.map(CloudFiles::encodeRow), now), original.etag)
+    val updated = kinds + (KIND_NOTES to CloudFiles.KindSummary(keep.size, now))
+    write(manifestPath, CloudFiles.encodeManifest(updated, now), manifest?.etag)
+}

@@ -108,6 +108,10 @@ interface TodoDao {
     @Query("UPDATE todos SET isDirty = 0, lastSyncedAt = :now, remoteEtag = :etag WHERE id = :id")
     suspend fun markSynced(id: String, etag: String?, now: Long)
 
+    @Query("UPDATE todos SET isDirty = 0, lastSyncedAt = :now, remoteEtag = NULL WHERE id = :id AND updatedAt = :updatedAt")
+    suspend fun confirmUpload(id: String, updatedAt: Long, now: Long)
+
+
     @Query("SELECT COUNT(*) FROM todos WHERE isDeleted = 0 AND isDone = 0 AND title = :title AND date = :date")
     suspend fun countPendingWithTitleOn(title: String, date: Long): Int
 

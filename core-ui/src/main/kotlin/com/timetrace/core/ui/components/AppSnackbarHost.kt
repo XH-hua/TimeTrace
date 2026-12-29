@@ -70,6 +70,8 @@ fun AppMessageOverlay(
             if (error || data.visuals.actionLabel != null) {
                 Snackbar(
                     snackbarData = data,
+                    actionOnNewLine = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.2f ||
+                        (data.visuals.actionLabel?.length ?: 0) > 4,
                     shape = RoundedCornerShape(20.dp),
                     containerColor = if (error) colors.errorContainer else colors.inverseSurface,
                     contentColor = if (error) colors.onErrorContainer else colors.inverseOnSurface,
