@@ -58,19 +58,13 @@ android {
                 signingConfig = signingConfigs.getByName("release")
             }
         }
-        val glassLab = create("glassLab") {
+        create("glassLab") {
             initWith(getByName("release"))
             applicationIdSuffix = ".glasslab"
             versionNameSuffix = "-glass-lab"
             signingConfig = signingConfigs.getByName("debug")
             matchingFallbacks += "release"
             buildConfigField("boolean", "GLASS_LAB", "true")
-        }
-        create("editorPreview") {
-            initWith(glassLab)
-            applicationIdSuffix = ".editorpreview"
-            versionNameSuffix = "-editor-preview-optimized"
-            matchingFallbacks += "release"
         }
     }
 

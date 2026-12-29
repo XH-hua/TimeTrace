@@ -29,7 +29,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 @OptIn(FlowPreview::class)
-class NoteEditorViewModel(
+internal class NoteEditorViewModel(
     private val noteRepository: NoteRepository,
     private val todoRepository: TodoRepository,
     private val tagRepository: TagRepository,
@@ -42,13 +42,14 @@ class NoteEditorViewModel(
      * read from the database.
      */
     initialFolderId: String? = null
-) : ViewModel() {
+) : ViewModel(), EditorModel {
 
     /**
      * A brand new memo gets an id straight away but is only written to the database on
      * the first non-empty autosave, so leaving the editor without typing leaves no junk.
      */
     private val id: String = noteId ?: Ids.newId()
+    override val preferenceId = noteId
     private val isNew: Boolean = noteId == null
 
     private val _title = MutableStateFlow("")
@@ -64,21 +65,21 @@ class NoteEditorViewModel(
     private val _createdAt = MutableStateFlow(System.currentTimeMillis())
     private val _updatedAt = MutableStateFlow(System.currentTimeMillis())
 
-    val title: StateFlow<String> = _title.asStateFlow()
-    val content: StateFlow<String> = _content.asStateFlow()
-    val isPinned: StateFlow<Boolean> = _isPinned.asStateFlow()
-    val isArchived: StateFlow<Boolean> = _isArchived.asStateFlow()
-    val color: StateFlow<NoteColor> = _color.asStateFlow()
+    override val title: StateFlow<String> = _title.asStateFlow()
+    override val content: StateFlow<String> = _content.asStateFlow()
+    override val isPinned: StateFlow<Boolean> = _isPinned.asStateFlow()
+    override val isArchived: StateFlow<Boolean> = _isArchived.asStateFlow()
+    override val color: StateFlow<NoteColor> = _color.asStateFlow()
     val tags: StateFlow<List<Tag>> = _tags.asStateFlow()
-    val saveState: StateFlow<SaveState> = _saveState.asStateFlow()
-    val createdAt: StateFlow<Long> = _createdAt.asStateFlow()
-    val updatedAt: StateFlow<Long> = _updatedAt.asStateFlow()
+    override val saveState: StateFlow<SaveState> = _saveState.asStateFlow()
+    override val createdAt: StateFlow<Long> = _createdAt.asStateFlow()
+    override val updatedAt: StateFlow<Long> = _updatedAt.asStateFlow()
 
     private val _folders = MutableStateFlow<List<Folder>>(emptyList())
-    val folders: StateFlow<List<Folder>> = _folders.asStateFlow()
+    override val folders: StateFlow<List<Folder>> = _folders.asStateFlow()
 
     private val _folderId = MutableStateFlow(initialFolderId)
-    val folderId: StateFlow<String?> = _folderId.asStateFlow()
+    override val folderId: StateFlow<String?> = _folderId.asStateFlow()
 
     /** Fallback for a brand-new note; the live value is [_createdAt]. */
     private var initialCreatedAt = System.currentTimeMillis()
@@ -137,11 +138,11 @@ class NoteEditorViewModel(
         }
     }
 
-    fun onTitleChange(value: String) { _title.value = value }
+    override fun onTitleChange(value: String) { _title.value = value }
 
-    fun onContentChange(value: String) { _content.value = value }
+    override fun onContentChange(value: String) { _content.value = value }
 
-    fun togglePin() {
+    override fun togglePin() {
         _isPinned.value = !_isPinned.value
         viewModelScope.launch { noteRepository.togglePin(id) }
     }
@@ -154,16 +155,16 @@ class NoteEditorViewModel(
      * its first non-empty autosave) the update hits zero rows on purpose: the pending
      * draft already carries the folder and the first autosave creates the row with it.
      */
-    fun setFolder(folderId: String?) {
+    override fun setFolder(folderId: String?) {
         _folderId.value = folderId
         viewModelScope.launch { noteRepository.setFolder(id, folderId) }
     }
 
-    fun setColor(color: NoteColor) {
+    override fun setColor(color: NoteColor) {
         _color.value = color
     }
 
-    fun setArchived(archived: Boolean) {
+    override fun setArchived(archived: Boolean) {
         _isArchived.value = archived
         viewModelScope.launch { noteRepository.setArchived(id, archived) }
     }
@@ -178,11 +179,11 @@ class NoteEditorViewModel(
         _tags.value = _tags.value.filterNot { it.name == name }
     }
 
-    fun flush(onSaved: () -> Unit = {}) = viewModelScope.launch {
+    override fun flush(onSaved: () -> Unit) = viewModelScope.launch {
         if (saveAttempt { ensurePersisted() }) onSaved()
     }
 
-    fun delete(onDeleted: () -> Unit) = viewModelScope.launch {
+    override fun delete(onDeleted: () -> Unit) = viewModelScope.launch {
         if (saveAttempt {
             writes.withLock {
                 persistCurrentDraft()
@@ -193,10 +194,10 @@ class NoteEditorViewModel(
     }
 
     /** 一键转为待办 from the memo screen. */
-    fun convertToTodo(onCreated: (String) -> Unit) = viewModelScope.launch {
+    fun convertToTodo(firstLine: Boolean, onCreated: (String) -> Unit) = viewModelScope.launch {
         if (!saveAttempt { ensurePersisted() }) return@launch
         val todoId = todoRepository.create(
-            title = _title.value.ifBlank { "无标题" },
+            title = todoTitle(_title.value, _content.value, firstLine),
             date = com.timetrace.core.data.util.TimeUtils.today(),
             note = _content.value
         )
@@ -278,5 +279,4 @@ class NoteEditorViewModel(
         val folderId: String?
     )
 
-    enum class SaveState { IDLE, SAVING, SAVED, FAILED }
 }

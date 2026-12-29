@@ -3650,3 +3650,13 @@ API 36 的 1.6 倍字号复测显示，仅缩短编辑框仍会因为末尾留�
 - 离线运行 testDebugUnitTest、:app:compileDebugAndroidTestKotlin、:app:assembleEditorPreview。180 项 JVM 测试（app 15、core-data 79、core-ui 13、feature-note 55、feature-sync 18）全部通过，0 失败、0 跳过；Android 设备测试源码编译通过，未运行、未安装真机或模拟器。
 - 本地独立试用包 dist/TimeTrace-0.9.9.4-editor-lists-preview.apk，包名 com.timetrace.app.editorpreview，版本 51 / 0.9.9.4-editor-preview-optimized，2,473,740 B；SHA-256 5B003030CE2B3AE78469D0833F6D6F3EBF14A42066710797E20BCA1FCCDC0D19；APK v2 签名及 16 KiB 对齐校验通过。
 - 待真实设备验收：多级清单、光标/输入法、分割线点选与删除、窄屏和大字号、六格浮动工具拖动与收起、浏览态点勾选时键盘保持、重启保存和撤销重做。独立 codex/editor-lists 分支，不合并主分支、不推送、不公开发布。
+
+## 80. dev 公私编辑器整合与唯一 GlassLab 试用包（2026-12-29）
+
+测试开发统一到 `dev`（基线 `795287e`）。移除重复的 editorPreview，唯一优化测试任务为 `:app:assembleGlassLab`，沿用独立包名、R8、资源压缩和 debug 签名。未构建正式 APK，版本与 dist 保持原样。
+
+- 按 D3–D12 复用阶段备份的模型、仓库、混合块与历史，在基线的 NoteEditorScreen 中提取 EditorCore。透明顶栏保留独立悬浮胶囊和可透传触摸的间隙。NoteOverflowMenu 保持编辑时的键盘，私密菜单使用安全窗口。复制全文输出 Markdown，私密剪贴板标为敏感。
+- 顶栏、液态双胶囊底栏、键盘水滴及列表子胶囊共用正文 topBackdrop。液态模式下末尾留底栏高加 8dp，其他风格沿用裁剪。二位水滴保留拖动吸附、弹性及外滑和下滑收起，长按列表可切换三种单级列表，当前编辑会话默认勾选清单，另一位插入分割线。
+- 正文按块转换搜索与公开阅读偏移，支持末尾续写、打字机和整篇撤销。沿用基线 900ms 合并窗口，结束组合输入保留文字。公开标签换行，转待办使用 todoTitle。
+- 私密页不写阅读位置与只读偏好，禁止标签和转待办。保留安全窗口、取消私密确认和隐私回收站提示。返回和 Activity ON_STOP 先结算输入，仓库 prepareSave 先加密再排队。锁定清空草稿并丢弃晚到的加载结果。
+- feature-note、core-data、app 三组 JVM 单测与 GlassLab 构建通过，aapt2 和 apksigner 核验通过。真机待验中文输入法、跨块光标、滚动取样、手势和后台上锁后重开。

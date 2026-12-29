@@ -20,18 +20,19 @@ import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.FormatIndentDecrease
-import androidx.compose.material.icons.automirrored.outlined.FormatIndentIncrease
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.semantics.selected
 import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
 import androidx.compose.material.icons.outlined.FormatListNumbered
 import androidx.compose.material.icons.outlined.CheckBox
 import androidx.compose.material.icons.outlined.HorizontalRule
-import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -41,7 +42,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -51,7 +51,6 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.timetrace.core.ui.theme.BackdropState
@@ -71,14 +70,16 @@ internal class NoteToolbarDock {
 
 private val CircleSize = 48.dp
 private val SlotSize = 48.dp
-private const val SlotCount = 6
+private const val SlotCount = 2
 private val EdgeMargin = 12.dp
 private val BottomMargin = 8.dp
 
 @Composable
 internal fun NoteKeyboardToolbar(
-    value: TextFieldValue,
-    onEdit: (TextFieldValue) -> Unit,
+    activeKind: ListKind?,
+    rememberedKind: ListKind,
+    onList: (ListKind) -> Unit,
+    onDivider: () -> Unit,
     expanded: Boolean,
     onExpandedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier.fillMaxSize(),
@@ -88,7 +89,7 @@ internal fun NoteKeyboardToolbar(
     val reduced = LocalMotion.current.reduced
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
-    val levels = value.noteListLevels()
+    var choosing by remember(expanded, activeKind) { mutableStateOf(false) }
 
     BoxWithConstraints(modifier = modifier) {
         val circlePx = with(density) { CircleSize.toPx() }
@@ -249,28 +250,39 @@ internal fun NoteKeyboardToolbar(
                             },
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        ToolSlot(Icons.Outlined.CheckBox, "勾选清单", true, slotWidth) {
-                            onEdit(value.changeNoteList(NoteListKind.CHECKLIST))
+                        ToolSlot(rememberedKind.icon, rememberedKind.label, slotWidth,
+                            active = activeKind == rememberedKind,
+                            onLongClick = { choosing = !choosing }) {
+                            choosing = false
+                            onList(rememberedKind)
                         }
-                        ToolSlot(Icons.AutoMirrored.Outlined.FormatListBulleted, "无序列表", true, slotWidth) {
-                            onEdit(value.changeNoteList(NoteListKind.BULLET))
+                        ToolSlot(Icons.Outlined.HorizontalRule, "分割线", slotWidth) {
+                            choosing = false
+                            onDivider()
                         }
-                        ToolSlot(Icons.Outlined.FormatListNumbered, "有序列表", true, slotWidth) {
-                            onEdit(value.changeNoteList(NoteListKind.NUMBERED))
-                        }
-                        ToolSlot(Icons.Outlined.HorizontalRule, "分割线", true, slotWidth) {
-                            onEdit(value.insertNoteDivider())
-                        }
-                        if (levels.isEmpty()) {
-                            ToolSlot(Icons.Outlined.TextFields, "富文本", false, slotWidth) {}
-                            ToolSlot(Icons.AutoMirrored.Outlined.FormatIndentIncrease, "增加缩进", false, slotWidth) {}
-                        } else {
-                            ToolSlot(Icons.AutoMirrored.Outlined.FormatIndentDecrease, "减少缩进", 2 in levels, slotWidth) {
-                                onEdit(value.indentNoteList(false))
-                            }
-                            ToolSlot(Icons.AutoMirrored.Outlined.FormatIndentIncrease, "增加缩进", 1 in levels, slotWidth) {
-                                onEdit(value.indentNoteList(true))
-                            }
+                    }
+                }
+            }
+        }
+        // A sibling in the same window keeps the IME, secure flag and backdrop coordinates.
+        if (expanded && choosing) {
+            val menuWidth = SlotSize * ListKind.entries.size
+            val menuPx = with(density) { menuWidth.toPx() }
+            NoteEditorCapsule(
+                liveBackdrop = liveBackdrop,
+                modifier = Modifier.offset {
+                    val anchor = if (dock.right) posX.value + circlePx - menuPx else posX.value
+                    val step = circlePx + bottomPx
+                    val y = if (posY.value >= step) posY.value - step else posY.value + step
+                    IntOffset(anchor.coerceIn(0f, (maxW - menuPx).coerceAtLeast(0f)).roundToInt(),
+                        y.coerceIn(0f, maxY).roundToInt())
+                }
+            ) {
+                Row {
+                    ListKind.entries.forEach { kind ->
+                        ToolSlot(kind.icon, kind.label, SlotSize, active = kind == rememberedKind) {
+                            choosing = false
+                            onList(kind)
                         }
                     }
                 }
@@ -279,29 +291,41 @@ internal fun NoteKeyboardToolbar(
     }
 }
 
+private val ListKind.icon get() = when (this) {
+    ListKind.CHECK -> Icons.Outlined.CheckBox
+    ListKind.BULLET -> Icons.AutoMirrored.Outlined.FormatListBulleted
+    ListKind.ORDERED -> Icons.Outlined.FormatListNumbered
+}
+private val ListKind.label get() = when (this) {
+    ListKind.CHECK -> "勾选清单"
+    ListKind.BULLET -> "无序列表"
+    ListKind.ORDERED -> "有序列表"
+}
+
 @Composable
 private fun ToolSlot(
     icon: ImageVector,
     description: String,
-    enabled: Boolean,
     slotWidth: androidx.compose.ui.unit.Dp,
+    active: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     Box(
         modifier = Modifier
             .width(slotWidth).height(SlotSize)
-            .alpha(if (enabled) 1f else 0.38f)
-            .clickable(
-                enabled = enabled,
+            .then(if (active) Modifier.background(MaterialTheme.colorScheme.primaryContainer, CircleShape) else Modifier)
+            .combinedClickable(
+                onLongClick = onLongClick,
+                onLongClickLabel = if (onLongClick != null) "选择列表类型" else null,
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = onClick,
             )
-            .semantics { contentDescription = description },
+            .semantics { contentDescription = description; selected = active },
         contentAlignment = Alignment.Center,
     ) {
-        CompositionLocalProvider(LocalContentColor provides LocalContentColor.current) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp).wrapContentSize())
-        }
+        Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp).wrapContentSize(),
+            tint = if (active) MaterialTheme.colorScheme.onPrimaryContainer else LocalContentColor.current)
     }
 }

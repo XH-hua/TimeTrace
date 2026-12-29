@@ -1,47 +1,28 @@
 package com.timetrace.feature.note
 
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.os.PersistableBundle
 import androidx.activity.compose.BackHandler
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Column
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.text.font.FontFamily
-import kotlinx.coroutines.delay
-import java.io.IOException
-import kotlin.math.roundToInt
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.hideFromAccessibility
-import androidx.compose.ui.text.style.LineHeightStyle
-import androidx.compose.ui.unit.sp
-import com.timetrace.core.ui.theme.LocalMotion
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.isImeVisible
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -50,24 +31,20 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.type
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarResult
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.Redo
+import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Archive
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.KeyboardArrowUp
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Unarchive
@@ -79,45 +56,65 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.runtime.withFrameNanos
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.material.icons.outlined.KeyboardArrowUp
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.automirrored.outlined.Undo
-import androidx.compose.material.icons.automirrored.outlined.Redo
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material3.TextButton
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.runtime.Composable
-import kotlinx.coroutines.launch
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.timetrace.core.data.model.NoteColor
-import com.timetrace.core.data.model.Folder
 import com.timetrace.core.data.repository.FolderRepository
 import com.timetrace.core.data.repository.NoteRepository
 import com.timetrace.core.data.repository.TagRepository
@@ -128,13 +125,18 @@ import com.timetrace.core.data.settings.SettingsRepository
 import com.timetrace.core.data.util.TimeUtils
 import com.timetrace.core.ui.components.ConfirmDialog
 import com.timetrace.core.ui.components.TagChip
+import com.timetrace.core.ui.theme.LocalMotion
 import com.timetrace.core.ui.theme.LocalVisualCapabilities
 import com.timetrace.core.ui.theme.LocalVisualSpec
+import com.timetrace.core.ui.theme.NoteColorMarks
 import com.timetrace.core.ui.theme.VisualStyle
 import com.timetrace.core.ui.theme.backdropSource
 import com.timetrace.core.ui.theme.rememberBackdropState
-import com.timetrace.core.ui.theme.NoteColorMarks
 import com.timetrace.core.ui.util.rememberViewModel
+import java.io.IOException
+import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -160,12 +162,30 @@ fun NoteEditorScreen(
             initialFolderId
         )
     }
+    val ready by viewModel.ready.collectAsStateWithLifecycle()
+    EditorCore(viewModel, settingsRepository, ready, onBack, searchBodyOffset, onTodoCreated)
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun EditorCore(
+    viewModel: EditorModel,
+    settingsRepository: SettingsRepository,
+    ready: Boolean,
+    onBack: () -> Unit,
+    searchBodyOffset: Int? = null,
+    onTodoCreated: (String) -> Unit = {}
+) {
+    val publicEditor = viewModel as? NoteEditorViewModel
+    val privateEditor = viewModel as? PrivateEditorViewModel
+    val noteId = viewModel.preferenceId
+    val context = LocalContext.current
     val title by viewModel.title.collectAsStateWithLifecycle()
     val content by viewModel.content.collectAsStateWithLifecycle()
     val isPinned by viewModel.isPinned.collectAsStateWithLifecycle()
     val isArchived by viewModel.isArchived.collectAsStateWithLifecycle()
     val color by viewModel.color.collectAsStateWithLifecycle()
-    val tags by viewModel.tags.collectAsStateWithLifecycle()
+    val tags = publicEditor?.tags?.collectAsStateWithLifecycle()?.value.orEmpty()
     val saveState by viewModel.saveState.collectAsStateWithLifecycle()
     val folders by viewModel.folders.collectAsStateWithLifecycle()
     val folderId by viewModel.folderId.collectAsStateWithLifecycle()
@@ -173,25 +193,35 @@ fun NoteEditorScreen(
     val updatedAt by viewModel.updatedAt.collectAsStateWithLifecycle()
     val preferences by settingsRepository.settings.collectAsStateWithLifecycle(initialValue = null)
     val settings = preferences ?: AppSettings()
-    val ready by viewModel.ready.collectAsStateWithLifecycle()
     val readOnly = noteId != null && (preferences == null || noteId in settings.readOnlyNoteIds)
-    val firstLineTitle = settings.firstLineAsTitle && title.isEmpty()
     val focusManager = LocalFocusManager.current
-    val bodyFocus = remember { FocusRequester() }
+    val measures = remember { BodyMeasures() }
     val titleFocus = remember { FocusRequester() }
     var editing by remember { mutableStateOf(false) }
     var titleExpanded by remember { mutableStateOf(false) }
     val imeVisible = WindowInsets.isImeVisible
     var imeWasVisible by remember { mutableStateOf(false) }
-    val history = remember(noteId, ready) { NoteEditHistory(title, content) }
+    val history = remember(viewModel, ready) { NoteEditHistory(viewModel.title.value, viewModel.content.value) }
+    val firstLineTitle = settings.firstLineAsTitle && history.fields.title.text.isEmpty()
+    fun applyHistory() {
+        val fields = history.fields
+        if (ready && !readOnly && fields.title.composition == null && fields.composition == null) {
+            viewModel.onTitleChange(fields.title.text)
+            viewModel.onContentChange(fields.source)
+        }
+    }
+    fun finishInput() {
+        history.finishEditing()
+        applyHistory()
+    }
+    var focusRequest by remember { mutableIntStateOf(0) }
+    fun requestField() { focusRequest++ }
     LaunchedEffect(imeVisible) {
         if (imeVisible) {
             imeWasVisible = true
         } else if (imeWasVisible) {
             imeWasVisible = false
-            history.finishComposition()
-            applyHistoryToModel(history, viewModel)
-            history.breakGroup()
+            finishInput()
             focusManager.clearFocus()
             editing = false
             titleExpanded = false
@@ -200,12 +230,22 @@ fun NoteEditorScreen(
     val keyboard = LocalSoftwareKeyboardController.current
     val scope = rememberCoroutineScope()
     var focusRequested by rememberSaveable(noteId) { mutableStateOf(false) }
-    LaunchedEffect(noteId, preferences != null) {
-        if (noteId == null && preferences != null && !focusRequested) {
+    LaunchedEffect(focusRequest) {
+        if (focusRequest == 0 || readOnly || !ready) return@LaunchedEffect
+        val target = history.fields
+        withFrameNanos { }
+        if (target.inTitle != history.fields.inTitle || target.doc.current.id != history.fields.doc.current.id)
+            return@LaunchedEffect
+        if (target.inTitle) {
+            if (firstLineTitle || !editing) return@LaunchedEffect
+            titleFocus.requestFocus()
+        } else measures.rows[target.doc.current.id]?.requester?.requestFocus()
+        keyboard?.show()
+    }
+    LaunchedEffect(noteId, preferences != null, ready) {
+        if (publicEditor != null && noteId == null && ready && preferences != null && !focusRequested) {
             focusRequested = true
-            withFrameNanos { }
-            bodyFocus.requestFocus()
-            keyboard?.show()
+            requestField()
         }
     }
     val bodyLayout = settings.noteBodyLayout
@@ -222,23 +262,17 @@ fun NoteEditorScreen(
     val density = LocalDensity.current
     val titleStyle = MaterialTheme.typography.headlineSmall
     val titleSpan = titleStyle.toSpanStyle().copy(fontFamily = titleStyle.fontFamily ?: FontFamily.Default)
-    val listBodyColor = MaterialTheme.colorScheme.onSurface
-    val presentation = remember(titleSpan, firstLineTitle, listBodyColor, bodyLayout.fontSizeSp) {
-        NoteListPresentation(
-            if (firstLineTitle) titleSpan else null,
-            listBodyColor,
-            bodyLayout.fontSizeSp.sp
-        )
-    }
-
-    fun applyHistory() {
-        applyHistoryToModel(history, viewModel)
+    val presentation = remember(titleSpan, firstLineTitle) {
+        if (!firstLineTitle) VisualTransformation.None else VisualTransformation { text ->
+            TransformedText(buildAnnotatedString {
+                append(text)
+                addStyle(titleSpan, 0, text.text.substringBefore('\n').length)
+            }, OffsetMapping.Identity)
+        }
     }
 
     val done: () -> Unit = {
-        history.finishComposition()
-        history.breakGroup()
-        applyHistory()
+        finishInput()
         viewModel.flush {
             focusManager.clearFocus()
             keyboard?.hide()
@@ -259,7 +293,8 @@ fun NoteEditorScreen(
     var confirmDelete by remember { mutableStateOf(false) }
     var tagInput by remember { mutableStateOf("") }
 
-    val scroll = rememberScrollState()
+    var confirmMakePublic by remember { mutableStateOf(false) }
+    val scroll = if (privateEditor != null) remember { ScrollState(0) } else rememberScrollState()
     var bodyFocused by remember { mutableStateOf(false) }
     val showKeyboardToolbar = editing && imeVisible && bodyFocused && ready && !readOnly
     var toolbarExpanded by remember(noteId) { mutableStateOf(false) }
@@ -293,52 +328,47 @@ fun NoteEditorScreen(
             (if (settings.noteTypewriter) viewportHeight * 0.5f else 2f * lineHeightPx).toDp()
     }
     val saveMessages = remember { SnackbarHostState() }
+    LaunchedEffect(privateEditor) {
+        privateEditor?.messages?.collect { saveMessages.showSnackbar(it) }
+    }
     LaunchedEffect(saveState) {
         when (saveState) {
-            NoteEditorViewModel.SaveState.FAILED -> {
+            SaveState.FAILED -> {
                 val action = saveMessages.showSnackbar("保存失败，修改仍在编辑器中", "重试", duration = SnackbarDuration.Indefinite)
                 if (action == SnackbarResult.ActionPerformed) viewModel.flush()
             }
-            NoteEditorViewModel.SaveState.SAVING -> saveMessages.showSnackbar("保存中…", duration = SnackbarDuration.Indefinite)
-            NoteEditorViewModel.SaveState.SAVED -> saveMessages.showSnackbar("已保存", duration = SnackbarDuration.Short)
-            NoteEditorViewModel.SaveState.IDLE -> Unit
+            SaveState.SAVING -> saveMessages.showSnackbar("保存中…", duration = SnackbarDuration.Indefinite)
+            SaveState.SAVED -> saveMessages.showSnackbar("已保存", duration = SnackbarDuration.Short)
+            SaveState.IDLE -> Unit
         }
     }
     var viewportTop by remember { mutableStateOf(Float.NaN) }
     var bodyTopInContent by remember { mutableStateOf(Float.NaN) }
     val topBarHeight = with(density) { 64.dp.toPx() }
-    var bodyMetrics by remember { mutableStateOf<TextLayoutResult?>(null) }
+    var naturalBodyPx by remember { mutableIntStateOf(0) }
+    val doc = history.fields.doc
     val fittingBody = bodyFocused && editing && !readOnly
     val bodyBudgetPx = (viewportHeight - (bodyTopInContent - viewportTop))
         .takeIf { it.isFinite() }?.toInt()?.coerceAtLeast(0) ?: 0
     val spacerBasePx = with(density) { (12.dp + toolbarSpace).roundToPx() }
     val desiredTailPx = with(density) { inputTail.roundToPx() }
-    val naturalBodyPx = bodyMetrics?.let { layout ->
-        kotlin.math.ceil(layout.getLineBottom(layout.lineCount - 1)).toInt()
-    }
-    val tailPx = if (fittingBody && !settings.noteTypewriter && naturalBodyPx != null &&
+    val tailPx = if (fittingBody && !settings.noteTypewriter && naturalBodyPx > 0 &&
         naturalBodyPx <= bodyBudgetPx - spacerBasePx) {
         minOf(desiredTailPx, bodyBudgetPx - spacerBasePx - naturalBodyPx)
     } else desiredTailPx
 
     val toolbarDock = remember(noteId) { NoteToolbarDock() }
-    fun applyBodyToolEdit(
-        revealCaret: Boolean = true,
-        transform: (TextFieldValue) -> TextFieldValue
-    ) {
-        if (!readOnly && ready && history.fields.body.composition == null) {
-            val before = history.fields.body
-            val after = transform(before)
-            if (after != before) {
-                history.breakGroup()
-                history.updateBody(after)
-                history.breakGroup()
-                if (after.text != before.text) {
-                    viewModel.onContentChange(after.text)
-                    if (revealCaret && after.selection.collapsed) bodyInputChange++
-                }
-            }
-        }
+    var rememberedKind by remember(viewModel) { mutableStateOf(ListKind.CHECK) }
+    fun bodyChanged(refocus: Boolean, reveal: Boolean) {
+        applyHistory()
+        if (refocus) requestField()
+        if (reveal) bodyInputChange++
+    }
+    fun applyBodyToolEdit(action: BlockDoc.() -> BlockDoc) {
+        if (!ready || readOnly) return
+        toolbarAutoExpanded = false
+        history.transform(action)
+        bodyChanged(true, true)
     }
 
     var restoredPosition by remember(noteId, searchBodyOffset) { mutableStateOf(noteId == null) }
@@ -347,23 +377,24 @@ fun NoteEditorScreen(
     val hasGeometry = viewportTop.isFinite() && bodyTopInContent.isFinite()
     val longEnough = scroll.maxValue != Int.MAX_VALUE &&
         scroll.maxValue > with(density) { 56.dp.toPx() }
-    val layoutMatches = bodyMetrics?.layoutInput?.text?.text?.length == content.length
+    val layoutMatches = history.fields.source == content && measures.ready(doc)
     LaunchedEffect(bodyInputChange) {
-        if (bodyInputChange == 0 || !imeVisible || !bodyFocused || readOnly || scroll.isScrollInProgress) {
+        if (bodyInputChange == 0 || !imeVisible || readOnly || scroll.isScrollInProgress) {
             return@LaunchedEffect
         }
         withFrameNanos { }
         val value = history.fields.body
-        val layout = bodyMetrics ?: return@LaunchedEffect
-        if (!value.selection.collapsed || layout.layoutInput.text.text.length != value.text.length ||
-            scroll.isScrollInProgress || !bodyTopInContent.isFinite() || !viewportTop.isFinite()) return@LaunchedEffect
+        val row = measures.rows[history.fields.doc.current.id] ?: return@LaunchedEffect
+        val layout = row.layout ?: return@LaunchedEffect
+        if (!value.selection.collapsed || layout.layoutInput.text.text != value.text ||
+            scroll.isScrollInProgress || !row.top.isFinite() || !viewportTop.isFinite()) return@LaunchedEffect
         val caret = layout.getCursorRect(value.selection.start)
         val target = if (settings.noteTypewriter) {
-            bodyTopInContent - viewportTop + caret.center.y - (viewportHeight + topBarHeight) / 2
+            row.top - viewportTop + caret.center.y - (viewportHeight + topBarHeight) / 2
         } else {
             val lowerLimit = viewportHeight - 2f * lineHeightPx - with(density) { toolbarSpace.toPx() }
             if (lowerLimit <= topBarHeight) return@LaunchedEffect
-            maxOf(scroll.value.toFloat(), bodyTopInContent - viewportTop + caret.bottom - lowerLimit)
+            maxOf(scroll.value.toFloat(), row.top - viewportTop + caret.bottom - lowerLimit)
         }
         val destination = target.roundToInt().coerceIn(0, scroll.maxValue)
         if (kotlin.math.abs(destination - scroll.value) >= with(density) { 4.dp.toPx() }) {
@@ -383,10 +414,9 @@ fun NoteEditorScreen(
                 null
             }
         }
-        val layout = bodyMetrics
-        val destination = if (layout != null && requested != null && requested > 0 && requested in content.indices) {
-            val line = layout.getLineForOffset(requested)
-            (bodyTopInContent - viewportTop - topBarHeight + layout.getLineTop(line)).roundToInt()
+        val destination = if (requested != null && requested > 0 && requested in content.indices &&
+            history.fields.doc === doc && measures.ready(doc)) {
+            (measures.topAt(doc.atSource(content, requested)) - viewportTop - topBarHeight).roundToInt()
         } else 0
         if (readingChange == 0 && !editing) scroll.scrollTo(destination.coerceIn(0, scroll.maxValue))
         restoredPosition = true
@@ -419,12 +449,9 @@ fun NoteEditorScreen(
         val id = noteId ?: return
         if (!restoredPosition || readingChange == savedChange) return
         val change = readingChange
-        val layout = bodyMetrics
-        val position = if (longEnough && scroll.value > 0 && hasGeometry && layoutMatches && layout != null) {
+        val position = if (longEnough && scroll.value > 0 && hasGeometry && layoutMatches) {
             val visibleTop = viewportTop + if (hideChrome) 0f else topBarHeight
-            val y = (visibleTop + scroll.value - bodyTopInContent).coerceAtLeast(0f)
-            val firstLine = layout.getLineForVerticalPosition(y)
-            NoteReadingPosition.capture(content, layout.getLineStart(firstLine))
+            NoteReadingPosition.capture(content, measures.visibleOffset(doc, content, visibleTop + scroll.value))
         } else null
         try {
             settingsRepository.setReadingPosition(id, position?.encode())
@@ -443,8 +470,7 @@ fun NoteEditorScreen(
 
     val saveAndReturn: () -> Unit = {
         if (ready && !readOnly) {
-            history.finishComposition()
-            applyHistory()
+            finishInput()
         }
         scope.launch {
             saveReadingPosition()
@@ -452,9 +478,13 @@ fun NoteEditorScreen(
         }
     }
     BackHandler(onBack = saveAndReturn)
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
-        scope.launch { saveReadingPosition() }
+    // Observe the Activity directly for private notes so sealing precedes VaultAutoLock.
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    val stopOwner = if (privateEditor != null) findActivity(context) as? androidx.lifecycle.LifecycleOwner else null
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP, lifecycleOwner = stopOwner ?: owner) {
+        finishInput()
         viewModel.flush()
+        scope.launch { saveReadingPosition() }
     }
 
     val motion = LocalMotion.current
@@ -468,6 +498,7 @@ fun NoteEditorScreen(
     val menuItems = listOfNotNull(
         noteId?.takeIf { preferences != null && ready }?.let { id ->
             NoteMenuItem(if (readOnly) "解除只读" else "锁定为只读", Icons.Outlined.Lock) {
+                finishInput()
                 focusManager.clearFocus()
                 keyboard?.hide()
                 editing = false
@@ -477,20 +508,37 @@ fun NoteEditorScreen(
                 }
             }
         },
-        NoteMenuItem("添加标签", Icons.Outlined.Add) { showTagDialog = true },
+        publicEditor?.let { NoteMenuItem("添加标签", Icons.Outlined.Add) { showTagDialog = true } },
+        NoteMenuItem("复制全文", Icons.Outlined.ContentCopy) {
+            val fields = history.fields
+            val text = listOf(fields.title.text, fields.source).filter { it.isNotEmpty() }.joinToString("\n")
+            val clip = ClipData.newPlainText("备忘录", text)
+            if (privateEditor != null) {
+                clip.description.extras = PersistableBundle().apply {
+                    putBoolean("android.content.extra.IS_SENSITIVE", true)
+                }
+            }
+            context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(clip)
+        },
         NoteMenuItem("移动到文件夹", Icons.Outlined.Folder) { showFolderPicker = true },
         NoteMenuItem(if (isArchived) "取消归档" else "归档", if (isArchived) Icons.Outlined.Unarchive else Icons.Outlined.Archive) {
             viewModel.setArchived(!isArchived)
         },
-        NoteMenuItem("转为待办", Icons.Outlined.Add) {
-            viewModel.convertToTodo { todoId -> onTodoCreated(todoId) }
+        publicEditor?.let { editor ->
+            NoteMenuItem("转为待办", Icons.Outlined.Add) {
+                finishInput()
+                editor.convertToTodo(settings.firstLineAsTitle, onTodoCreated)
+            }
+        },
+        privateEditor?.let {
+            NoteMenuItem("取消私密", Icons.Outlined.Lock, destructive = true) { confirmMakePublic = true }
         },
         NoteMenuItem("移入回收站", Icons.Outlined.Delete, destructive = true) { confirmDelete = true }
     )
 
     val liveTopGlass = LocalVisualSpec.current.style == VisualStyle.LIQUID_GLASS &&
         LocalVisualCapabilities.current.liquidGlass
-    val topBackdrop = rememberBackdropState()
+    val topBackdrop = rememberBackdropState().takeIf { liveTopGlass }
     Scaffold(
         snackbarHost = { SnackbarHost(saveMessages, Modifier.imePadding().padding(bottom = toolbarSpace)) }
     ) { padding ->
@@ -502,16 +550,16 @@ fun NoteEditorScreen(
             // Only the paper and scrollable content are recorded. Glass and controls
             // are drawn as siblings above it, never inside their own source layer.
             Box(Modifier.fillMaxSize().then(
-                if (liveTopGlass && (visibility > 0f || showKeyboardToolbar)) Modifier.backdropSource(topBackdrop) else Modifier
+                if (topBackdrop != null && (visibility > 0f || showKeyboardToolbar)) Modifier.backdropSource(topBackdrop) else Modifier
             ).background(MaterialTheme.colorScheme.background)) {
             Column(
                 modifier = Modifier.fillMaxSize().imePadding()
                     .onSizeChanged { viewportHeight = it.height }.nestedScroll(readingScroll)
-                    .drawWithContent {
+                    .then(if (liveTopGlass) Modifier else Modifier.drawWithContent {
                         val bottom = (size.height - (if (imeVisible) 0 else footerHeight) * visibility)
                             .coerceIn(0f, size.height)
                         clipRect(bottom = bottom) { this@drawWithContent.drawContent() }
-                    }
+                    })
                     .verticalScroll(scroll).padding(horizontal = bodyLayout.horizontalPaddingDp.dp)
             ) {
             Spacer(Modifier.height(64.dp))
@@ -535,17 +583,17 @@ fun NoteEditorScreen(
                 Spacer(Modifier.height(8.dp))
             }
 
-            if (tags.isNotEmpty()) {
-                Row(
+            if (publicEditor != null && tags.isNotEmpty()) {
+                FlowRow(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     tags.forEach { tag ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             TagChip(text = tag.name)
                             IconButton(
-                                onClick = { viewModel.removeTag(tag.name) },
+                                onClick = { publicEditor.removeTag(tag.name) },
                                 modifier = Modifier.size(24.dp)
                             ) {
                                 Icon(
@@ -566,9 +614,8 @@ fun NoteEditorScreen(
             }
             fun focusBody() {
                 if (!readOnly && ready && history.fields.title.composition == null) {
-                    history.breakGroup()
-                    bodyFocus.requestFocus()
-                    keyboard?.show()
+                    history.selectBlock(0)
+                    requestField()
                 }
             }
 
@@ -579,7 +626,7 @@ fun NoteEditorScreen(
                 readOnly = readOnly || !ready,
                 onValueChange = {
                     history.updateTitle(it)
-                    if (it.composition == null) viewModel.onTitleChange(it.text)
+                    applyHistory()
                 },
                 textStyle = MaterialTheme.typography.headlineSmall.copy(
                     color = MaterialTheme.colorScheme.onSurface
@@ -593,13 +640,14 @@ fun NoteEditorScreen(
                     } else false
                 }.onFocusChanged {
                     if (it.isFocused && !readOnly && ready) {
-                        history.breakGroup()
+                        history.selectTitle()
+                        applyHistory()
                         titleExpanded = true
                         editing = true
                     }
                 },
                 decorationBox = { inner ->
-                    if (title.isEmpty()) {
+                    if (history.fields.title.text.isEmpty()) {
                         Text(
                             text = "标题",
                             style = MaterialTheme.typography.headlineSmall,
@@ -628,97 +676,36 @@ fun NoteEditorScreen(
 
             Spacer(Modifier.height(12.dp))
 
-            BasicTextField(
-                value = history.fields.body,
-                onTextLayout = { bodyMetrics = it },
-                readOnly = readOnly || !ready,
-                visualTransformation = presentation,
-                onValueChange = { input ->
-                    if (!readOnly && ready) {
-                        val before = history.fields.body
-                        val value = applyNoteInput(before, input)
-                        val structural = value.text != input.text
-                        if (structural) history.breakGroup()
-                        history.updateBody(value)
-                        if (structural) history.breakGroup()
-                        val changed = value.text != before.text
-                        if (changed && value.selection.collapsed) bodyInputChange++
-                        if (value.composition == null) viewModel.onContentChange(value.text)
-                    } else {
-                        // Reading/locked notes still support native text selection.
-                        history.updateBody(history.fields.body.copy(selection = input.selection))
-                    }
-                },
-                textStyle = bodyStyle,
-                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .onGloballyPositioned {
-                        bodyTopInContent = it.localToRoot(Offset.Zero).y + scroll.value
-                    }
-                    .noteDividerLines({ bodyMetrics }, { history.fields.body }, listBodyColor.copy(alpha = 0.48f))
-                    .then(
-                        if (!readOnly && ready) Modifier.noteChecklistTap(
-                            key = history,
-                            isAllowed = { !readOnly && ready && !scroll.isScrollInProgress },
-                            value = { history.fields.body },
-                            layout = { bodyMetrics },
-                            scrollPosition = { scroll.value },
-                            onTap = { marker, expectedText ->
-                                val current = history.fields.body
-                                if (!scroll.isScrollInProgress && current.text == expectedText &&
-                                    current.composition == null
-                                ) applyBodyToolEdit(revealCaret = false) { it.toggleChecklistAt(marker) }
-                            },
-                            onDivider = { start, end ->
-                                if (!readOnly && ready && !scroll.isScrollInProgress) {
-                                    val current = history.fields.body
-                                    val last = current.text.length
-                                    history.breakGroup()
-                                    history.updateBody(
-                                        current.copy(
-                                            selection = androidx.compose.ui.text.TextRange(
-                                                start.coerceIn(0, last),
-                                                end.coerceIn(0, last)
-                                            ),
-                                            composition = null
-                                        )
-                                    )
-                                    editing = true
-                                    bodyFocus.requestFocus()
-                                    keyboard?.show()
-                                }
-                            }
-                        ) else Modifier
-                    )
-                    .focusRequester(bodyFocus)
-                    .onFocusChanged {
-                        bodyFocused = it.isFocused
-                        if (it.isFocused && !readOnly && ready) {
-                            history.breakGroup()
+            Column(Modifier.fillMaxWidth().onSizeChanged { naturalBodyPx = it.height }
+                .onGloballyPositioned { bodyTopInContent = it.localToRoot(Offset.Zero).y + scroll.value }) {
+                BlockEditorBody(
+                    history, measures, bodyStyle, presentation, readOnly || !ready, scroll,
+                    onFocus = { focused ->
+                        bodyFocused = focused
+                        if (focused && ready && !readOnly) {
                             editing = true
+                            applyHistory()
                         }
-                    }
-                    .defaultMinSize(minHeight = with(density) {
-                        if (fittingBody) {
-                            // The field and its trailing caret room share the same height budget.
-                            (bodyBudgetPx - spacerBasePx - tailPx).coerceAtLeast(0).toDp()
-                        } else {
-                            maxOf(320.dp, (viewportHeight - topBarHeight).coerceAtLeast(0f).toDp() - 100.dp)
-                        }
-                    }),
-                decorationBox = { inner ->
-                    if (content.isEmpty()) {
-                        Text(
-                            text = "开始记录…",
-                            style = bodyStyle,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
-                        )
-                    }
-                    inner()
-                }
-            )
-            Spacer(Modifier.height(12.dp + toolbarSpace + with(density) { (if (imeVisible) tailPx else footerHeight).toDp() }))
+                    },
+                    onChange = ::bodyChanged
+                )
+            }
+            val reserve = when {
+                imeVisible -> 12.dp + toolbarSpace + with(density) { tailPx.toDp() }
+                else -> with(density) { footerHeight.toDp() } + if (liveTopGlass) 8.dp else 12.dp
+            }
+            val blank = with(density) { (bodyBudgetPx - naturalBodyPx).coerceAtLeast(0).toDp() }
+            Spacer(Modifier.fillMaxWidth().height(maxOf(reserve, blank))
+                .clickable(
+                    enabled = ready && !readOnly,
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClickLabel = "从末尾续写"
+                ) {
+                    history.selectBlock(history.fields.doc.blocks.lastIndex)
+                    history.transform { endOfBody() }
+                    bodyChanged(true, true)
+                })
             }
             }
             // A transparent layout row only: it has no painted plate, divider, or
@@ -732,14 +719,13 @@ fun NoteEditorScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                val backdrop = if (liveTopGlass) topBackdrop else null
-                NoteEditorCapsule(liveBackdrop = backdrop) {
+                NoteEditorCapsule(liveBackdrop = topBackdrop) {
                     IconButton(onClick = saveAndReturn, enabled = !hideChrome) {
                         Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回")
                     }
                 }
                 if (!editing && longEnough) {
-                    NoteEditorCapsule(liveBackdrop = backdrop) {
+                    NoteEditorCapsule(liveBackdrop = topBackdrop) {
                         IconButton(enabled = !hideChrome, onClick = {
                             scope.launch {
                                 reader.reveal()
@@ -753,16 +739,16 @@ fun NoteEditorScreen(
                     }
                 }
                 Spacer(Modifier.weight(1f))
-                NoteEditorCapsule(liveBackdrop = backdrop) {
+                NoteEditorCapsule(liveBackdrop = topBackdrop) {
                     Row {
                         if (editing && imeVisible && !readOnly) {
-                            IconButton(enabled = !hideChrome && history.canUndo, onClick = { history.undo(); applyHistory() }) {
+                            IconButton(enabled = !hideChrome && history.canUndo, onClick = { history.undo(); bodyChanged(true, true) }) {
                                 Icon(Icons.AutoMirrored.Outlined.Undo, contentDescription = "撤销")
                             }
-                            IconButton(enabled = !hideChrome && history.canRedo, onClick = { history.redo(); applyHistory() }) {
+                            IconButton(enabled = !hideChrome && history.canRedo, onClick = { history.redo(); bodyChanged(true, true) }) {
                                 Icon(Icons.AutoMirrored.Outlined.Redo, contentDescription = "重做")
                             }
-                            IconButton(onClick = done, enabled = !hideChrome && saveState != NoteEditorViewModel.SaveState.SAVING) {
+                            IconButton(onClick = done, enabled = !hideChrome && saveState != SaveState.SAVING) {
                                 Icon(Icons.Outlined.Check, contentDescription = "完成")
                             }
                         } else {
@@ -784,29 +770,31 @@ fun NoteEditorScreen(
                         }
                     }
                 }
-                NoteEditorCapsule(liveBackdrop = backdrop) {
-                    NoteOverflowMenu(items = menuItems, enabled = !hideChrome, preserveIme = editing)
+                NoteEditorCapsule(liveBackdrop = topBackdrop) {
+                    NoteOverflowMenu(items = menuItems, enabled = !hideChrome, preserveIme = editing, secure = privateEditor != null)
                 }
             }
             if (showKeyboardToolbar) {
                 NoteKeyboardToolbar(
-                    liveBackdrop = if (liveTopGlass) topBackdrop else null,
-                    value = history.fields.body,
+                    liveBackdrop = topBackdrop,
+                    activeKind = doc.current.kind,
+                    rememberedKind = rememberedKind,
+                    onList = { kind ->
+                        rememberedKind = kind
+                        applyBodyToolEdit { toggleList(kind) }
+                    },
+                    onDivider = { applyBodyToolEdit { insertDivider() } },
                     expanded = toolbarExpanded,
                     onExpandedChange = {
                         toolbarExpanded = it
                         toolbarAutoExpanded = false
                         if (!it && !history.fields.body.selection.collapsed) toolbarManualCollapsed = true
                     },
-                    onEdit = { newValue ->
-                        toolbarAutoExpanded = false
-                        applyBodyToolEdit { newValue }
-                    },
                     dock = toolbarDock,
                     modifier = Modifier.fillMaxSize().imePadding().padding(top = 64.dp)
                 )
             }
-            if (!imeVisible) Box(
+            if (!imeVisible && visibility > 0f) Box(
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                     .onSizeChanged { footerHeight = it.height }
                     .then(chromeSemantics)
@@ -817,6 +805,7 @@ fun NoteEditorScreen(
                     .padding(horizontal = bodyLayout.horizontalPaddingDp.dp)
             ) {
                 NoteEditorFooter(
+                    liveBackdrop = topBackdrop,
                     folderName = currentFolderName,
                     title = title,
                     content = content,
@@ -827,7 +816,7 @@ fun NoteEditorScreen(
         }
     }
 
-    if (showTagDialog) {
+    if (showTagDialog && publicEditor != null) {
         AlertDialog(
             onDismissRequest = { showTagDialog = false },
             title = { Text("添加标签") },
@@ -841,7 +830,7 @@ fun NoteEditorScreen(
             },
             confirmButton = {
                 TextButton(onClick = {
-                    viewModel.addTag(tagInput)
+                    publicEditor.addTag(tagInput)
                     tagInput = ""
                     showTagDialog = false
                 }) { Text("添加") }
@@ -861,13 +850,28 @@ fun NoteEditorScreen(
         )
     }
 
-    if (confirmDelete) {
+    if (confirmMakePublic && privateEditor != null) {
         ConfirmDialog(
-            title = "移入回收站",
-            message = "这条备忘会被移到回收站，可以稍后恢复。",
-            confirmLabel = "移入回收站",
+            title = "取消私密",
+            message = "这条备忘会回到普通备忘列表，私密列表和隐私回收站里都不再有它。",
+            confirmLabel = "取消私密",
+            onConfirm = {
+                confirmMakePublic = false
+                finishInput()
+                privateEditor.makePublic(onBack)
+            },
+            onDismiss = { confirmMakePublic = false }
+        )
+    }
+    if (confirmDelete) {
+        val trash = if (privateEditor != null) "隐私回收站" else "回收站"
+        ConfirmDialog(
+            title = "移入$trash",
+            message = "这条备忘会被移到$trash，可以稍后恢复。",
+            confirmLabel = "移入$trash",
             onConfirm = {
                 confirmDelete = false
+                finishInput()
                 viewModel.delete(onBack)
             },
             onDismiss = { confirmDelete = false }
@@ -883,9 +887,3 @@ private fun noteDateLabel(display: NoteDateDisplay, createdAt: Long, updatedAt: 
         NoteDateDisplay.CREATED -> "创建于 " + TimeUtils.formatDateTime(createdAt)
         NoteDateDisplay.MODIFIED -> "修改于 " + TimeUtils.formatDateTime(updatedAt)
     }
-
-
-private fun applyHistoryToModel(history: NoteEditHistory, viewModel: NoteEditorViewModel) {
-    viewModel.onTitleChange(history.fields.title.text)
-    viewModel.onContentChange(history.fields.body.text)
-}
