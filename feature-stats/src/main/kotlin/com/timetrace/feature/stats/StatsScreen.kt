@@ -1,5 +1,6 @@
 package com.timetrace.feature.stats
 
+import com.timetrace.core.ui.components.FloatingTopBar
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,9 +12,9 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.width
 import com.timetrace.core.ui.components.tabScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -23,7 +24,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -76,13 +76,13 @@ fun StatsScreen(
         // paints that slot before its content, so the page would cover the bar. See
         // FrostedTopChrome.
         contentWindowInsets = WindowInsets(0, 0, 0, 0)
-    ) { _ ->
-        Box(modifier = Modifier.fillMaxSize()) {
+    ) { insets ->
+        Box(modifier = Modifier.fillMaxSize().padding(insets)) {
             FrostedTopChrome(
                 state = chrome,
                 backdrop = backdrop,
                 bar = {
-                    TopAppBar(
+                    FloatingTopBar(
                         title = { Text("统计") },
                         colors = TopAppBarDefaults.topAppBarColors(
                             containerColor = chrome.barContainerColor()
@@ -104,8 +104,8 @@ fun StatsScreen(
 
                     SectionHeader(title = "今日概览")
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = StatsSpacing.inset),
+                        horizontalArrangement = Arrangement.spacedBy(StatsSpacing.gap)
                     ) {
                         StatCard(
                             modifier = Modifier.weight(1f),
@@ -118,10 +118,10 @@ fun StatsScreen(
                             label = "专注分钟"
                         )
                     }
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(StatsSpacing.gap))
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = StatsSpacing.inset),
+                        horizontalArrangement = Arrangement.spacedBy(StatsSpacing.gap)
                     ) {
                         StatCard(
                             modifier = Modifier.weight(1f),
@@ -145,26 +145,20 @@ fun StatsScreen(
                         onSelectDay = viewModel::selectDay
                     )
 
-                    SectionHeader(title = "近 7 天专注")
+                    SectionHeader(title = "近 7 天专注（分钟）")
                     LastSevenDaysChart(days = state.lastSevenDays)
 
                     SectionHeader(title = "本周汇总")
-                    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = StatsSpacing.inset)) {
                         SummaryRow("本周完成事项", "${state.weekCompletedTodos} 项")
-                        SummaryRow("本周专注总时长", "${state.weekFocusMinutes} 分钟")
+                        SummaryRow("本周专注总时长", formatStatsDuration(state.weekFocusMinutes))
                         SummaryRow(
                             "日均专注",
-                            "${if (state.weekFocusMinutes == 0) 0 else state.weekFocusMinutes / 7} 分钟"
+                            formatStatsDuration(state.weekFocusMinutes / 7)
                         )
                     }
 
                     Spacer(Modifier.height(24.dp))
-                    Text(
-                        text = "月度报告与成就系统将在后续版本提供",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 16.dp)
-                    )
                     // Clear of the floating navigation bar.
                     Spacer(Modifier.height(48.dp + LocalBottomBarInset.current))
                 }
@@ -220,8 +214,8 @@ private fun SummaryRow(label: String, value: String) {
 private fun LastSevenDaysChart(days: List<Pair<Long, Int>>) {
     val max = days.maxOfOrNull { it.second }?.coerceAtLeast(1) ?: 1
     Row(
-        modifier = Modifier.fillMaxWidth().height(140.dp).padding(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 140.dp).padding(horizontal = StatsSpacing.inset),
+        horizontalArrangement = Arrangement.spacedBy(StatsSpacing.gap),
         verticalAlignment = Alignment.Bottom
     ) {
         days.forEach { (date, minutes) ->

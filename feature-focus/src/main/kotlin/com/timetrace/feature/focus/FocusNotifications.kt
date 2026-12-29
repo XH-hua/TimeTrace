@@ -1,6 +1,9 @@
 package com.timetrace.feature.focus
 
+import android.Manifest
+import android.app.Notification
 import android.app.NotificationChannel
+import android.content.pm.PackageManager
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
@@ -170,8 +173,17 @@ object FocusNotifications {
             .setAutoCancel(true)
             .setContentIntent(openAppIntent(context, 4))
             .build()
-        runCatching {
-            NotificationManagerCompat.from(context).notify(ALERT_NOTIFICATION_ID, notification)
+        post(context, ALERT_NOTIFICATION_ID) { notification }
+    }
+
+    internal inline fun post(context: Context, id: Int, notification: () -> Notification) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) return
+        try {
+            NotificationManagerCompat.from(context).notify(id, notification())
+        } catch (_: SecurityException) {
+            // Permission may change while the timer is running. Keep the in-app feedback.
         }
     }
 

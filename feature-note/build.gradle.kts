@@ -25,6 +25,7 @@ dependencies {
     implementation(project(":core-data"))
     implementation(project(":core-ui"))
 
+    implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)

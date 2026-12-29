@@ -1,5 +1,8 @@
 package com.timetrace.feature.note
 
+import androidx.activity.compose.BackHandler
+import com.timetrace.core.ui.components.FloatingTopBar
+import com.timetrace.core.ui.components.FloatingScaffold
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
@@ -15,6 +18,7 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -51,19 +55,19 @@ fun FolderManagerScreen(repository: FolderRepository, onBack: () -> Unit, onSele
     val selecting = selectedIds.isNotEmpty()
     val noteCountInFolders = selectedFolders.sumOf { counts[it.id] ?: 0 }
     val selectionBottomSpace = if (selecting) 88.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() else 0.dp
+    BackHandler(enabled = selecting) { selectedIds = emptySet() }
     LaunchedEffect(selecting) { onSelectionModeChange(selecting) }
 
-    Scaffold(
+    FloatingScaffold(
+        existingSource = backdrop,
         topBar = {
-            TopAppBar(
+            FloatingTopBar(
                 title = { Text("文件夹") },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回") } },
-                actions = {
-                    if (selecting) {
-                        Text("已选 ${selectedIds.size}", style = MaterialTheme.typography.labelMedium)
-                        IconButton(onClick = { selectedIds = emptySet() }) { Icon(Icons.Outlined.Close, contentDescription = "退出多选") }
-                    }
-                },
+                actions = if (!selecting) null else ({
+                    Text("已选 ${selectedIds.size}", style = MaterialTheme.typography.labelMedium)
+                    IconButton(onClick = { selectedIds = emptySet() }) { Icon(Icons.Outlined.Close, contentDescription = "退出多选") }
+                }),
                 colors = appTopBarColors()
             )
         },
@@ -75,16 +79,16 @@ fun FolderManagerScreen(repository: FolderRepository, onBack: () -> Unit, onSele
             }
         }
     ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding)) {
+        Box(Modifier.fillMaxSize()) {
             if (folders.isEmpty()) {
                 Box(Modifier.fillMaxSize().backdropSource(backdrop), contentAlignment = Alignment.Center) {
-                    Text("还没有文件夹", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    com.timetrace.core.ui.components.EmptyState(Icons.Outlined.Folder, "还没有文件夹")
                 }
             } else {
                 Box(Modifier.fillMaxSize().backdropSource(backdrop)) {
                     LazyColumn(
                         Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(top = 6.dp, bottom = 12.dp + LocalBottomBarInset.current + selectionBottomSpace)
+                        contentPadding = PaddingValues(top = padding.calculateTopPadding() + 6.dp, bottom = 12.dp + LocalBottomBarInset.current + selectionBottomSpace)
                     ) {
                         items(folders, key = { it.id }) { folder ->
                             FolderManagerRow(

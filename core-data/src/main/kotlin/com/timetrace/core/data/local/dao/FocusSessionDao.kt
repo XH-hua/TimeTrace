@@ -61,6 +61,10 @@ interface FocusSessionDao {
     @Query("UPDATE focus_sessions SET isDirty = 0, lastSyncedAt = :now, remoteEtag = :etag WHERE id = :id")
     suspend fun markSynced(id: String, etag: String?, now: Long)
 
+    @Query("UPDATE focus_sessions SET isDirty = 0, lastSyncedAt = :now, remoteEtag = NULL WHERE id = :id AND updatedAt = :updatedAt")
+    suspend fun confirmUpload(id: String, updatedAt: Long, now: Long)
+
+
     /** Everything, trash included. See NoteDao.allWithTags. */
     @Query("SELECT * FROM focus_sessions ORDER BY startAt ASC")
     suspend fun all(): List<FocusSessionEntity>

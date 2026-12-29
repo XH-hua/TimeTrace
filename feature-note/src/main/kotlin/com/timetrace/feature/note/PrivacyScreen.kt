@@ -1,5 +1,12 @@
 package com.timetrace.feature.note
 
+import com.timetrace.core.ui.components.FloatingTopBar
+import androidx.activity.compose.BackHandler
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import com.timetrace.core.ui.theme.LocalVisualSpec
+import com.timetrace.core.ui.theme.LocalThemeAccent
+import com.timetrace.core.ui.theme.VisualStyle
 import com.timetrace.core.ui.components.appTopBarColors
 
 import android.app.Activity
@@ -15,7 +22,6 @@ import android.view.WindowManager
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -50,29 +56,24 @@ import androidx.compose.material.icons.outlined.DeleteForever
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.RestoreFromTrash
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -109,13 +110,10 @@ import com.timetrace.core.data.settings.NoteListTime
 import com.timetrace.core.data.settings.SettingsRepository
 import com.timetrace.core.data.util.TimeUtils
 import com.timetrace.core.ui.components.AppSnackbarHost
-import com.timetrace.core.ui.components.AppActionSheet
-import com.timetrace.core.ui.components.AppActionSheetItem
 import com.timetrace.core.ui.components.FrostedFab
 import com.timetrace.core.ui.components.ConfirmDialog
 import com.timetrace.core.ui.components.EmptyState
 import com.timetrace.core.ui.theme.LocalBottomBarInset
-import com.timetrace.core.ui.theme.backdropSource
 import com.timetrace.core.ui.theme.rememberBackdropState
 import com.timetrace.core.ui.theme.LocalMotion
 import com.timetrace.core.ui.theme.MotionDurations
@@ -174,8 +172,19 @@ fun PrivacyScreen(
     val activity = remember(context) { findActivity(context) }
     val biometricSupported = remember(context) { biometricsAvailable(context) }
 
-    var overflowOpen by remember { mutableStateOf(false) }
     var recoveryUnlockOpen by remember { mutableStateOf(false) }
+    var searchOpen by remember { mutableStateOf(false) }
+    val unlocked = vaultState.status == VaultStatus.Unlocked
+    val closeSearch = {
+        searchOpen = false
+        viewModel.onQueryChange("")
+    }
+    BackHandler(unlocked && searchOpen, onBack = closeSearch)
+    LaunchedEffect(unlocked) {
+        if (!unlocked) {
+            searchOpen = false
+        }
+    }
 
     LaunchedEffect(Unit) {
         viewModel.messages.collect { snackbarHostState.showSnackbar(it) }
@@ -232,27 +241,59 @@ fun PrivacyScreen(
         }
     }
 
-    Scaffold(
+    PrivacyScaffold(
+        backdrop = backdrop,
+        unlocked = unlocked,
         topBar = {
-            TopAppBar(
-                title = { Text("隐私备忘录") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回")
-                    }
-                },
-                actions = {
-                    // Locking only exists while unlocked. The overflow opens the shared bottom
-                    // action sheet, so lock and biometric controls get room for a line icon and
-                    // a one-line explanation instead of a cramped popup.
-                    if (vaultState.status == VaultStatus.Unlocked) {
-                        FilledTonalIconButton(onClick = { overflowOpen = true }) {
-                            Icon(Icons.Outlined.MoreVert, contentDescription = "更多")
+            Column {
+                FloatingTopBar(
+                    title = { Text("隐私备忘录") },
+                    navigationIcon = {
+                        IconButton(onClick = if (searchOpen) closeSearch else onBack) {
+                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回")
+                        }
+                    },
+                    actions = if (!unlocked) null else ({
+                        if (filter == PrivacyFilter.NOTES) {
+                            IconButton(onClick = { if (searchOpen) closeSearch() else searchOpen = true }) {
+                                if (searchOpen) Icon(Icons.Outlined.Close, contentDescription = "关闭搜索")
+                                else Icon(Icons.Outlined.Search, contentDescription = "搜索私密备忘")
+                            }
+                        }
+                        NoteOverflowMenu(
+                            secure = true,
+                            items = buildList {
+                                add(NoteMenuItem("立即上锁", Icons.Outlined.Lock, onClick = viewModel::lock))
+                                if (biometricSupported || vaultState.biometricEnabled) {
+                                    add(NoteMenuItem(
+                                        if (vaultState.biometricEnabled) "关闭指纹解锁" else "开启指纹解锁",
+                                        Icons.Outlined.Fingerprint
+                                    ) {
+                                        if (vaultState.biometricEnabled) viewModel.disableBiometric()
+                                        else startBiometricEnrollment()
+                                    })
+                                }
+                            }
+                        )
+                    }),
+                    colors = appTopBarColors().copy(containerColor = Color.Transparent)
+                )
+                if (unlocked) {
+                    com.timetrace.core.ui.components.FloatingBarGroup {
+                        PrivacyFilterSwitch(
+                            filter = filter,
+                            onFilterChange = {
+                                if (it != filter) closeSearch()
+                                viewModel.setFilter(it)
+                            },
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+                        )
+                        if (searchOpen && filter == PrivacyFilter.NOTES) {
+                            PrivacySearchField(query, viewModel::onQueryChange, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp))
                         }
                     }
-                },
-                colors = appTopBarColors()
-            )
+                }
+            }
         },
         floatingActionButton = {
             // Creating a memo only makes sense in the notes view; in the trash the FAB would
@@ -268,7 +309,7 @@ fun PrivacyScreen(
         },
         snackbarHost = { AppSnackbarHost(snackbarHostState) }
     ) { padding ->
-        Box(modifier = Modifier.fillMaxSize().padding(padding).backdropSource(backdrop)) {
+        Box(modifier = Modifier.fillMaxSize().then(if (unlocked) Modifier else Modifier.padding(padding))) {
             when (vaultState.status) {
                 VaultStatus.NotConfigured -> SetupPanel(
                     busy = busy,
@@ -286,14 +327,13 @@ fun PrivacyScreen(
                 )
 
                 VaultStatus.Unlocked -> UnlockedBody(
+                    topInset = padding.calculateTopPadding(),
                     notes = notes,
                     filter = filter,
                     query = query,
                     layout = layout,
                     listTime = listTime,
                     folderNames = folderNames,
-                    onQueryChange = viewModel::onQueryChange,
-                    onFilterChange = viewModel::setFilter,
                     onOpenNote = onOpenNote,
                     onMoveToTrash = { id -> viewModel.moveToTrash(id) },
                     onRestore = { id -> viewModel.restore(id) },
@@ -319,45 +359,6 @@ fun PrivacyScreen(
     // Unlocked underneath the dialog, and the code still has to be read exactly once.
     recoveryCode?.let { code ->
         RecoveryCodeDialog(code = code, onConfirm = viewModel::dismissRecoveryCode)
-    }
-
-    if (overflowOpen) {
-        val actions = buildList {
-            add(
-                AppActionSheetItem(
-                    title = "立即上锁",
-                    supportingText = "清除内存中的解锁状态，回到验证页",
-                    icon = Icons.Outlined.Lock,
-                    onClick = viewModel::lock
-                )
-            )
-            if (biometricSupported || vaultState.biometricEnabled) {
-                add(
-                    AppActionSheetItem(
-                        title = if (vaultState.biometricEnabled) "关闭指纹解锁" else "开启指纹解锁",
-                        supportingText = if (vaultState.biometricEnabled) {
-                            "之后需要用口令解锁"
-                        } else {
-                            "下次进入时优先使用系统指纹验证"
-                        },
-                        icon = Icons.Outlined.Fingerprint,
-                        onClick = {
-                            if (vaultState.biometricEnabled) {
-                                viewModel.disableBiometric()
-                            } else {
-                                startBiometricEnrollment()
-                            }
-                        }
-                    )
-                )
-            }
-        }
-        AppActionSheet(
-            title = "隐私空间",
-            subtitle = "离开隐私备忘录后会自动重新上锁",
-            items = actions,
-            onDismiss = { overflowOpen = false }
-        )
     }
 }
 
@@ -574,14 +575,13 @@ private fun PrivacyHeroIcon(icon: ImageVector) {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun UnlockedBody(
+    topInset: androidx.compose.ui.unit.Dp,
     notes: List<Note>,
     filter: PrivacyFilter,
     query: String,
     layout: NoteLayout,
     listTime: NoteListTime,
     folderNames: Map<String, String>,
-    onQueryChange: (String) -> Unit,
-    onFilterChange: (PrivacyFilter) -> Unit,
     onOpenNote: (String) -> Unit,
     onMoveToTrash: (String) -> Unit,
     onRestore: (String) -> Unit,
@@ -599,25 +599,6 @@ private fun UnlockedBody(
         if (listTime == NoteListTime.CREATED) note.createdAt else note.updatedAt
 
     Column(modifier = Modifier.fillMaxSize()) {
-        PrivacyFilterSwitch(
-            filter = filter,
-            onFilterChange = onFilterChange,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp)
-        )
-
-        // Search only searches the private set; it is hidden in the trash where the
-        // repository has no pinyin-aware search at all.
-        if (filter == PrivacyFilter.NOTES) {
-            PrivacySearchField(
-                value = query,
-                onValueChange = onQueryChange,
-                modifier = Modifier.padding(horizontal = 16.dp)
-            )
-            Spacer(Modifier.height(8.dp))
-        }
-
         // Same reason as the public list: swapping an empty state for a list in one frame is
         // the one place the page visibly "reloads".
         Crossfade(
@@ -646,7 +627,7 @@ private fun UnlockedBody(
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(
-                        top = 4.dp,
+                        top = topInset + 4.dp,
                         bottom = 96.dp + bottomInset
                     ),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -673,7 +654,7 @@ private fun UnlockedBody(
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(
                             start = 12.dp,
-                            top = 12.dp,
+                            top = topInset + 12.dp,
                             end = 12.dp,
                             bottom = 96.dp + bottomInset
                         ),
@@ -701,7 +682,7 @@ private fun UnlockedBody(
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(
                             start = 12.dp,
-                            top = 12.dp,
+                            top = topInset + 12.dp,
                             end = 12.dp,
                             bottom = 96.dp + bottomInset
                         ),
@@ -727,7 +708,7 @@ private fun UnlockedBody(
                     NoteLayout.COMPACT -> LazyColumn(
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(
-                            top = 12.dp,
+                            top = topInset + 12.dp,
                             bottom = 96.dp + bottomInset
                         )
                     ) {
@@ -804,6 +785,8 @@ private fun PrivacySearchField(
     onValueChange: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
     TextField(
         value = value,
         onValueChange = onValueChange,
@@ -824,7 +807,7 @@ private fun PrivacySearchField(
             focusedIndicatorColor = Color.Transparent,
             unfocusedIndicatorColor = Color.Transparent
         ),
-        modifier = modifier.fillMaxWidth()
+        modifier = modifier.fillMaxWidth().focusRequester(focus)
     )
 }
 
@@ -834,10 +817,12 @@ private fun PrivacyFilterSwitch(
     onFilterChange: (PrivacyFilter) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val liquid = LocalVisualSpec.current.style == VisualStyle.LIQUID_GLASS
+    val shape = if (liquid) CircleShape else RoundedCornerShape(18.dp)
     Row(
         modifier = modifier
-            .clip(RoundedCornerShape(18.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = if (liquid) 0.24f else 1f))
             .padding(4.dp)
             .selectableGroup(),
         horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -867,19 +852,20 @@ private fun PrivacyFilterSegment(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val liquid = LocalVisualSpec.current.style == VisualStyle.LIQUID_GLASS
     val background = if (selected) {
-        MaterialTheme.colorScheme.secondaryContainer
+        if (liquid) LocalThemeAccent.current.copy(alpha = 0.14f) else MaterialTheme.colorScheme.secondaryContainer
     } else {
         Color.Transparent
     }
     val content = if (selected) {
-        MaterialTheme.colorScheme.onSecondaryContainer
+        if (liquid) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSecondaryContainer
     } else {
         MaterialTheme.colorScheme.onSurfaceVariant
     }
     Row(
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
+            .clip(if (liquid) CircleShape else RoundedCornerShape(14.dp))
             .background(background)
             .selectable(
                 selected = selected,
@@ -1184,7 +1170,7 @@ private fun biometricsAvailable(context: Context): Boolean {
     }.getOrDefault(false)
 }
 
-// Requires API 29 (BiometricManager was added there); callers check Build.VERSION.SDK_INT.
+@androidx.annotation.RequiresApi(Build.VERSION_CODES.Q)
 private fun supportsBiometricManager(context: Context): Boolean {
     // The framework class is a system service, not a static factory: it is fetched through
     // Context.getSystemService, which is why there is no BiometricManager.from() here.
@@ -1216,8 +1202,8 @@ private fun supportsFingerprintHardware(context: Context): Boolean {
  * drop the session key while the prompt is still up, and the wrap that needs it would fail
  * after a successful check.
  */
-// Requires API 28; callers check Build.VERSION.SDK_INT before invoking.
-private fun authenticateWithBiometric(
+@androidx.annotation.RequiresApi(Build.VERSION_CODES.P)
+fun authenticateWithBiometric(
     activity: Activity,
     cipher: Cipher,
     title: String,
@@ -1228,10 +1214,14 @@ private fun authenticateWithBiometric(
     var finished = false
 
     /** One guard release per prompt, whichever callback lands first. */
-    fun finish() {
+    fun finish(action: () -> Unit = {}) {
         if (finished) return
         finished = true
-        onFinished()
+        try {
+            action()
+        } finally {
+            onFinished()
+        }
     }
 
     try {
@@ -1242,7 +1232,7 @@ private fun authenticateWithBiometric(
         val cancellationSignal = CancellationSignal()
         val prompt = BiometricPrompt.Builder(activity)
             .setTitle(title)
-            .setNegativeButton("取消", executor) { _, _ -> }
+            .setNegativeButton("取消", executor) { _, _ -> finish() }
             .build()
 
         prompt.authenticate(
@@ -1251,24 +1241,21 @@ private fun authenticateWithBiometric(
             executor,
             object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                    val authenticated = result.cryptoObject?.cipher
-                    if (authenticated != null) {
-                        onAuthenticated(authenticated)
-                    } else {
-                        onUnavailable("指纹解锁失败，请用口令解锁")
+                    finish {
+                        val authenticated = result.cryptoObject?.cipher
+                        if (authenticated != null) onAuthenticated(authenticated)
+                        else onUnavailable("指纹解锁失败，请用口令解锁")
                     }
-                    finish()
                 }
 
                 override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
                     // Cancelling is a choice, not a failure; every other error means the prompt
                     // cannot be used right now and the passphrase is the way in.
-                    if (errorCode != BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED &&
-                        errorCode != BiometricPrompt.BIOMETRIC_ERROR_CANCELED
-                    ) {
-                        onUnavailable("指纹不可用，请用口令解锁")
+                    finish {
+                        if (errorCode != BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED &&
+                            errorCode != BiometricPrompt.BIOMETRIC_ERROR_CANCELED
+                        ) onUnavailable("指纹不可用，请用口令解锁")
                     }
-                    finish()
                 }
 
                 override fun onAuthenticationFailed() {
@@ -1280,7 +1267,6 @@ private fun authenticateWithBiometric(
     } catch (t: Exception) {
         // Building the prompt or showing it can throw (no biometric service, a bad host
         // Activity). Release the guard here too, or auto-lock would stay disabled for good.
-        onUnavailable("指纹不可用，请用口令解锁")
-        finish()
+        finish { onUnavailable("指纹不可用，请用口令解锁") }
     }
 }

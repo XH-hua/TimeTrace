@@ -7,91 +7,75 @@ import com.timetrace.core.data.model.Note
 import com.timetrace.core.data.model.NoteColor
 import com.timetrace.core.data.repository.FolderRepository
 import com.timetrace.core.data.repository.PrivateNoteRepository
-import com.timetrace.core.data.settings.AppSettings
-import com.timetrace.core.data.settings.SettingsRepository
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.debounce
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-/**
- * Editor state for one private memo.
- *
- * The editor now looks and behaves like [NoteEditorViewModel]'s page — the same 600 ms
- * autosave, the same colour / pin / archive / folder controls — while keeping the two
- * differences that come from operating on ciphertext:
- *
- *  - loading can legitimately fail. A locked vault makes [PrivateNoteRepository.getNote]
- *    return null, and the screen must say "this memo cannot be opened" instead of pretending
- *    it is empty and letting the user type over it;
- *  - a save can fail *after* typing started. When the vault locks mid-edit the write is
- *    refused, and [locked] freezes the fields so the visible text is not silently discarded
- *    while the user keeps typing.
- *
- * Every mutation (text, colour, pin, archive, folder) goes through the same
- * [PrivateNoteRepository.save] path; the split between the debounced text write and the
- * immediate metadata write only decides *when* the row is written, never *what* it holds:
- * each write snapshots the current editor state, so a pending text debounce cannot be undone
- * by a colour tap and vice versa.
- */
+/** Private editor drafts live in memory. Only the repository prepares encrypted writes. */
 @OptIn(FlowPreview::class)
-class PrivateEditorViewModel(
-    private val privateNotes: PrivateNoteRepository,
-    folderRepository: FolderRepository,
-    settingsRepository: SettingsRepository
-) : ViewModel() {
+internal class PrivateEditorViewModel(
+    unlocked: Flow<Boolean>,
+    folderList: Flow<List<Folder>>,
+    private val fetch: suspend (String) -> Note?,
+    private val prepare: (Note) -> (suspend () -> Unit)?,
+    private val trash: suspend (String) -> Unit,
+    private val publish: suspend (String) -> Boolean
+) : ViewModel(), EditorModel {
+    constructor(notes: PrivateNoteRepository, folders: FolderRepository) : this(
+        notes.unlocked, folders.observeAll(), notes::getNote, notes::prepareSave,
+        notes::moveToTrash, notes::makePublic
+    )
 
     enum class LoadState { LOADING, READY, UNAVAILABLE }
 
-    enum class SaveState { IDLE, SAVING, SAVED }
 
     private val _title = MutableStateFlow("")
-    val title: StateFlow<String> = _title.asStateFlow()
+    override val title: StateFlow<String> = _title.asStateFlow()
 
     private val _content = MutableStateFlow("")
-    val content: StateFlow<String> = _content.asStateFlow()
+    override val content: StateFlow<String> = _content.asStateFlow()
 
     private val _isPinned = MutableStateFlow(false)
-    val isPinned: StateFlow<Boolean> = _isPinned.asStateFlow()
+    override val isPinned: StateFlow<Boolean> = _isPinned.asStateFlow()
 
     private val _isArchived = MutableStateFlow(false)
-    val isArchived: StateFlow<Boolean> = _isArchived.asStateFlow()
+    override val isArchived: StateFlow<Boolean> = _isArchived.asStateFlow()
 
     private val _color = MutableStateFlow(NoteColor.NONE)
-    val color: StateFlow<NoteColor> = _color.asStateFlow()
+    override val color: StateFlow<NoteColor> = _color.asStateFlow()
 
     private val _folderId = MutableStateFlow<String?>(null)
-    val folderId: StateFlow<String?> = _folderId.asStateFlow()
+    override val folderId: StateFlow<String?> = _folderId.asStateFlow()
 
     // Surfaced under the title when 设置 · 便签日期 asks for them.
     private val _createdAt = MutableStateFlow(System.currentTimeMillis())
-    val createdAt: StateFlow<Long> = _createdAt.asStateFlow()
+    override val createdAt: StateFlow<Long> = _createdAt.asStateFlow()
 
     private val _updatedAt = MutableStateFlow(System.currentTimeMillis())
-    val updatedAt: StateFlow<Long> = _updatedAt.asStateFlow()
+    override val updatedAt: StateFlow<Long> = _updatedAt.asStateFlow()
 
     private val _folders = MutableStateFlow<List<Folder>>(emptyList())
-    val folders: StateFlow<List<Folder>> = _folders.asStateFlow()
-
-    /** 编辑页显示颜色标记 / 便签日期; read-only preferences, mirrored from DataStore. */
-    val settings: StateFlow<AppSettings> = settingsRepository.settings
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AppSettings())
+    override val folders: StateFlow<List<Folder>> = _folders.asStateFlow()
 
     private val _loadState = MutableStateFlow(LoadState.LOADING)
     val loadState: StateFlow<LoadState> = _loadState.asStateFlow()
 
     private val _saveState = MutableStateFlow(SaveState.IDLE)
-    val saveState: StateFlow<SaveState> = _saveState.asStateFlow()
+    override val saveState: StateFlow<SaveState> = _saveState.asStateFlow()
 
     /** Set when a write was refused because the vault locked; also disables the fields. */
     private val _locked = MutableStateFlow(false)
@@ -102,8 +86,11 @@ class PrivateEditorViewModel(
 
     /** The row as loaded, used as the base for every save so metadata is not invented here. */
     private var note: Note? = null
-    private var baseline = Draft("", "")
+    // Only revisions, never a plaintext draft, may wait in the debounce or write queue.
+    private val revision = MutableStateFlow(0L)
+    private var persistedRevision = 0L
     private var loading = false
+    private var clearSaveFeedback: Job? = null
 
     /**
      * Serialises the debounced write and the immediate metadata writes. Two overlapping saves
@@ -112,25 +99,27 @@ class PrivateEditorViewModel(
      */
     private val saveMutex = Mutex()
 
+    private fun clearLockedDraft() {
+        _locked.value = true
+        _title.value = ""
+        _content.value = ""
+        note = null
+        _folderId.value = null
+        _color.value = NoteColor.NONE
+        _isPinned.value = false
+        _isArchived.value = false
+    }
+
     init {
         viewModelScope.launch {
-            folderRepository.observeAll().collect { _folders.value = it }
+            unlocked.collect { if (!it) clearLockedDraft() }
+        }
+        viewModelScope.launch {
+            folderList.collect { _folders.value = it }
         }
 
-        // Same 600 ms settle the public editor uses; the baseline keeps the load itself from
-        // counting as an edit (combine() emits as soon as the fields are populated).
         viewModelScope.launch {
-            combine(_title, _content) { title, content -> Draft(title, content) }
-                .distinctUntilChanged()
-                .debounce(600)
-                .collect { draft ->
-                    if (_loadState.value == LoadState.READY &&
-                        !_locked.value &&
-                        draft != baseline
-                    ) {
-                        persistAll()
-                    }
-                }
+            revision.debounce(600).collect { if (canEdit() && it != persistedRevision) persistAll() }
         }
     }
 
@@ -142,14 +131,11 @@ class PrivateEditorViewModel(
         if (loading || _loadState.value != LoadState.LOADING) return
         loading = true
         viewModelScope.launch {
-            val loaded = privateNotes.getNote(noteId)
-            if (loaded == null) {
+            val loaded = fetch(noteId)
+            if (_locked.value || loaded == null) {
                 _loadState.value = LoadState.UNAVAILABLE
             } else {
-                note = loaded
-                // Baseline before the fields: the debounce then compares against exactly what
-                // was loaded and writes nothing until the user actually edits.
-                baseline = Draft(loaded.title, loaded.content)
+                note = loaded.copy(title = "", content = "", tags = emptyList())
                 _title.value = loaded.title
                 _content.value = loaded.content
                 _isPinned.value = loaded.isPinned
@@ -164,107 +150,141 @@ class PrivateEditorViewModel(
         }
     }
 
-    fun onTitleChange(value: String) {
-        _title.value = value
+    override fun onTitleChange(value: String) {
+        if (canEdit() && value != _title.value) {
+            _title.value = value
+            revision.value++
+        }
     }
 
-    fun onContentChange(value: String) {
-        _content.value = value
+    override fun onContentChange(value: String) {
+        if (canEdit() && value != _content.value) {
+            _content.value = value
+            revision.value++
+        }
     }
 
     /** 置顶 — an immediate write so closing the editor right after the tap keeps it. */
-    fun togglePin() {
+    override fun togglePin() {
         if (!canEdit()) return
         _isPinned.value = !_isPinned.value
         saveNow()
     }
 
-    fun setColor(color: NoteColor) {
+    override fun setColor(color: NoteColor) {
         if (!canEdit()) return
         _color.value = color
         saveNow()
     }
 
-    fun setArchived(archived: Boolean) {
+    override fun setArchived(archived: Boolean) {
         if (!canEdit()) return
         _isArchived.value = archived
         saveNow()
     }
 
     /** Moves this memo into a folder, or to 未分类 when [folderId] is null. */
-    fun setFolder(folderId: String?) {
+    override fun setFolder(folderId: String?) {
         if (!canEdit()) return
         _folderId.value = folderId
         saveNow()
     }
 
-    /**
-     * Deletes via the trash (soft delete) so the memo remains recoverable while private.
-     *
-     * [onDone] runs after the write, not before: the editor is a nav destination, so popping
-     * it cancels this ViewModel's scope — navigating in the same frame as the launch could
-     * cancel the delete before Room ever sees it.
-     */
-    fun moveToTrash(onDone: () -> Unit = {}) = viewModelScope.launch {
-        val id = note?.id
-        if (id != null) privateNotes.moveToTrash(id)
-        onDone()
-    }
+    private var closed = false
 
-    /**
-     * 取消私密: decrypts the row back to plaintext and reports whether it worked. The caller
-     * navigates back only on success — a locked vault must leave the editor where it is.
-     */
-    fun makePublic(onResult: (Boolean) -> Unit) = viewModelScope.launch {
-        val id = note?.id ?: return@launch onResult(false)
-        val ok = privateNotes.makePublic(id)
-        if (!ok) _messages.tryEmit("隐私已上锁，无法取消私密")
-        onResult(ok)
-    }
+    override fun delete(onDeleted: () -> Unit) = finish({ trash(it); true }, onDeleted)
 
-    private fun canEdit(): Boolean = _loadState.value == LoadState.READY && !_locked.value
+    fun makePublic(onDone: () -> Unit) = finish(publish, onDone)
 
-    private fun saveNow() {
-        viewModelScope.launch { persistAll() }
-    }
-
-    /**
-     * Writes one snapshot of the whole editor. Everything the page can change is included, so
-     * the debounced text save and an immediate colour/pin/folder tap can never clobber each
-     * other's fields.
-     */
-    private suspend fun persistAll() {
-        if (!canEdit()) return
-        val current = note ?: return
-        saveMutex.withLock {
-            // Re-check inside the lock: the vault may have locked while this call queued.
-            if (_locked.value) return
-            _saveState.value = SaveState.SAVING
-            val snapshot = current.copy(
-                title = _title.value,
-                content = _content.value,
-                isPinned = _isPinned.value,
-                isArchived = _isArchived.value,
-                color = _color.value,
-                folderId = _folderId.value
-            )
-            val saved = privateNotes.save(snapshot)
-            if (!saved) {
-                // The vault locked between two keystrokes. Stop autosaving and freeze the
-                // editor: re-encrypting with no session key is impossible, so the only honest
-                // state is "your change is not on disk".
-                _locked.value = true
-                _saveState.value = SaveState.IDLE
-                _messages.tryEmit("隐私已上锁，改动没有保存")
-                return
+    private fun finish(action: suspend (String) -> Boolean, onDone: () -> Unit) = viewModelScope.launch {
+        if (!persistAll() || !canEdit()) return@launch
+        closed = true
+        try {
+            if (saveMutex.withLock { action(checkNotNull(note).id) }) onDone()
+            else {
+                closed = false
+                _messages.tryEmit("隐私已上锁，无法完成操作")
             }
-            val now = System.currentTimeMillis()
-            note = snapshot.copy(updatedAt = now)
-            baseline = Draft(snapshot.title, snapshot.content)
-            _updatedAt.value = now
-            _saveState.value = SaveState.SAVED
+        } catch (error: kotlinx.coroutines.CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            closed = false
+            _messages.tryEmit("操作失败，请重试")
         }
     }
 
-    private data class Draft(val title: String, val content: String)
+    private fun canEdit() = !closed && _loadState.value == LoadState.READY && !_locked.value
+
+    override fun flush(onSaved: () -> Unit) = viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
+        if (persistAll()) onSaved()
+    }
+
+    /** Called synchronously by the Activity observer before VaultAutoLock clears the key. */
+    fun onStop() {
+        if (canEdit()) flush()
+        clearLockedDraft()
+    }
+
+    private fun saveNow() {
+        revision.value++
+        flush()
+    }
+
+    private fun prepareCurrent(): (suspend () -> Unit)? {
+        val current = note ?: return null
+        return prepare(current.copy(
+            title = _title.value, content = _content.value,
+            isPinned = _isPinned.value, isArchived = _isArchived.value,
+            color = _color.value, folderId = _folderId.value
+        ))
+    }
+
+    private suspend fun persistAll(): Boolean {
+        if (!canEdit()) return false
+        val requested = revision.value
+        if (requested == persistedRevision && !saveMutex.isLocked) return true
+        return try {
+            val write = prepareCurrent() ?: run {
+                clearLockedDraft()
+                return false
+            }
+            // Once sealed, let a pending stop write finish even if the screen is disposed.
+            withContext(NonCancellable) {
+                saveMutex.withLock {
+                    if (closed) return@withLock false
+                    if (requested <= persistedRevision) return@withLock true
+                    coroutineScope {
+                        clearSaveFeedback?.cancel()
+                        _saveState.value = SaveState.IDLE
+                        var slow = false
+                        val feedback = launch {
+                            delay(1_000)
+                            slow = true
+                            _saveState.value = SaveState.SAVING
+                        }
+                        try {
+                            write()
+                        } finally {
+                            feedback.cancel()
+                        }
+                        if (slow) {
+                            _saveState.value = SaveState.SAVED
+                            clearSaveFeedback = viewModelScope.launch {
+                                delay(1_300)
+                                if (_saveState.value == SaveState.SAVED) _saveState.value = SaveState.IDLE
+                            }
+                        }
+                    }
+                    persistedRevision = requested
+                    if (!_locked.value) _updatedAt.value = System.currentTimeMillis()
+                    true
+                }
+            }
+        } catch (error: kotlinx.coroutines.CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            _saveState.value = SaveState.FAILED
+            false
+        }
+    }
 }

@@ -3,7 +3,6 @@ package com.timetrace.core.data.sync
 import com.timetrace.core.data.backup.JsonParseException
 import com.timetrace.core.data.backup.JsonReader
 import com.timetrace.core.data.backup.JsonValue
-import com.timetrace.core.data.backup.arr
 import com.timetrace.core.data.backup.int
 import com.timetrace.core.data.backup.jsonString
 import com.timetrace.core.data.backup.long
@@ -29,6 +28,22 @@ object CloudFiles {
     const val MANIFEST_FORMAT = "timetrace-manifest"
     const val VERSION = 1
 
+    /** Preserve unrelated fields from other versions during single-note withdrawal. */
+    fun encodeRow(row: JsonValue.Obj): String {
+        fun render(value: JsonValue): String = when (value) {
+            is JsonValue.Obj -> value.fields.entries.joinToString(",", "{", "}") {
+                jsonString(it.key) + ":" + render(it.value)
+            }
+            is JsonValue.Arr -> value.items.joinToString(",", "[", "]") { render(it) }
+            is JsonValue.Str -> jsonString(value.value)
+            is JsonValue.Num -> if (value.value == value.value.toLong().toDouble())
+                value.value.toLong().toString() else value.value.toString()
+            is JsonValue.Bool -> value.value.toString()
+            JsonValue.Null -> "null"
+        }
+        return render(row)
+    }
+
     /** Envelope around one kind's rows. */
     fun encode(kind: String, rows: List<String>, generatedAt: Long): String =
         "{\"format\": " + jsonString(FORMAT) +
@@ -38,15 +53,29 @@ object CloudFiles {
             ", \"rows\": [" + rows.joinToString(", ") + "]}"
 
     /** Returns the raw row objects; callers hand each one to EntityJson. */
-    fun decode(json: String): List<JsonValue.Obj> {
+    fun decode(json: String, kind: String): List<JsonValue.Obj> {
         val root = JsonReader.parse(json).objOrNull()
             ?: throw JsonParseException("云端文件不是一个 JSON 对象")
         val format = root.str("format")
         if (format != FORMAT) {
             throw JsonParseException("云端文件格式不是时迹的（format=" + format + "）")
         }
-        return root.arr("rows").map { element ->
-            element.objOrNull() ?: throw JsonParseException("云端文件里有非对象元素")
+        if (root.int("version") != VERSION || root.str("kind") != kind) {
+            throw JsonParseException("云端文件版本或类型不匹配")
+        }
+        val rows = root.fields["rows"] as? JsonValue.Arr
+            ?: throw JsonParseException("云端文件缺少有效的 rows 数组")
+        val ids = HashSet<String>()
+        return rows.items.map { element ->
+            val row = element.objOrNull() ?: throw JsonParseException("云端文件里有非对象元素")
+            if (kind == "notes" && "isPrivate" in row.fields && row.fields["isPrivate"] !is JsonValue.Bool) {
+                throw JsonParseException("云端备忘隐私标志无效")
+            }
+            val id = row.str("id")
+            if (id.isNullOrBlank() || !ids.add(id)) {
+                throw JsonParseException("云端文件记录 ID 缺失或重复")
+            }
+            row
         }
     }
 
@@ -69,15 +98,19 @@ object CloudFiles {
     fun decodeManifest(json: String): Manifest {
         val root = JsonReader.parse(json).objOrNull()
             ?: throw JsonParseException("manifest 不是一个 JSON 对象")
-        if (root.str("format") != MANIFEST_FORMAT) {
+        if (root.str("format") != MANIFEST_FORMAT || root.int("version") != VERSION) {
             throw JsonParseException("manifest 格式不匹配")
         }
         // "kinds" is a JSON object, so it is read straight off the field map.
         val kindsField = root.fields["kinds"]?.objOrNull()
             ?: throw JsonParseException("manifest 缺少 kinds")
         val parsed = kindsField.fields.mapValues { (_, value) ->
-            val entry = value.objOrNull() ?: return@mapValues KindSummary(0, 0L)
-            KindSummary(count = entry.int("count") ?: 0, updatedAt = entry.long("updatedAt") ?: 0L)
+            val entry = value.objOrNull() ?: throw JsonParseException("清单条目不是对象")
+            val count = entry.int("count")?.takeIf { it >= 0 }
+                ?: throw JsonParseException("清单条数无效")
+            val updatedAt = entry.long("updatedAt")?.takeIf { it >= 0 }
+                ?: throw JsonParseException("清单更新时间无效")
+            KindSummary(count, updatedAt)
         }
         return Manifest(parsed)
     }

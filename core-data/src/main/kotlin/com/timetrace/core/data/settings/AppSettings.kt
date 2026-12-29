@@ -47,6 +47,16 @@ enum class VisualStyle { MINIMAL, MATERIAL3, GLASS, LIQUID_GLASS }
  * want: roll straight into the break, but wait for a tap before the next focus round.
  */
 /** Which timestamp a memo card prints in the list. */
+enum class NoteBodyLayout(val fontSizeSp: Int, val lineHeightSp: Int, val horizontalPaddingDp: Int) {
+    COMPACT(16, 24, 16),
+    BALANCED(17, 28, 20),
+    ROOMY(18, 32, 22);
+
+    companion object {
+        fun fromStored(value: String?): NoteBodyLayout = entries.firstOrNull { it.name == value } ?: BALANCED
+    }
+}
+
 enum class NoteListTime {
     /** 修改时间 — what the list has always shown. */
     UPDATED,
@@ -64,7 +74,8 @@ enum class NoteDateDisplay {
     CREATED,
 
     /** 修改于 … only. */
-    MODIFIED
+    MODIFIED,
+    NONE
 }
 
 enum class FocusFlow {
@@ -198,6 +209,10 @@ data class AppSettings(
      * Show the colour mark inside the note editor, not just on the list card. On by
      * default; the user asked for it, and it can be turned off for a plainer page.
      */
+    val noteBodyLayout: NoteBodyLayout = NoteBodyLayout.BALANCED,
+    val noteTypewriter: Boolean = false,
+    val firstLineAsTitle: Boolean = false,
+    val readOnlyNoteIds: Set<String> = emptySet(),
     val showNoteColorInEditor: Boolean = true,
     val noteDateDisplay: NoteDateDisplay = NoteDateDisplay.BOTH,
     val noteListTime: NoteListTime = NoteListTime.UPDATED,
@@ -210,7 +225,6 @@ data class AppSettings(
     val heatmapRange: String = "MONTH",
 
     val trashRetentionDays: Int = 30,
-    val dailyReviewReminder: Boolean = false,
 
     /**
      * 坚果云 WebDAV. The application password is deliberately absent — it is encrypted
@@ -225,7 +239,11 @@ data class AppSettings(
     // There is deliberately no "Wi-Fi only" flag: sync never runs on its own, so the
     // only thing a gate could do is refuse a tap the user just made. The settings page
     // warns about the traffic instead.
+    val removePublicCopy: Boolean = true,
+    val conflicts: Set<String> = emptySet(),
+    val cloudBackupAt: Long? = null,
     val lastSyncAt: Long? = null,
+    val lastBackupExportAt: Long? = null,
 
     /**
      * Whether 调试选项 is unlocked. Off by default and re-confirmed with a disclaimer every
