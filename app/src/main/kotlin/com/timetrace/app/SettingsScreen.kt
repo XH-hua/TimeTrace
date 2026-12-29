@@ -85,6 +85,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.timetrace.core.data.backup.BackupExporter
 import com.timetrace.core.data.backup.BackupImporter
+import com.timetrace.core.data.backup.dataOperations
 import com.timetrace.core.data.model.NoteSort
 import com.timetrace.core.data.settings.AppSettings
 import com.timetrace.core.data.settings.BarTuning
@@ -110,6 +111,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -172,10 +174,15 @@ fun SettingsScreen(
         scope.launch {
             val message = runCatching {
                 withContext(Dispatchers.IO) {
-                    val zip = backupExporter.exportZip(appVersion)
-                    context.contentResolver.openOutputStream(uri)?.use { out ->
-                        out.write(zip)
-                    } ?: error("无法写入所选位置")
+                    try {
+                        val zip = dataOperations.withLock { backupExporter.exportZip(appVersion) }
+                        context.contentResolver.openOutputStream(uri)?.use { out ->
+                            out.write(zip)
+                        } ?: error("无法写入所选位置")
+                    } catch (failure: Exception) {
+                        runCatching { android.provider.DocumentsContract.deleteDocument(context.contentResolver, uri) }
+                        throw failure
+                    }
                 }
                 settingsRepository.setLastBackupExportAt(System.currentTimeMillis())
                 AppMessage("备份已导出")
@@ -297,7 +304,7 @@ fun SettingsScreen(
         val summary = selected?.second
         var password by remember(selected) { mutableStateOf("") }
         var error by remember(selected) { mutableStateOf<String?>(null) }
-        val needsPassword = (summary?.privateNotes ?: 0) > 0
+        val needsPassword = (summary?.hasVault == true) || ((summary?.privateNotes ?: 0) > 0)
         fun dismiss() {
             if (busy) return
             password = ""
@@ -317,6 +324,14 @@ fun SettingsScreen(
                         Text("备忘 ${summary.notes}（私密 ${summary.privateNotes}） · 待办 ${summary.todos} · 专注 ${summary.focusSessions} · 标签 ${summary.tags} · 文件夹 ${summary.folders}")
                     }
                     Text(if (clearing) "删除后无法回滚。" else "替换全部数据及隐私密钥，包括回收站。当前数据将成为新的留底快照。")
+                    if (!clearing) {
+                        Text(
+                            "若已配置坚果云，恢复后再次同步会与云端公开数据合并。",
+                            modifier = Modifier.padding(top = 6.dp),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                     if (needsPassword && !busy) SecretField(password, "备份口令或恢复码") { password = it }
                     if (busy) Text("正在处理…")
                     error?.let { Text(it, color = MaterialTheme.colorScheme.error) }

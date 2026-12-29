@@ -3,6 +3,7 @@ package com.timetrace.core.data.backup
 import androidx.room.withTransaction
 import com.timetrace.core.data.local.TimeTraceDatabase
 import com.timetrace.core.data.local.entity.NoteTagCrossRef
+import com.timetrace.core.data.local.entity.TodoEntity
 import com.timetrace.core.data.local.entity.TodoTagCrossRef
 import com.timetrace.core.data.local.entity.toDomain
 import com.timetrace.core.data.repository.TodoReminderScheduler
@@ -35,6 +36,30 @@ internal fun parseBackup(json: String): ParsedBackup {
     return ParsedBackup(root, meta, validateRows(root, version, meta))
 }
 
+internal fun parseForRestore(bytes: ByteArray, secret: String): ParsedBackup {
+    val target = parseBackup(BackupArchive.decode(bytes))
+    if (target.meta != null) verifyPrivate(target.root, target.meta, secret)
+    return target
+}
+
+/** The stores are committed. Report alarm failures without aborting the remaining work. */
+internal suspend fun reconcileReminders(
+    scheduler: TodoReminderScheduler?,
+    oldIds: List<String>,
+    pendingReminders: suspend () -> List<TodoEntity>
+): Boolean {
+    if (scheduler == null) return false
+    var warning = false
+    oldIds.forEach { id ->
+        runCatching { scheduler.cancel(id) }.onFailure { warning = true }
+    }
+    val restored = runCatching { pendingReminders() }.getOrElse { return true }
+    restored.forEach { todo ->
+        runCatching { scheduler.schedule(todo.toDomain()) }.onFailure { warning = true }
+    }
+    return warning
+}
+
 /** What a restore actually put back, for the confirmation message. */
 data class ImportSummary(
     val notes: Int,
@@ -45,7 +70,8 @@ data class ImportSummary(
     /** Subset of [notes] that came back as 隐私备忘录 (ciphertext, needs the same passphrase). */
     val privateNotes: Int = 0,
     val exportedAt: Long = 0,
-    val reminderWarning: Boolean = false
+    val reminderWarning: Boolean = false,
+    val hasVault: Boolean = false
 ) {
     val total: Int get() = notes + todos + focusSessions + tags + folders
 }
@@ -75,9 +101,7 @@ class BackupImporter(
     suspend fun import(json: String) = restore(json.toByteArray())
 
     suspend fun restore(bytes: ByteArray, secret: String = "") = dataOperations.withLock {
-        val target = parseBackup(BackupArchive.decode(bytes))
-        if (target.summary.privateNotes > 0) verifyPrivate(target.root, requireNotNull(target.meta), secret)
-        applyRestore(target)
+        applyRestore(parseForRestore(bytes, secret))
     }
 
     /** Only the app-owned, pre-restore snapshot is eligible for one-tap rollback. */
@@ -116,12 +140,15 @@ class BackupImporter(
 
     private suspend fun recoverPrevious() {
         val old = previous()
-        database.withTransaction {
+        val oldReminderIds = database.withTransaction {
+            val ids = database.todoDao().pendingReminders().map { it.id }
             replaceEverything(old.root)
             if (vault?.exportMeta() != old.meta) install(old.meta)
+            ids
         }
         settings?.resetSyncState()
         check(pending.delete()) { "无法完成恢复前回滚" }
+        reconcileReminders(todoReminders, oldReminderIds) { database.todoDao().pendingReminders() }
     }
 
     private suspend fun applyRestore(target: ParsedBackup): ImportSummary {
@@ -165,16 +192,8 @@ class BackupImporter(
                 }
                 throw failure
             }
-            todoReminders?.let { scheduler ->
-                // From here the new database and vault are authoritative. A platform
-                // alarm failure must not invite a repeat import that overwrites the snapshot.
-                oldReminderIds.forEach { id ->
-                    runCatching { scheduler.cancel(id) }.onFailure { reminderWarning = true }
-                }
-                runCatching { database.todoDao().pendingReminders() }
-                    .onFailure { reminderWarning = true }.getOrDefault(emptyList()).forEach { todo ->
-                        runCatching { scheduler.schedule(todo.toDomain()) }.onFailure { reminderWarning = true }
-                    }
+            reminderWarning = reconcileReminders(todoReminders, oldReminderIds) {
+                database.todoDao().pendingReminders()
             }
         }
         caller.ensureActive()

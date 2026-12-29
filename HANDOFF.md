@@ -3753,3 +3753,20 @@ API 36 的 1.6 倍字号复测显示，仅缩短编辑框仍会因为末尾留�
   - `AndroidManifest.xml` 将 `android:allowBackup` 改为 `false`（本地优先且 Keystore 密钥无法随系统自动备份迁移）；删除残留空目录 `app/src/editorPreview`；清理设置页液态玻璃/FAB 旧描述中的内部库名与已移除的「高光环」字样；同步更新 `README.md` 与 `AGENTS.md`。
   - 补齐 `feature-todo`（10 项）、`feature-focus`（7 项）、`feature-stats`（6 项，并修正 `heatmapLevelOf` 在 `maxValue <= 0` 时返回 0）及 `app` `BackupRecencyTest`（5 项）JVM 单测。
 - **验证**：全 8 个模块共 **253 项 JVM 单测全部通过**（app 22、core-data 86、core-ui 13、feature-note 85、feature-todo 10、feature-focus 7、feature-stats 6、feature-sync 24，0 失败 0 跳过）、`:app:compileDebugAndroidTestKotlin`、`:app:lintVitalRelease`、`:app:lintVitalGlassLab` 与 `:app:assembleGlassLab`（2,589,004 B）全绿；底栏与 FAB 冻结红线未触碰。
+
+
+---
+
+## §87 备份边界加固与正式版 v0.9.11 发布（`dev` 合入 `main`）
+
+日期：2026-12-30
+
+- **备份与恢复边界加固**：
+  - `ImportSummary` 新增 `hasVault` 标记，`BackupImporter.restore` 改为只要备份携带 `vault`（即便 `privateNotes == 0`）就强制验证口令或恢复码，防止未验证的空 vault 意外覆盖本机隐私密钥；同步在 `SettingsScreen` 恢复预览弹窗补齐对应密码框触发条件与「恢复后再次同步会与云端公开数据合并」提示。
+  - `BackupImporter.recoverPrevious` 与 `applyRestore` 共用 `reconcileReminders`，确保恢复中途被杀并在冷启动自动回滚后同样重建待办提醒。
+  - `SettingsScreen` 本机导出改为通过 `dataOperations.withLock` 与恢复/同步/转私密串行化，写入失败时通过 `DocumentsContract.deleteDocument` 清理 SAF 半成品文件。
+  - `BackupArchiveTest` 新增空私密含 `vault` 校验与提醒重建容错单测。
+- **细节统一**：`NoteKeyboardToolbar` 选中态底色与图标/文字改为跟随 `LocalThemeAccent`。
+- **正式版 v0.9.11（`versionCode = 53`）发布**：
+  - 升级 `app/build.gradle.kts` 至 `0.9.11` / `53`；通过全 8 模块 JVM 单测、`:app:compileDebugAndroidTestKotlin`、`:app:lintVitalRelease`、`:app:assembleRelease`、`aapt2 dump badging` 与 `apksigner verify`（v2 签名通过），正式包归档至 `dist/TimeTrace-0.9.11-liquid-glass.apk`（体积、SHA-256 与测试数统一记录在 `AGENTS.md` §2）。
+  - 提交 `dev`，通过 `--no-ff` 合入 `main` 并打标签 `v0.9.11`。

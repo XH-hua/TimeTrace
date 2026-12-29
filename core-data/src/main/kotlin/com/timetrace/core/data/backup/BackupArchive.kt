@@ -146,7 +146,8 @@ internal fun validateRows(root: JsonValue.Obj, version: Int, meta: VaultMeta?): 
         require(counts.num("privateNotes") == privateCount.toDouble()) { "私密备忘数量不符" }
     }
     return ImportSummary(root.arr("notes").size, root.arr("todos").size, root.arr("focusSessions").size,
-        root.arr("tags").size, root.arr("folders").size, privateCount, exportedAt = time.toLong())
+        root.arr("tags").size, root.arr("folders").size, privateCount, exportedAt = time.toLong(),
+        hasVault = meta != null)
 }
 
 internal fun verifyPrivate(root: JsonValue.Obj, meta: VaultMeta, secret: String) {

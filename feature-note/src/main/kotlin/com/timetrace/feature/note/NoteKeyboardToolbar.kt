@@ -63,6 +63,7 @@ import androidx.compose.ui.unit.dp
 import com.timetrace.core.ui.theme.BackdropState
 import com.timetrace.core.ui.theme.KyantGlassRole
 import com.timetrace.core.ui.theme.LocalMotion
+import com.timetrace.core.ui.theme.LocalThemeAccent
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -334,14 +335,13 @@ internal fun NoteKeyboardToolbar(
                             }
                         }
                     } else {
+                        val accent = LocalThemeAccent.current
                         DateStampKind.entries.forEach { stamp ->
                             val active = stamp == rememberedStamp
                             Box(
                                 Modifier.weight(1f).height(SlotSize)
                                     .clip(CircleShape)
-                                    .then(if (active) Modifier.background(
-                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
-                                    ) else Modifier)
+                                    .then(if (active) Modifier.background(accent.copy(alpha = 0.18f)) else Modifier)
                                     .clickable {
                                         menu = SubMenu.NONE
                                         onInsertStamp(stamp)
@@ -350,8 +350,7 @@ internal fun NoteKeyboardToolbar(
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text(stamp.label, style = MaterialTheme.typography.labelMedium,
-                                    color = if (active) MaterialTheme.colorScheme.onPrimaryContainer
-                                        else LocalContentColor.current)
+                                    color = if (active) accent else LocalContentColor.current)
                             }
                         }
                     }
@@ -383,11 +382,12 @@ private fun ToolSlot(
     hasLongPressHint: Boolean = onLongClick != null,
     onClick: () -> Unit,
 ) {
+    val accent = LocalThemeAccent.current
     Box(
         modifier = Modifier
             .width(slotWidth).height(SlotSize)
             .then(
-                if (active) Modifier.background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f), CircleShape)
+                if (active) Modifier.background(accent.copy(alpha = 0.18f), CircleShape)
                 else Modifier
             )
             .combinedClickable(
@@ -401,7 +401,7 @@ private fun ToolSlot(
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp).wrapContentSize(),
-            tint = if (active) MaterialTheme.colorScheme.onPrimaryContainer else LocalContentColor.current)
+            tint = if (active) accent else LocalContentColor.current)
         if (hasLongPressHint) {
             Box(Modifier.align(Alignment.BottomEnd).padding(end = 9.dp, bottom = 9.dp)
                 .size(3.5.dp).background(LocalContentColor.current.copy(alpha = 0.45f), CircleShape))
