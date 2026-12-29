@@ -12,9 +12,11 @@
     <!-- API 28 用已废弃的 FingerprintManager 做能力检测，同样需要这条旧权限。 -->
     <uses-permission android:name="android.permission.USE_FINGERPRINT" />
 
+    <!-- 时迹以本地存储为主，私密备忘录已加密。系统自动备份无法迁移 Android Keystore
+         保护凭据所需的密钥，请使用应用内 ZIP 或 WebDAV 整库备份。 -->
     <application
         android:name=".TimeTraceApp"
-        android:allowBackup="true"
+        android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="true"

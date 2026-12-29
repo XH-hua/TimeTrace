@@ -4,6 +4,8 @@ import android.os.Build
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.window.*
+import com.timetrace.core.ui.components.AccentTextButton
+import com.timetrace.core.ui.components.AppAlertDialog
 import com.timetrace.core.data.di.AppContainer
 import com.timetrace.core.data.security.VaultStatus
 import com.timetrace.feature.note.authenticateWithBiometric
@@ -73,7 +75,8 @@ internal fun ConvertDialog(
             triggerBiometric()
         }
     }
-    AlertDialog(
+    AppAlertDialog(
+        secure = true,
         properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
         onDismissRequest = { if (!busy) dismiss() },
         title = { Text("设为私密") },
@@ -83,14 +86,14 @@ internal fun ConvertDialog(
                 else {
                     if (!busy) SecretField(password, "隐私口令") { password = it }
                     if (canBiometric) {
-                        TextButton(enabled = !busy, onClick = ::triggerBiometric) { Text("使用指纹") }
+                        AccentTextButton(enabled = !busy, onClick = ::triggerBiometric) { Text("使用指纹") }
                     }
                     if (busy) Text("正在处理…")
                     if (error.isNotEmpty()) Text(error)
                 }
             }
         },
-        confirmButton = { TextButton(enabled = !busy && password.isNotEmpty(), onClick = { convert(null) }) { Text("确认") } },
-        dismissButton = { TextButton(enabled = !busy, onClick = dismiss) { Text("取消") } }
+        confirmButton = { AccentTextButton(enabled = !busy && password.isNotEmpty(), onClick = { convert(null) }) { Text("确认") } },
+        dismissButton = { AccentTextButton(enabled = !busy, onClick = dismiss) { Text("取消") } }
     )
 }

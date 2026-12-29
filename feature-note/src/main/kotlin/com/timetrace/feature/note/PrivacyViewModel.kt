@@ -1,5 +1,7 @@
 package com.timetrace.feature.note
 
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.timetrace.core.data.model.Folder
@@ -57,6 +59,11 @@ class PrivacyViewModel(
     private val folderRepository: FolderRepository
 ) : ViewModel() {
 
+    // Keep the grid's lane assignments across navigation, not just the scroll position.
+    val waterfallState = LazyStaggeredGridState()
+    val listState = LazyListState()
+    val compactState = LazyListState()
+
     val vaultState: StateFlow<VaultState> = vault.state
 
     private val preferences: StateFlow<AppSettings> = settingsRepository.settings
@@ -83,7 +90,12 @@ class PrivacyViewModel(
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val messages: SharedFlow<String> = _messages
 
-    /** Same three presentation settings the public list reads under 设置 · 样式. */
+    /** Keep card presentation consistent with the public list across editor visits. */
+    val firstLineAsTitle: StateFlow<Boolean> = preferences
+        .map { it.firstLineAsTitle }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
     val layout: StateFlow<NoteLayout> = preferences
         .map { it.noteLayout }
         .distinctUntilChanged()

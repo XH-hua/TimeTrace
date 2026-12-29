@@ -1,7 +1,6 @@
 package com.timetrace.feature.note
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,9 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -39,7 +35,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -47,24 +42,19 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.timetrace.core.data.repository.NoteRepository
-import com.timetrace.core.data.repository.TagRepository
 import com.timetrace.core.data.repository.TodoRepository
 import com.timetrace.core.data.settings.SettingsRepository
 import com.timetrace.core.data.util.TimeUtils
-import com.timetrace.core.ui.components.AccentFilterChip
 import com.timetrace.core.ui.components.AccentTextButton
 import com.timetrace.core.ui.components.EmptyState
 import com.timetrace.core.ui.components.FloatingBarGroup
 import com.timetrace.core.ui.components.FloatingScaffold
-import com.timetrace.core.ui.components.FloatingSelectedPill
 import com.timetrace.core.ui.components.FloatingTopBar
 import com.timetrace.core.ui.components.HighlightedText
 import com.timetrace.core.ui.components.SectionHeader
 import com.timetrace.core.ui.components.TagChip
 import com.timetrace.core.ui.components.appTopBarColors
 import com.timetrace.core.ui.theme.LocalThemeAccent
-import com.timetrace.core.ui.theme.LocalVisualSpec
-import com.timetrace.core.ui.theme.VisualStyle
 import com.timetrace.core.ui.util.rememberViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -72,25 +62,22 @@ import com.timetrace.core.ui.util.rememberViewModel
 fun SearchScreen(
     noteRepository: NoteRepository,
     todoRepository: TodoRepository,
-    tagRepository: TagRepository,
     settingsRepository: SettingsRepository,
     onOpenNote: (String, Int) -> Unit,
     onOpenTodo: (String) -> Unit,
     onBack: () -> Unit
 ) {
     val viewModel = rememberViewModel {
-        SearchViewModel(noteRepository, todoRepository, tagRepository, settingsRepository)
+        SearchViewModel(noteRepository, todoRepository, settingsRepository)
     }
     val query by viewModel.query.collectAsStateWithLifecycle()
     val filter by viewModel.filter.collectAsStateWithLifecycle()
     val results by viewModel.results.collectAsStateWithLifecycle()
     val history by viewModel.history.collectAsStateWithLifecycle()
-    val tagFilter by viewModel.tag.collectAsStateWithLifecycle()
-    val tags by viewModel.tags.collectAsStateWithLifecycle()
     val focusRequester = remember { FocusRequester() }
     // Only trust hits that belong to the text currently in the field; see SearchResults.
     val trimmedQuery = query.trim()
-    val hitsAreCurrent = results.query == trimmedQuery && results.tag == tagFilter
+    val hitsAreCurrent = results.query == trimmedQuery
 
     LaunchedEffect(Unit) { focusRequester.requestFocus() }
 
@@ -141,34 +128,6 @@ fun SearchScreen(
                         selected = filter,
                         onSelect = viewModel::onFilterChange
                     )
-                    if (tags.isNotEmpty()) {
-                        val liquid = LocalVisualSpec.current.style == VisualStyle.LIQUID_GLASS
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState())
-                                .padding(
-                                    horizontal = if (liquid) 8.dp else 16.dp,
-                                    vertical = if (liquid) 6.dp else 4.dp
-                                ),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            SearchTag(
-                                selected = tagFilter == null,
-                                onClick = { viewModel.onTagChange(null) },
-                                label = "全部标签"
-                            )
-                            tags.forEach { entry ->
-                                SearchTag(
-                                    selected = tagFilter == entry.name,
-                                    onClick = {
-                                        viewModel.onTagChange(if (tagFilter == entry.name) null else entry.name)
-                                    },
-                                    label = entry.name
-                                )
-                            }
-                        }
-                    }
                 }
             }
         }
@@ -279,7 +238,6 @@ fun SearchScreen(
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
-                                        note.tags.forEach { tag -> TagChip(text = tag.name) }
                                         // Search still finds archived memos (only deleted
                                         // rows are excluded), so the row has to say where it
                                         // went or it looks like a memo the list lost.
@@ -333,26 +291,5 @@ fun SearchScreen(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun SearchTag(label: String, selected: Boolean, onClick: () -> Unit) {
-    if (LocalVisualSpec.current.style != VisualStyle.LIQUID_GLASS) {
-        AccentFilterChip(selected = selected, onClick = onClick, label = { Text(label) })
-        return
-    }
-    Box(
-        modifier = Modifier.height(32.dp).clip(CircleShape)
-            .selectable(selected = selected, onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        if (selected) FloatingSelectedPill(Modifier.matchParentSize(), shape = CircleShape) {}
-        Text(
-            label,
-            modifier = Modifier.padding(horizontal = 12.dp),
-            style = MaterialTheme.typography.labelLarge,
-            color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
-        )
     }
 }

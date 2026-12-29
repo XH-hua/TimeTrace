@@ -5,6 +5,8 @@ import com.timetrace.core.ui.components.FloatingScaffold
 import com.timetrace.core.ui.components.appTopBarColors
 
 import android.app.AlarmManager
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import com.timetrace.core.data.settings.accentKey
@@ -29,6 +31,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -36,12 +39,12 @@ import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.RestartAlt
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import com.timetrace.core.data.settings.BottomGlassClarity
 import com.timetrace.core.data.settings.FloatingBarMode
@@ -98,6 +101,7 @@ import com.timetrace.core.ui.theme.LocalVisualSpec
 import com.timetrace.core.ui.theme.LocalMotion
 import com.timetrace.core.ui.theme.LocalVisualCapabilities
 import com.timetrace.core.ui.theme.VisualCapabilities
+import com.timetrace.core.ui.components.AppAlertDialog
 import com.timetrace.core.ui.theme.isDegradedOn
 import com.timetrace.core.ui.theme.isHeavy
 import com.timetrace.feature.focus.FocusNotifications
@@ -129,7 +133,7 @@ private val focusPresets = listOf(15, 25, 30, 45, 60, 90)
 private val breakPresets = listOf(3, 5, 10, 15, 20, 30)
 private val goalPresets = listOf(30, 60, 90, 120, 180, 240, 300)
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     section: SettingsSection,
@@ -219,7 +223,9 @@ fun SettingsScreen(
                 .padding(padding)
         ) {
             when (section) {
-                SettingsSection.ROOT -> RootSection(appVersion, onOpenSection)
+                SettingsSection.ROOT -> RootSection(settings, appVersion, onOpenSection) { message ->
+                    scope.launch { snackbarHostState.showSnackbar(message) }
+                }
 
                 SettingsSection.APPEARANCE ->
                     AppearanceSection(settings, settingsRepository, scope)
@@ -299,7 +305,8 @@ fun SettingsScreen(
             rollback = false
             clearing = false
         }
-        AlertDialog(
+        AppAlertDialog(
+            secure = true,
             properties = androidx.compose.ui.window.DialogProperties(securePolicy = androidx.compose.ui.window.SecureFlagPolicy.SecureOn),
             onDismissRequest = { dismiss() },
             title = { Text(if (clearing) "清理快照" else if (rollback) "回滚到上次恢复前" else "恢复预览") },
@@ -353,24 +360,21 @@ fun SettingsScreen(
     }
 
     presetDialog?.let { dialog ->
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = { presetDialog = null },
             title = { Text(dialog.title) },
             text = {
-                Column {
-                    dialog.presets.chunked(4).forEach { row ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            row.forEach { value ->
-                                FilterChip(
-                                    selected = value == dialog.current,
-                                    onClick = { dialog.onPick(value); presetDialog = null },
-                                    label = { Text(value.toString()) }
-                                )
-                            }
-                        }
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    dialog.presets.forEach { value ->
+                        FilterChip(
+                            selected = value == dialog.current,
+                            onClick = { dialog.onPick(value); presetDialog = null },
+                            label = { Text(value.toString()) }
+                        )
                     }
                 }
             },
@@ -385,9 +389,12 @@ fun SettingsScreen(
 
 @Composable
 private fun ColumnScope.RootSection(
+    settings: AppSettings,
     appVersion: String,
-    onOpenSection: (SettingsSection) -> Unit
+    onOpenSection: (SettingsSection) -> Unit,
+    onFeedbackMessage: (String) -> Unit
 ) {
+    var showFeedback by remember { mutableStateOf(false) }
     SettingsCard {
         SettingsRow(
             title = "外观",
@@ -415,7 +422,7 @@ private fun ColumnScope.RootSection(
         SettingsCardDivider()
         SettingsRow(
             title = "数据与备份",
-            subtitle = "回收站、归档、导出与导入备份",
+            subtitle = "回收站、归档、隐私 · ${backupRecencySummary(settings)}",
             onClick = { onOpenSection(SettingsSection.DATA) },
             trailing = { SettingsChevron() }
         )
@@ -450,7 +457,90 @@ private fun ColumnScope.RootSection(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp)
         )
+        SettingsCardDivider()
+        SettingsRow(
+            title = "问题反馈与建议",
+            subtitle = FEEDBACK_EMAIL,
+            onClick = { showFeedback = true },
+            trailing = { SettingsChevron() }
+        )
     }
+    if (showFeedback) {
+        FeedbackDialog(appVersion, onDismiss = { showFeedback = false }, onMessage = onFeedbackMessage)
+    }
+}
+
+private const val FEEDBACK_EMAIL = "xietao898022@outlook.com"
+
+@Composable
+private fun FeedbackDialog(appVersion: String, onDismiss: () -> Unit, onMessage: (String) -> Unit) {
+    val context = LocalContext.current
+    val template = remember(appVersion) {
+        """
+        【反馈类型】问题反馈 / 功能建议
+        【应用版本】TimeTrace $appVersion
+        【设备系统】${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE}
+        【所在页面】例如：备忘录 / 隐私 / 待办 / 专注 / 统计
+        【问题描述】
+        （简要描述发生了什么）
+        【复现步骤】
+        1.${' '}
+        2.${' '}
+        【期望效果】
+        """.trimIndent()
+    }
+
+    fun copyTemplate(message: String) {
+        val text = "收件人：$FEEDBACK_EMAIL\n\n$template"
+        val clipboard = context.getSystemService(ClipboardManager::class.java)
+        val copied = runCatching {
+            checkNotNull(clipboard).setPrimaryClip(ClipData.newPlainText("TimeTrace反馈模板", text))
+        }.isSuccess
+        onDismiss()
+        onMessage(if (copied) message else "复制失败，请重试")
+    }
+
+    AppAlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("问题反馈与建议") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text("欢迎通过邮件反馈遇到的问题、异常或功能建议，填写下方参考信息能帮我更快定位：")
+                SelectionContainer {
+                    Text(FEEDBACK_EMAIL, color = LocalThemeAccent.current)
+                }
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f)
+                ) {
+                    Text(
+                        template,
+                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+                TextButton(
+                    modifier = Modifier.align(Alignment.End),
+                    onClick = { copyTemplate("已复制邮箱与反馈模板") }
+                ) { Text("复制模板") }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val intent = Intent(Intent.ACTION_SENDTO, "mailto:$FEEDBACK_EMAIL".toUri()).apply {
+                    putExtra(Intent.EXTRA_SUBJECT, "[TimeTrace $appVersion] 问题反馈")
+                    putExtra(Intent.EXTRA_TEXT, template)
+                }
+                runCatching { context.startActivity(intent) }
+                    .onSuccess { onDismiss() }
+                    .onFailure { copyTemplate("未检测到邮件应用，已复制邮箱与反馈模板") }
+            }) { Text("发邮件") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("关闭") } }
+    )
 }
 
 // ---- 调试选项 -----------------------------------------------------------------------
@@ -653,7 +743,7 @@ private fun DebugDisclaimer(onConfirm: () -> Unit, onDismiss: () -> Unit) {
         }
     }
     val ready = secondsLeft == 0
-    AlertDialog(
+    AppAlertDialog(
         onDismissRequest = { if (ready) onDismiss() },
         title = { Text("启用调试选项？") },
         text = {
@@ -768,7 +858,7 @@ private fun ColumnScope.AppearanceSection(
                 SettingsCardDivider()
                 ColorChoice(
                     "主题色", settings.brandPalette,
-                    listOf("TEAL" to "雾青", "SAKURA" to "绯樱", "LAVENDER" to "薰衣草", "AMBER" to "香槟金")
+                    listOf("LAVENDER" to "薰衣草", "TEAL" to "雾青", "SAKURA" to "绯樱", "AMBER" to "香槟金")
                 ) { scope.launch { settingsRepository.setBrandPalette(it) } }
             }
             SettingsCardDivider()
@@ -788,7 +878,12 @@ private fun ColumnScope.AppearanceSection(
         // FilterChip that runs out of width wraps its label one character per line — which
         // is how 「自定义」 once ended up rendered as a vertical strip on the focus page.
         SettingsChipGroup {
-            VisualStyle.entries.forEach { style ->
+            listOf(
+                VisualStyle.LIQUID_GLASS,
+                VisualStyle.GLASS,
+                VisualStyle.MATERIAL3,
+                VisualStyle.MINIMAL
+            ).forEach { style ->
                 FilterChip(
                     selected = settings.visualStyle == style,
                     onClick = {
@@ -825,7 +920,7 @@ private fun ColumnScope.AppearanceSection(
     }
 
     pendingStyle?.let { style ->
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = { pendingStyle = null },
             title = {
                 Text(visualStyleLabel(style) + "：更耗电")
@@ -1138,7 +1233,7 @@ private fun fabStyleLabel(style: FabStyle): String = when (style) {
 
 private fun fabStyleSubtitle(style: FabStyle): String = when (style) {
     FabStyle.DEFAULT -> "与当前视觉风格一致：模糊面 + 1 dp 描边"
-    FabStyle.LIQUID_GLASS -> "AndroidLiquidGlass：折射、色散与高光环；右下角按钮会变成一块玻璃片"
+    FabStyle.LIQUID_GLASS -> "折射液态玻璃样式；右下角按钮会呈现悬浮玻璃质感"
 }
 
 @Composable
@@ -1549,7 +1644,7 @@ private fun visualStyleSubtitle(style: VisualStyle, capabilities: VisualCapabili
         }
 
         VisualStyle.LIQUID_GLASS -> if (capabilities.liquidGlass) {
-            "AndroidLiquidGlass：胶囊、边缘折射、色散与高光环"
+            "悬浮胶囊边缘实时折射背景，玻璃层次更自然"
         } else {
             "本机不支持，会自动退化为毛玻璃"
         }
@@ -1558,7 +1653,7 @@ private fun visualStyleSubtitle(style: VisualStyle, capabilities: VisualCapabili
 /** Why a heavy tier costs more, and what this particular device will really do. */
 private fun visualStyleWarning(style: VisualStyle, capabilities: VisualCapabilities): String {
     val cost = if (style == VisualStyle.LIQUID_GLASS) {
-        "液态玻璃会录制顶栏和底栏背后的内容，再做形状模糊、边缘折射与高光，每帧开销高于毛玻璃。"
+        "液态玻璃会录制顶栏和底栏背后的内容，再做形状模糊与边缘折射，每帧开销高于毛玻璃。"
     } else {
         "毛玻璃会把顶栏和底栏背后的内容实时模糊，每帧都要多做一次离屏绘制和几次模糊，比纯色面板更耗电。"
     }

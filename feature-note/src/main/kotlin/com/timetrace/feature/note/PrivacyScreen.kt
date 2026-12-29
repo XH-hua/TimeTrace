@@ -27,7 +27,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -47,7 +49,6 @@ import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -83,6 +84,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.timetrace.core.ui.components.AppAlertDialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.timetrace.core.data.model.Note
 import com.timetrace.core.data.repository.FolderRepository
@@ -154,7 +156,7 @@ fun PrivacyScreen(
     val recoveryCode by viewModel.recoveryCode.collectAsStateWithLifecycle()
     // The private list follows the same 设置 · 样式 knobs as 备忘录, so the two lists read as
     // one app instead of two different screens.
-    val notePreferences by settingsRepository.settings.collectAsStateWithLifecycle(initialValue = null)
+    val firstLineAsTitle by viewModel.firstLineAsTitle.collectAsStateWithLifecycle()
     val layout by viewModel.layout.collectAsStateWithLifecycle()
     val listTime by viewModel.listTime.collectAsStateWithLifecycle()
     val folderNames by viewModel.folderNames.collectAsStateWithLifecycle()
@@ -373,12 +375,15 @@ fun PrivacyScreen(
                 )
 
                 VaultStatus.Unlocked -> UnlockedBody(
+                    waterfallState = viewModel.waterfallState,
+                    listState = viewModel.listState,
+                    compactState = viewModel.compactState,
                     topInset = padding.calculateTopPadding(),
                     notes = notes,
                     filter = filter,
                     query = query,
                     layout = layout,
-                    firstLineAsTitle = notePreferences?.firstLineAsTitle == true,
+                    firstLineAsTitle = firstLineAsTitle,
                     listTime = listTime,
                     folderNames = folderNames,
                     onOpenNote = onOpenNote,
@@ -413,6 +418,7 @@ fun PrivacyScreen(
     val dismiss = { pendingAction = null }
     if (unlocked) when (pendingAction) {
         PrivacyAction.MOVE -> FolderPickerDialog(
+            secure = true,
             folders = folders,
             currentFolderId = selectedNotes.map { it.folderId }.distinct().singleOrNull(),
             onPick = { folderId ->
@@ -423,6 +429,7 @@ fun PrivacyScreen(
         )
         PrivacyAction.PUBLISH -> selectedNotes.singleOrNull()?.let { note ->
             ConfirmDialog(
+                secure = true,
                 title = "取消私密",
                 message = "这条备忘将移到普通备忘录，不再加密，并可参与同步。确认取消私密？",
                 confirmLabel = "取消私密",
@@ -431,6 +438,7 @@ fun PrivacyScreen(
             )
         }
         PrivacyAction.TRASH -> ConfirmDialog(
+            secure = true,
             title = "移入回收站",
             message = "将所选 ${selectedNoteIds.size} 条私密备忘移入回收站？之后可以恢复。",
             confirmLabel = "移入回收站",
@@ -438,6 +446,7 @@ fun PrivacyScreen(
             onDismiss = dismiss
         )
         PrivacyAction.DELETE -> ConfirmDialog(
+            secure = true,
             title = "彻底删除",
             message = "所选 ${selectedNoteIds.size} 条私密备忘将被永久删除，无法恢复。",
             confirmLabel = "彻底删除",
@@ -445,6 +454,7 @@ fun PrivacyScreen(
             onDismiss = dismiss
         )
         PrivacyAction.EMPTY -> ConfirmDialog(
+            secure = true,
             title = "清空回收站",
             message = "隐私回收站中的 ${notes.size} 条备忘将被永久删除，无法恢复。",
             confirmLabel = "清空回收站",
@@ -689,6 +699,9 @@ private fun PrivacyHeroIcon(icon: ImageVector) {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun UnlockedBody(
+    waterfallState: LazyStaggeredGridState,
+    listState: LazyListState,
+    compactState: LazyListState,
     topInset: androidx.compose.ui.unit.Dp,
     notes: List<Note>,
     filter: PrivacyFilter,
@@ -768,6 +781,9 @@ private fun UnlockedBody(
                 NoteCollection(
                     notes = notes,
                     layout = layout,
+                    waterfallState = waterfallState,
+                    listState = listState,
+                    compactState = compactState,
                     contentPadding = PaddingValues(top = topInset + 12.dp, bottom = bottomPadding),
                     firstLineAsTitle = firstLineAsTitle,
                     folderNameFor = { note -> note.folderId?.let { folderNames[it] } },
@@ -783,6 +799,7 @@ private fun UnlockedBody(
 
     notes.firstOrNull { it.id == pendingDelete }?.let { note ->
         ConfirmDialog(
+            secure = true,
             title = "彻底删除",
             message = "「${note.displayTitle}」将被永久删除，无法恢复。",
             confirmLabel = "永久删除",
@@ -851,7 +868,8 @@ private fun RecoveryUnlockDialog(
     val matches = passphrase == confirmation
     val canConfirm = code.isNotBlank() && longEnough && matches && !busy
 
-    AlertDialog(
+    AppAlertDialog(
+        secure = true,
         onDismissRequest = onDismiss,
         title = { Text("用恢复码解锁") },
         text = {
@@ -932,7 +950,8 @@ private fun RecoveryCodeDialog(code: String, onConfirm: () -> Unit) {
     val clipboard = LocalClipboardManager.current
     var copied by remember { mutableStateOf(false) }
 
-    AlertDialog(
+    AppAlertDialog(
+        secure = true,
         onDismissRequest = { /* acknowledged only by 我已抄下 */ },
         title = { Text("你的恢复码") },
         text = {
@@ -942,25 +961,30 @@ private fun RecoveryCodeDialog(code: String, onConfirm: () -> Unit) {
                     style = MaterialTheme.typography.bodyMedium
                 )
                 Spacer(Modifier.height(16.dp))
-                SelectionContainer {
-                    Text(
-                        text = code,
-                        fontFamily = FontFamily.Monospace,
-                        style = MaterialTheme.typography.titleMedium
-                    )
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f)
+                ) {
+                    SelectionContainer(Modifier.fillMaxWidth().padding(14.dp)) {
+                        Text(
+                            text = code,
+                            fontFamily = FontFamily.Monospace,
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                    }
                 }
             }
         },
-        confirmButton = {
-            Row {
-                AccentTextButton(onClick = {
-                    clipboard.setText(AnnotatedString(code))
-                    copied = true
-                }) {
-                    Text(if (copied) "已复制" else "复制")
-                }
-                AccentTextButton(onClick = onConfirm) { Text("我已抄下") }
+        dismissButton = {
+            AccentTextButton(onClick = {
+                clipboard.setText(AnnotatedString(code))
+                copied = true
+            }) {
+                Text(if (copied) "已复制" else "复制")
             }
+        },
+        confirmButton = {
+            AccentTextButton(onClick = onConfirm) { Text("我已抄下") }
         }
     )
 }

@@ -374,6 +374,7 @@ fun FloatingScaffold(
     val liquid = LocalVisualSpec.current.style == VisualStyle.LIQUID_GLASS &&
         LocalVisualCapabilities.current.liquidGlass
     val backdrop = existingSource ?: rememberBackdropState()
+    RegisterPageBackdrop(backdrop.takeIf { liquid && !paperOnly })
     val density = LocalDensity.current
     val statusBar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     var barHeight by remember(density, statusBar) { mutableStateOf(statusBar + 64.dp) }
@@ -394,7 +395,9 @@ fun FloatingScaffold(
             val source = if (liquid && !paperOnly && existingSource == null)
                 Modifier.backdropSource(backdrop).tierPaper() else Modifier
             Box(Modifier.fillMaxSize().then(source).decoratePage(protectStatus = liquid)) {
-                content(PaddingValues(top = if (liquid) barHeight else 0.dp))
+                CompositionLocalProvider(LocalPageBackdrop provides backdrop.takeIf { liquid && !paperOnly }) {
+                    content(PaddingValues(top = if (liquid) barHeight else 0.dp))
+                }
             }
             if (liquid) {
                 CompositionLocalProvider(LocalTopBackdrop provides backdrop) {

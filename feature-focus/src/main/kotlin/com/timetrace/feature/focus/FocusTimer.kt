@@ -240,7 +240,7 @@ object FocusTimer {
         completed: Boolean,
         elapsedMillis: Long
     ) {
-        if (!isInitialised) return
+        if (!::focusRepository.isInitialized) return
         val actualMinutes = (elapsedMillis / 60_000L).toInt()
         if (!completed && actualMinutes <= 0) return
         val now = System.currentTimeMillis()

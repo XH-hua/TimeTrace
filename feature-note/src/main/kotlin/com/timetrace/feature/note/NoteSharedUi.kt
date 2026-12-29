@@ -64,7 +64,7 @@ import com.timetrace.core.ui.theme.LocalMotion
 import com.timetrace.core.ui.theme.LocalThemeAccent
 import com.timetrace.core.ui.theme.LocalVisualSpec
 import com.timetrace.core.ui.theme.MotionDurations
-import com.timetrace.core.ui.theme.NoteColorMarks
+import com.timetrace.core.ui.theme.resolveNoteColorMark
 import com.timetrace.core.ui.theme.VisualStyle
 import com.timetrace.core.ui.theme.panelColor
 import com.timetrace.core.ui.theme.panelShape
@@ -223,8 +223,8 @@ internal fun NotePreviewRow(
     ) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                if (note.color.ordinal != 0) {
-                    val mark = NoteColorMarks.getOrElse(note.color.ordinal) { NoteColorMarks.first() }
+                if (!note.color.isNone) {
+                    val mark = resolveNoteColorMark(note.color.raw)
                     Box(Modifier.width(28.dp).height(3.dp).clip(RoundedCornerShape(2.dp)).background(mark))
                     Spacer(Modifier.height(8.dp))
                 }

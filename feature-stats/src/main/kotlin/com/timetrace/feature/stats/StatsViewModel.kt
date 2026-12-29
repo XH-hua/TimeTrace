@@ -197,58 +197,10 @@ class StatsViewModel(
 
     // ---- helpers -------------------------------------------------------------
 
-    private data class DayValue(
-        val completed: Int = 0,
-        val total: Int = 0,
-        val minutes: Int = 0,
-        val rounds: Int = 0
-    )
+    internal fun levelOf(value: Int, maxValue: Int): Int = heatmapLevelOf(value, maxValue)
 
-    private fun metricValue(metric: HeatmapMetric, value: DayValue): Int = when (metric) {
-        HeatmapMetric.FOCUS_MINUTES -> value.minutes
-        HeatmapMetric.COMPLETED_TODOS -> value.completed
-        // Same weighting as DailyStats.score so both screens agree.
-        HeatmapMetric.SCORE -> value.completed * 10 + value.minutes
-    }
-
-    /**
-     * 0 for nothing, otherwise one of four buckets scaled against the busiest day on
-     * screen. Uses ceil so a value that is a fifth of the maximum reaches level 1
-     * rather than collapsing onto the same shade as the smallest value.
-     */
-    internal fun levelOf(value: Int, maxValue: Int): Int {
-        if (value <= 0) return 0
-        if (maxValue <= 0) return 1
-        return ((value * 4 + maxValue - 1) / maxValue).coerceIn(1, 4)
-    }
-
-    /** Whole weeks (Monday first) covering the period, so the grid never has ragged edges. */
-    private fun boundsFor(range: HeatmapRange, anchor: Long): Pair<Long, Long> {
-        val date = TimeUtils.toLocalDate(anchor)
-        return when (range) {
-            HeatmapRange.MONTH -> {
-                val month = YearMonth.from(date)
-                weekAligned(month.atDay(1), month.atEndOfMonth())
-            }
-
-            HeatmapRange.YEAR -> weekAligned(LocalDate.of(date.year, 1, 1), LocalDate.of(date.year, 12, 31))
-        }
-    }
-
-    private fun weekAligned(first: LocalDate, last: LocalDate): Pair<Long, Long> {
-        val leading = (first.dayOfWeek.value - 1).toLong()
-        val trailing = (7 - last.dayOfWeek.value).toLong()
-        return TimeUtils.startOfDay(first.minusDays(leading)) to
-            TimeUtils.startOfDay(last.plusDays(trailing))
-    }
-
-    private fun titleFor(range: HeatmapRange, anchor: Long): String {
-        val date = TimeUtils.toLocalDate(anchor)
-        return when (range) {
-            HeatmapRange.MONTH -> "%d年%d月".format(date.year, date.monthValue)
-            HeatmapRange.YEAR -> "%d年".format(date.year)
-        }
-    }
+    private fun boundsFor(range: HeatmapRange, anchor: Long): Pair<Long, Long> =
+        heatmapBoundsFor(range, anchor)
 
     private fun buildHeatmap(
         range: HeatmapRange,
@@ -258,45 +210,7 @@ class StatsViewModel(
         to: Long,
         focus: List<DailyFocusRow>,
         todos: List<DailyTodoStatRow>
-    ): HeatmapState {
-        val values = mutableMapOf<Long, DayValue>()
-        focus.forEach { row ->
-            values[row.date] = (values[row.date] ?: DayValue()).copy(minutes = row.minutes, rounds = row.rounds)
-        }
-        todos.forEach { row ->
-            values[row.date] = (values[row.date] ?: DayValue()).copy(completed = row.completed, total = row.total)
-        }
-
-        val maxValue = values.values.maxOfOrNull { metricValue(metric, it) } ?: 0
-
-        val days = ArrayList<HeatmapDay>()
-        var cursor = from
-        while (cursor <= to) {
-            val value = values[cursor]
-            val amount = metricValue(metric, value ?: DayValue())
-            days += HeatmapDay(
-                date = cursor,
-                value = amount,
-                level = levelOf(amount, maxValue),
-                completedTodos = value?.completed ?: 0,
-                totalTodos = value?.total ?: 0,
-                focusMinutes = value?.minutes ?: 0,
-                focusRounds = value?.rounds ?: 0
-            )
-            cursor = TimeUtils.shiftDays(cursor, 1)
-        }
-
-        val weeks = days.chunked(7)
-        return HeatmapState(
-            range = range,
-            metric = metric,
-            anchor = anchor,
-            title = titleFor(range, anchor),
-            monthRows = if (range == HeatmapRange.MONTH) weeks else emptyList(),
-            yearColumns = if (range == HeatmapRange.YEAR) weeks else emptyList(),
-            maxValue = maxValue
-        )
-    }
+    ): HeatmapState = buildHeatmapState(range, metric, anchor, from, to, focus, todos)
 
     init {
         refreshStreak()
@@ -330,4 +244,113 @@ class StatsViewModel(
         }
         _streak.value = count
     }
+}
+
+private data class HeatmapDayValue(
+    val completed: Int = 0,
+    val total: Int = 0,
+    val minutes: Int = 0,
+    val rounds: Int = 0
+)
+
+private fun heatmapMetricValue(metric: HeatmapMetric, value: HeatmapDayValue): Int = when (metric) {
+    HeatmapMetric.FOCUS_MINUTES -> value.minutes
+    HeatmapMetric.COMPLETED_TODOS -> value.completed
+    // Same weighting as DailyStats.score so both screens agree.
+    HeatmapMetric.SCORE -> value.completed * 10 + value.minutes
+}
+
+/**
+ * 0 for nothing (or when there is no positive baseline), otherwise one of four buckets
+ * scaled against the busiest day on screen. Uses ceil so a value that is a fifth of the
+ * maximum reaches level 1 rather than collapsing onto the same shade as the smallest value.
+ */
+internal fun heatmapLevelOf(value: Int, maxValue: Int): Int {
+    if (value <= 0 || maxValue <= 0) return 0
+    return ((value * 4 + maxValue - 1) / maxValue).coerceIn(1, 4)
+}
+
+/** Whole weeks (Monday first) covering the period, so the grid never has ragged edges. */
+internal fun heatmapBoundsFor(range: HeatmapRange, anchor: Long): Pair<Long, Long> {
+    val date = TimeUtils.toLocalDate(anchor)
+    return when (range) {
+        HeatmapRange.MONTH -> {
+            val month = YearMonth.from(date)
+            heatmapWeekAligned(month.atDay(1), month.atEndOfMonth())
+        }
+
+        HeatmapRange.YEAR -> heatmapWeekAligned(
+            LocalDate.of(date.year, 1, 1),
+            LocalDate.of(date.year, 12, 31)
+        )
+    }
+}
+
+private fun heatmapWeekAligned(first: LocalDate, last: LocalDate): Pair<Long, Long> {
+    val leading = (first.dayOfWeek.value - 1).toLong()
+    val trailing = (7 - last.dayOfWeek.value).toLong()
+    return TimeUtils.startOfDay(first.minusDays(leading)) to
+        TimeUtils.startOfDay(last.plusDays(trailing))
+}
+
+private fun heatmapTitleFor(range: HeatmapRange, anchor: Long): String {
+    val date = TimeUtils.toLocalDate(anchor)
+    return when (range) {
+        HeatmapRange.MONTH -> "%d年%d月".format(date.year, date.monthValue)
+        HeatmapRange.YEAR -> "%d年".format(date.year)
+    }
+}
+
+internal fun buildHeatmapState(
+    range: HeatmapRange,
+    metric: HeatmapMetric,
+    anchor: Long,
+    from: Long,
+    to: Long,
+    focus: List<DailyFocusRow>,
+    todos: List<DailyTodoStatRow>
+): HeatmapState {
+    val values = mutableMapOf<Long, HeatmapDayValue>()
+    focus.forEach { row ->
+        values[row.date] = (values[row.date] ?: HeatmapDayValue()).copy(
+            minutes = row.minutes,
+            rounds = row.rounds
+        )
+    }
+    todos.forEach { row ->
+        values[row.date] = (values[row.date] ?: HeatmapDayValue()).copy(
+            completed = row.completed,
+            total = row.total
+        )
+    }
+
+    val maxValue = values.values.maxOfOrNull { heatmapMetricValue(metric, it) } ?: 0
+
+    val days = ArrayList<HeatmapDay>()
+    var cursor = from
+    while (cursor <= to) {
+        val value = values[cursor]
+        val amount = heatmapMetricValue(metric, value ?: HeatmapDayValue())
+        days += HeatmapDay(
+            date = cursor,
+            value = amount,
+            level = heatmapLevelOf(amount, maxValue),
+            completedTodos = value?.completed ?: 0,
+            totalTodos = value?.total ?: 0,
+            focusMinutes = value?.minutes ?: 0,
+            focusRounds = value?.rounds ?: 0
+        )
+        cursor = TimeUtils.shiftDays(cursor, 1)
+    }
+
+    val weeks = days.chunked(7)
+    return HeatmapState(
+        range = range,
+        metric = metric,
+        anchor = anchor,
+        title = heatmapTitleFor(range, anchor),
+        monthRows = if (range == HeatmapRange.MONTH) weeks else emptyList(),
+        yearColumns = if (range == HeatmapRange.YEAR) weeks else emptyList(),
+        maxValue = maxValue
+    )
 }

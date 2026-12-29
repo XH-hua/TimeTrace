@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.timetrace.core.data.model.NoteColor
 import com.timetrace.core.data.model.NoteSort
 import com.timetrace.core.data.security.SecretStore
 import kotlinx.coroutines.flow.Flow
@@ -66,6 +67,7 @@ class SettingsRepository(
             firstLineAsTitle = prefs[KEY_FIRST_LINE_TITLE] ?: false,
             readOnlyNoteIds = prefs[KEY_READ_ONLY_NOTES].orEmpty(),
             showNoteColorInEditor = prefs[KEY_COLOR_IN_EDITOR] ?: defaults.showNoteColorInEditor,
+            recentCustomNoteColors = recentColors(prefs[KEY_RECENT_NOTE_COLORS]),
             noteDateDisplay = prefs[KEY_NOTE_DATES]
                 ?.let { runCatching { NoteDateDisplay.valueOf(it) }.getOrNull() }
                 ?: defaults.noteDateDisplay,
@@ -168,6 +170,24 @@ class SettingsRepository(
         store.edit { prefs ->
             val current = prefs[KEY_READ_ONLY_NOTES].orEmpty()
             prefs[KEY_READ_ONLY_NOTES] = if (readOnly) current + id else current - id
+        }
+    }
+
+    private fun recentColors(encoded: String?): List<Int> =
+        encoded.orEmpty().splitToSequence(',')
+            .mapNotNull { it.trim().toIntOrNull() }
+            .filter { NoteColor.isOpaqueArgb(it) }
+            .distinct()
+            .take(RECENT_COLOR_LIMIT)
+            .toList()
+
+    /** Only the public editor may add colors to this shared history. */
+    suspend fun rememberCustomNoteColor(argb: Int) {
+        val color = NoteColor.custom(argb).raw
+        store.edit { prefs ->
+            val previous = recentColors(prefs[KEY_RECENT_NOTE_COLORS])
+            prefs[KEY_RECENT_NOTE_COLORS] = (listOf(color) + (previous - color))
+                .take(RECENT_COLOR_LIMIT).joinToString(",")
         }
     }
 
@@ -287,6 +307,8 @@ class SettingsRepository(
         val KEY_FIRST_LINE_TITLE = booleanPreferencesKey("first_line_as_title")
         val KEY_READ_ONLY_NOTES = stringSetPreferencesKey("read_only_note_ids")
         val KEY_COLOR_IN_EDITOR = booleanPreferencesKey("show_note_color_in_editor")
+        val KEY_RECENT_NOTE_COLORS = stringPreferencesKey("recent_custom_note_colors")
+        const val RECENT_COLOR_LIMIT = 6
         val KEY_NOTE_DATES = stringPreferencesKey("note_date_display")
         val KEY_NOTE_LIST_TIME = stringPreferencesKey("note_list_time")
         val KEY_HEATMAP_METRIC = stringPreferencesKey("heatmap_metric")

@@ -172,14 +172,13 @@ data class BarTuning(
 
 data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
-    val dynamicColor: Boolean = true,
-    val brandPalette: String = "TEAL",
+    val dynamicColor: Boolean = false,
+    val brandPalette: String = "LAVENDER",
     val themeAccents: Map<String, String> = emptyMap(),
     val sakuraBackground: Boolean = false,
-    // 简约 is the default on purpose: it is the tier that reads as "just a notebook",
-    // works on every device without a blur budget, and is the least surprising first
-    // impression. The other two tier up from here, and picking one says so out loud.
-    val visualStyle: VisualStyle = VisualStyle.MINIMAL,
+    // 液态玻璃 + 薰衣草 is the default flagship look; devices below API 33 automatically
+    // degrade LIQUID_GLASS to GLASS/MATERIAL3 via VisualCapabilities.
+    val visualStyle: VisualStyle = VisualStyle.LIQUID_GLASS,
 
     /**
      * Collapse every animation to an instant swap.
@@ -215,6 +214,7 @@ data class AppSettings(
     val firstLineAsTitle: Boolean = false,
     val readOnlyNoteIds: Set<String> = emptySet(),
     val showNoteColorInEditor: Boolean = true,
+    val recentCustomNoteColors: List<Int> = emptyList(),
     val noteDateDisplay: NoteDateDisplay = NoteDateDisplay.BOTH,
     val noteListTime: NoteListTime = NoteListTime.UPDATED,
 

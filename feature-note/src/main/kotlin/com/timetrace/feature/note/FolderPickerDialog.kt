@@ -12,7 +12,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -21,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.timetrace.core.ui.components.AppAlertDialog
 import com.timetrace.core.data.model.Folder
 import com.timetrace.core.ui.components.AccentTextButton
 import com.timetrace.core.ui.theme.LocalThemeAccent
@@ -37,9 +37,11 @@ internal fun FolderPickerDialog(
     folders: List<Folder>,
     currentFolderId: String?,
     onPick: (String?) -> Unit,
+    secure: Boolean = false,
     onDismiss: () -> Unit
 ) {
-    AlertDialog(
+    AppAlertDialog(
+        secure = secure,
         onDismissRequest = onDismiss,
         title = { Text("移动到文件夹") },
         text = {

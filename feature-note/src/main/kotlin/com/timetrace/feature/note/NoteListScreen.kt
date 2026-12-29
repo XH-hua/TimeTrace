@@ -2,13 +2,9 @@ package com.timetrace.feature.note
 
 import androidx.activity.compose.BackHandler
 import com.timetrace.core.ui.components.FloatingTopBar
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material.icons.outlined.ExpandMore
@@ -44,7 +40,6 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Archive
@@ -60,6 +55,7 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Unarchive
 import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.offset
@@ -67,7 +63,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.runtime.CompositionLocalProvider
@@ -86,6 +81,7 @@ import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 import androidx.compose.material3.ExperimentalMaterial3Api
 import com.timetrace.core.ui.components.AccentFilterChip as FilterChip
+import com.timetrace.core.ui.theme.LocalDynamicAccent
 import com.timetrace.core.ui.theme.LocalThemeAccent
 import com.timetrace.core.ui.theme.LocalVisualSpec
 import com.timetrace.core.ui.theme.VisualStyle
@@ -102,26 +98,29 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import com.timetrace.core.data.sync.SyncStatusRepository
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.timetrace.core.data.model.Note
 import com.timetrace.core.data.model.NoteSort
 import com.timetrace.core.data.repository.NoteRepository
-import com.timetrace.core.data.settings.FloatingBarMode
 import com.timetrace.core.data.settings.NoteLayout
 import com.timetrace.core.data.settings.NoteListTime
 import com.timetrace.core.data.settings.SettingsRepository
 import com.timetrace.core.data.model.Folder
 import com.timetrace.core.data.repository.FolderRepository
+import com.timetrace.core.ui.components.AppAlertDialog
 import com.timetrace.core.ui.components.ConfirmDialog
 import com.timetrace.core.ui.components.EmptyState
 import com.timetrace.core.ui.components.FrostedFab
@@ -169,7 +168,10 @@ fun NoteListScreen(
             syncStatusRepository
         )
     }
-    val notePreferences by settingsRepository.settings.collectAsStateWithLifecycle(initialValue = null)
+    val firstLineAsTitle by viewModel.firstLineAsTitle.collectAsStateWithLifecycle()
+    val folderBarAutoCollapse by viewModel.folderBarAutoCollapse.collectAsStateWithLifecycle()
+    val floatingBarMode by viewModel.floatingBarMode.collectAsStateWithLifecycle()
+    val readOnlyNoteIds by viewModel.readOnlyNoteIds.collectAsStateWithLifecycle()
     val notes by viewModel.notes.collectAsStateWithLifecycle()
     val layout by viewModel.layout.collectAsStateWithLifecycle()
     val sort by viewModel.sort.collectAsStateWithLifecycle()
@@ -218,11 +220,16 @@ fun NoteListScreen(
     // needs a recording of its own rather than the shell's: the shell's contains this
     // screen's chrome, and a layer cannot be sampled while it is being recorded.
     val screenBackdrop = rememberBackdropState()
-    // Seeded with the height the chrome is designed around — status bar + 64dp app bar +
-    // 48dp chip row. The sync drawer is collapsed to zero height at rest, so it is not in
-    // the seed; when it opens, the measurement grows the chrome and the list follows.
+    // Reuse the resting height on return from the editor, before the first layout pass.
     val statusBarInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val chrome = rememberTopChrome(seedHeight = statusBarInset + 112.dp)
+    val liquidTopBar = LocalVisualSpec.current.style == VisualStyle.LIQUID_GLASS &&
+        LocalVisualCapabilities.current.liquidGlass
+    val chromeKey = statusBarInset.value to liquidTopBar
+    val seedHeight = remember(chromeKey) {
+        viewModel.cachedExpandedChromeHeight(chromeKey)?.dp ?: (statusBarInset + 112.dp)
+    }
+    val chrome = key(chromeKey) { rememberTopChrome(seedHeight = seedHeight) }
+    var expandedChromeHeight by remember(chromeKey) { mutableStateOf(seedHeight) }
 
     BackHandler(enabled = selectionMode) { selectedNoteIds = emptySet() }
     LaunchedEffect(selectionMode) { onSelectionModeChange(selectionMode) }
@@ -231,14 +238,7 @@ fun NoteListScreen(
         selectedNoteIds = selectedNoteIds intersect visibleIds
     }
 
-    val liquidTopBar = LocalVisualSpec.current.style == VisualStyle.LIQUID_GLASS &&
-        LocalVisualCapabilities.current.liquidGlass
     val haptics = rememberAppHaptics()
-    val folderBarAutoCollapse = notePreferences?.folderBarAutoCollapse ?: true
-    val floatingBarMode = notePreferences?.floatingBarMode ?: FloatingBarMode.SMART
-    var expandedChromeHeight by remember(statusBarInset, liquidTopBar) {
-        mutableStateOf(statusBarInset + 112.dp)
-    }
 
     // 隐私备忘录 entry: pull the list down while it is already at the top. The pull
     // translates the list from the first pixel and arms the privacy page on release once
@@ -248,9 +248,9 @@ fun NoteListScreen(
     // exactly at an edge) should count. Hidden rather than shown as an icon so the lock
     // does not advertise that private memos exist.
     val density = LocalDensity.current
-    val waterfallState = rememberLazyStaggeredGridState()
-    val listState = rememberLazyListState()
-    val compactState = rememberLazyListState()
+    val waterfallState = viewModel.waterfallState
+    val listState = viewModel.listState
+    val compactState = viewModel.compactState
     // The empty branch is a LazyColumn with no range: a zero-range scrollable is what
     // lets the pull gesture exist there at all (the old hint simply never fired on an
     // empty list).
@@ -315,14 +315,27 @@ fun NoteListScreen(
         if (isAtTop) folderBar.expand()
     }
     val foldersCompact = folderBar.compact
-    val barVisibility = remember(statusBarInset, liquidTopBar) { MutableTransitionState(true) }
-    barVisibility.targetState = !foldersCompact
-    // The first frame after a tap still measures the compact bar. Keep the full inset
-    // through both transitions, excluding any extra height from the sync drawer.
-    val fullyExpanded = barVisibility.isIdle && barVisibility.currentState
-    LaunchedEffect(chrome.height, fullyExpanded, shelfHeight, statusBarInset, liquidTopBar) {
-        if (fullyExpanded && shelfHeight == 0.dp) {
+    val collapseTarget = if (liquidTopBar && foldersCompact &&
+        !(syncStatus.configured && shelfHeight > 0.dp)
+    ) 1f else 0f
+    val collapseProgress by animateFloatAsState(
+        targetValue = collapseTarget,
+        animationSpec = if (motion.reduced) snap() else motion.glassLayout(),
+        label = "folderBarMorph"
+    )
+    val wantTopSyncPill = syncStatus.configured && (syncStatus.unsynced > 0 || syncing) && shelfHeight == 0.dp
+    val syncPillPresence by animateFloatAsState(
+        targetValue = if (wantTopSyncPill) 1f else 0f,
+        animationSpec = if (motion.reduced) snap() else motion.glassLayout(),
+        label = "topSyncPillPresence"
+    )
+    // Clamp spring overshoot for drawing only. Cache the resting height without the drawer.
+    val morph = if (liquidTopBar) collapseProgress.coerceIn(0f, 1f) else 0f
+    val fullyExpanded = !foldersCompact && collapseProgress == 0f && shelfHeight == 0.dp
+    LaunchedEffect(chrome.height, fullyExpanded, chromeKey, selectionMode) {
+        if (fullyExpanded) {
             expandedChromeHeight = chrome.height
+            if (!selectionMode) viewModel.rememberExpandedChromeHeight(chromeKey, chrome.height.value)
         }
     }
     val folderBarScroll = remember(folderBar, density) {
@@ -394,29 +407,48 @@ fun NoteListScreen(
                                 contentAlignment = Alignment.Center
                             ) {
                                 val fits = maxWidth >= 56.dp
-                                androidx.compose.animation.AnimatedVisibility(
-                                    visible = foldersCompact && fits,
-                                    enter = scaleIn(
-                                        initialScale = 0.72f,
-                                        animationSpec = motion.tween(MotionDurations.BASE)
-                                    ),
-                                    exit = scaleOut(
-                                        targetScale = 0.72f,
-                                        animationSpec = motion.tween(MotionDurations.FAST)
+                                val syncVisibility = (syncPillPresence *
+                                    (1f - morph / 0.35f).coerceIn(0f, 1f)).coerceIn(0f, 1f)
+                                if (fits && syncVisibility > 0.01f) {
+                                    SyncCompactTopPill(
+                                        status = syncStatus,
+                                        syncing = syncing,
+                                        expandedText = maxWidth >= 112.dp,
+                                        onSync = {
+                                            if (syncVisibility > 0.5f) {
+                                                haptics.tick()
+                                                viewModel.syncNow(onSyncNow)
+                                            }
+                                        },
+                                        modifier = if (syncVisibility < 0.999f) Modifier.graphicsLayer {
+                                            alpha = syncVisibility
+                                            scaleX = lerp(0.86f, 1f, syncVisibility)
+                                            scaleY = lerp(0.86f, 1f, syncVisibility)
+                                        } else Modifier
                                     )
-                                ) {
+                                }
+                                if (fits && morph > 0.01f) {
+                                    val pillProgress = ((morph - 0.32f) / 0.68f).coerceIn(0f, 1f)
+                                    val canExpand = morph > 0.5f
                                     val barBackdrop = rememberTopGlassBackdrop()
                                     FloatingCapsule(
+                                        modifier = if (morph < 0.999f) Modifier.graphicsLayer {
+                                            transformOrigin = TransformOrigin(0.5f, 0.5f)
+                                            scaleX = lerp(1.32f, 1f, pillProgress)
+                                            scaleY = lerp(0.86f, 1f, pillProgress)
+                                            translationY = 26.dp.toPx() * (1f - pillProgress)
+                                            alpha = pillProgress
+                                        } else Modifier,
                                         liveBackdrop = barBackdrop,
                                         role = KyantGlassRole.FLOATING_BUTTON,
-                                        interactive = true,
+                                        interactive = canExpand,
                                         draggable = false
                                     ) {
                                         Row(
                                             modifier = Modifier
                                                 .heightIn(min = 44.dp)
                                                 .clip(CircleShape)
-                                                .clickable(onClickLabel = "展开文件夹栏") {
+                                                .clickable(enabled = canExpand, onClickLabel = "展开文件夹栏") {
                                                     haptics.tick()
                                                     folderBar.expand()
                                                 }
@@ -495,29 +527,50 @@ fun NoteListScreen(
                             // Keeping a visible lock would advertise that private memos exist
                             // to anyone glancing at the screen.
                             IconButton(onClick = onOpenSettings) {
-                                Icon(Icons.Outlined.Settings, contentDescription = "设置")
+                                Box {
+                                    Icon(Icons.Outlined.Settings, contentDescription = "设置")
+                                    if (liquidTopBar && syncStatus.configured && syncStatus.unsynced > 0) {
+                                        Box(
+                                            Modifier
+                                                .align(Alignment.TopEnd)
+                                                .offset(x = 2.dp, y = (-2).dp)
+                                                .size(6.dp)
+                                                .background(LocalDynamicAccent.current ?: LocalThemeAccent.current, CircleShape)
+                                        )
+                                    }
+                                }
                             }
                             }
                         }
                     )
-                    // The sync drawer: collapsed to zero height until the list is pulled
-                    // past the top. It sits inside the chrome above the folder chips, so
-                    // opening it pushes the chips (and the list inset) down instead of
-                    // covering them. Compose the row only while it is open so a collapsed
-                    // drawer has no clickable or semantic node.
-                    AnimatedVisibility(
-                        visibleState = barVisibility,
-                        enter = expandVertically(
-                            expandFrom = Alignment.Top,
-                            animationSpec = motion.tween(MotionDurations.BASE)
-                        ),
-                        exit = shrinkVertically(
-                            shrinkTowards = Alignment.Top,
-                            animationSpec = motion.tween(MotionDurations.FAST)
-                        )
-                    ) {
+                    // Keep the glass drawer outside the folder capsule so its shape stays fixed.
+                    if (liquidTopBar && syncStatus.configured && shelfHeight > 0.dp) {
+                        val drawerProgress = (shelfHeight / SyncStatusRowHeight).coerceIn(0f, 1f)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(shelfHeight)
+                                .clipToBounds(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            SyncStatusGlassPill(
+                                status = syncStatus,
+                                syncing = syncing,
+                                onSync = {
+                                    haptics.tick()
+                                    viewModel.syncNow(onSyncNow)
+                                },
+                                modifier = Modifier.graphicsLayer {
+                                    alpha = drawerProgress
+                                    scaleX = lerp(0.90f, 1f, drawerProgress)
+                                    scaleY = lerp(0.90f, 1f, drawerProgress)
+                                }
+                            )
+                        }
+                    }
+                    FolderBarMorph(liquidTopBar, morph) {
                         com.timetrace.core.ui.components.FloatingBarGroup {
-                            if (syncStatus.configured && shelfHeight > 0.dp) {
+                            if (!liquidTopBar && syncStatus.configured && shelfHeight > 0.dp) {
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -600,7 +653,7 @@ fun NoteListScreen(
                                 top = listTopPadding,
                                 bottom = 12.dp + bottomInset + selectionBarReserve
                             ),
-                            firstLineAsTitle = notePreferences?.firstLineAsTitle == true,
+                            firstLineAsTitle = firstLineAsTitle,
                             folderNameFor = { note ->
                                 if (showFolderBadge) note.folderId?.let { folderNames[it] } else null
                             },
@@ -651,7 +704,7 @@ fun NoteListScreen(
                             movingSelection = selectedNoteIds
                         },
                         SelectionAction("重命名", Icons.Outlined.Edit, enabled = selectedNotes.singleOrNull()?.let { note ->
-                            notePreferences?.let { note.id !in it.readOnlyNoteIds } == true
+                            readOnlyNoteIds?.let { note.id !in it } == true
                         } == true) {
                             renameTarget = selectedNotes.singleOrNull()
                             renameText = renameTarget?.title.orEmpty()
@@ -678,7 +731,7 @@ fun NoteListScreen(
     }
 
     renameTarget?.let { note ->
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = { renameTarget = null },
             title = { Text("重命名便签") },
             text = {
@@ -768,6 +821,26 @@ fun NoteListScreen(
             onDismiss = { pendingFolderDelete = null }
         )
     }
+}
+
+@Composable
+private fun FolderBarMorph(liquid: Boolean, progress: Float, content: @Composable () -> Unit) {
+    if (!liquid) {
+        content()
+        return
+    }
+    // Remove the chip hit targets when compact. Keep the same Box during expansion
+    // so adding the transform never recreates the row or resets its scroll position.
+    if (progress >= 0.99f) return
+    Box(
+        modifier = if (progress > 0.001f) Modifier.graphicsLayer {
+            transformOrigin = TransformOrigin(0.5f, 0f)
+            scaleX = lerp(1f, 0.34f, progress)
+            scaleY = lerp(1f, 0.76f, progress)
+            translationY = -54.dp.toPx() * progress
+            alpha = (1f - (progress - 0.32f) / 0.48f).coerceIn(0f, 1f)
+        } else Modifier
+    ) { content() }
 }
 
 private fun Set<String>.toggle(id: String): Set<String> =
@@ -971,7 +1044,7 @@ fun FolderNameDialog(
     onConfirm: (String) -> Unit
 ) {
     var value by remember(initial) { mutableStateOf(initial) }
-    AlertDialog(
+    AppAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {

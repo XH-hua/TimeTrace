@@ -3731,3 +3731,25 @@ API 36 的 1.6 倍字号复测显示，仅缩短编辑框仍会因为末尾留�
   - `NoteSharedUi.kt` 抽离 `NotePreviewRow`，让隐私回收站、普通回收站、归档页统一复用 `NoteCard` 的 `panelShape()`、`panelColor(elevated = true)`、微弱强调色底染与细描边、颜色条、`notePreviewTitle` / `notePreviewSummary`（`☐`/`☑`/`•`）及横排克制线型操作按钮。
   - `SearchScreen` 接入 `LocalThemeAccent` 光标与格式化命中行摘要；`ConfirmDialog`、`FolderPickerDialog`、`FolderNameDialog` 及便签重命名弹窗统一接入 `AccentTextButton`、`accentTextFieldColors()` 与 `LocalThemeAccent`。
 - **验证**：由多路 Codex (`gpt-6.3-astra`) 并行实现、主控复核；5 个模块 197 项 JVM 单测、`:app:compileDebugAndroidTestKotlin`、`:app:lintVitalGlassLab`、`:app:assembleGlassLab` 全绿，底栏与 FAB 冻结红线未触碰。
+
+
+---
+
+## §86 液态玻璃弹窗与状态栏、A+B 同步胶囊、多 Tab 视觉统一及正式版前收口（`dev`）
+
+日期：2026-12-30
+
+- **真实液态玻璃弹窗、丝滑单段入场与透明状态栏（`AppDialog.kt` / `NoteOverflowMenu.kt`）**：
+  - 全应用弹窗统一切至 `AppDialogSurface` / `AppAlertDialog`：液态玻璃风格下基于根壳 `PageBackdropHost` 一次性快照走 `vibrancy → blur(18dp) → lens(12dp, 24dp)` + 柔霜底、无整圈高光环；非液态主题与 `secure = true` 隐私弹窗回退 100% 不透明苹果风容器。
+  - 修复两段式弹出：快照采集移出 `Dialog(...)` 窗口挂载之前，首帧即用最终材质；一次性禁用系统 `windowAnimations` 与 `FLAG_DIM_BEHIND`，单条 `Animatable` 弹簧同步驱动遮罩、卡片透明度与缩放；卡片本体加 `.pointerInput(Unit) {}` 防止空白处点穿；`NoteOverflowMenu` 同步补齐锚点透明度与缩放绽放。
+  - 修复打开弹窗时系统状态栏发黑：显式配置 `FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS`、透明状态栏/导航栏、禁用系统对比度强制加暗、刘海屏延展模式，并随深浅色同步 `WindowInsetsControllerCompat` 图标亮暗。
+- **备忘录返回防位移、文件夹平滑收起与 A+B 同步胶囊（`NoteListScreen.kt` / `NoteListViewModel.kt` / `PrivacyViewModel.kt` / `SyncStatusRow.kt`）**：
+  - 列表滚动状态托管至 ViewModel 并缓存静息顶栏高度、设置流改 `SharingStarted.Eagerly`，修复查看便签或进出设置返回后瀑布流短暂位移。
+  - 文件夹栏收起改为单一 `collapseProgress` 驱动的连续缩小并上移入顶栏中段动画；新增 A+B 组合液态玻璃同步提示（A：独立居中下拉玻璃同步胶囊 + 顶栏设置图标未同步强调色小点；B：顶栏中段紧凑未同步胶囊，下滑收起文件夹时平滑淡出交接）。
+- **待办、专注、统计、默认外观与设置反馈统一**：
+  - 新增 `TodoDateTimeDialogs.kt` 替换原生 `DatePickerDialog` / `TimePickerDialog`；统一待办日视图/编辑器/回收站、专注页/记录页/圆环与统计页/热力图视觉样式；移除 `NoteEditorScreen` 最后一处原生 `SnackbarHost` 与原生「添加标题」`TextButton`，补齐隐私确认弹窗 `secure = true` 与颜色选板/文件夹管理行/备份冲突对比等全量遗漏弹窗。
+  - 默认视觉风格切换为**液态玻璃 + 薰衣草主题色**；设置 · 关于新增「问题反馈与建议」入口（`xietao898022@outlook.com` + 模板）；设置 · 数据与备份及最近记录补充相对天数与 14 天定期备份提醒。
+- **正式版前安全、清理与 8 模块全覆盖测试**：
+  - `AndroidManifest.xml` 将 `android:allowBackup` 改为 `false`（本地优先且 Keystore 密钥无法随系统自动备份迁移）；删除残留空目录 `app/src/editorPreview`；清理设置页液态玻璃/FAB 旧描述中的内部库名与已移除的「高光环」字样；同步更新 `README.md` 与 `AGENTS.md`。
+  - 补齐 `feature-todo`（10 项）、`feature-focus`（7 项）、`feature-stats`（6 项，并修正 `heatmapLevelOf` 在 `maxValue <= 0` 时返回 0）及 `app` `BackupRecencyTest`（5 项）JVM 单测。
+- **验证**：全 8 个模块共 **253 项 JVM 单测全部通过**（app 22、core-data 86、core-ui 13、feature-note 85、feature-todo 10、feature-focus 7、feature-stats 6、feature-sync 24，0 失败 0 跳过）、`:app:compileDebugAndroidTestKotlin`、`:app:lintVitalRelease`、`:app:lintVitalGlassLab` 与 `:app:assembleGlassLab`（2,589,004 B）全绿；底栏与 FAB 冻结红线未触碰。

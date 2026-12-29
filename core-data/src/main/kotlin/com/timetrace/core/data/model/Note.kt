@@ -1,7 +1,40 @@
 package com.timetrace.core.data.model
 
-/** Colour mark shown on a note card. Persisted as its [ordinal]. */
-enum class NoteColor { NONE, RED, ORANGE, YELLOW, GREEN, BLUE, PURPLE }
+/** Persisted as a legacy preset index or an opaque ARGB integer. */
+@JvmInline
+value class NoteColor(val raw: Int) {
+    val isNone: Boolean get() = raw == 0
+    val isPreset: Boolean get() = raw in 1 until entries.size
+    val isCustom: Boolean get() = isOpaqueArgb(raw)
+    val presetIndex: Int? get() = raw.takeIf { it in entries.indices }
+    val customArgb: Int? get() = raw.takeIf { isCustom }
+    /** Backwards-compatible ordinal for presets (0..6); -1 for custom colors. */
+    val ordinal: Int get() = presetIndex ?: -1
+
+    companion object {
+        val NONE = NoteColor(0)
+        val RED = NoteColor(1)
+        val ORANGE = NoteColor(2)
+        val YELLOW = NoteColor(3)
+        val GREEN = NoteColor(4)
+        val BLUE = NoteColor(5)
+        val PURPLE = NoteColor(6)
+
+        val entries: List<NoteColor> = listOf(NONE, RED, ORANGE, YELLOW, GREEN, BLUE, PURPLE)
+
+        fun custom(argb: Int): NoteColor = NoteColor(argb or (0xFF shl 24))
+
+        fun isOpaqueArgb(raw: Int): Boolean = ((raw ushr 24) and 0xFF) == 0xFF
+
+        fun isValidRaw(raw: Int): Boolean = raw in entries.indices || isOpaqueArgb(raw)
+
+        fun fromRaw(raw: Int): NoteColor = when {
+            raw in entries.indices -> entries[raw]
+            isOpaqueArgb(raw) -> NoteColor(raw)
+            else -> NONE
+        }
+    }
+}
 
 /** Ordering options offered by the memo list. */
 enum class NoteSort { UPDATED_DESC, CREATED_DESC, TITLE_ASC }

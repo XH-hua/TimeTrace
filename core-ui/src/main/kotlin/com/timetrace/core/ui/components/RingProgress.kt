@@ -7,7 +7,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -17,6 +16,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.timetrace.core.ui.theme.LocalThemeAccent
 
 /**
  * The big pomodoro ring. [progress] is 0f..1f of time already elapsed.
@@ -37,8 +37,8 @@ fun RingProgress(
     progress: Float,
     modifier: Modifier = Modifier,
     strokeWidth: Dp = 12.dp,
-    trackColor: Color = MaterialTheme.colorScheme.surfaceVariant,
-    progressColor: Color = MaterialTheme.colorScheme.primary,
+    trackColor: Color = LocalThemeAccent.current.copy(alpha = 0.14f),
+    progressColor: Color = LocalThemeAccent.current,
     animationSpec: AnimationSpec<Float> = tween(durationMillis = 1000, easing = LinearEasing),
     content: @Composable () -> Unit
 ) {

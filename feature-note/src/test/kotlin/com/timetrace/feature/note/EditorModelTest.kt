@@ -46,6 +46,16 @@ class EditorModelTest {
     }
 
     @Test
+    fun customColorReachesPrivatePrepareSaveUnchanged() = withNewPrivateDraft { model, writes ->
+        val color = NoteColor.custom(0x6688AA)
+        model.onContentChange("正文")
+        model.setColor(color)
+        assertEquals(color, model.color.value)
+        model.flush()
+        assertEquals(color, writes.single().color)
+    }
+
+    @Test
     fun blankPrivateDraftSkipsFlushAndStop() = withNewPrivateDraft { model, writes ->
         var flushed = false
         model.flush { flushed = true }

@@ -109,7 +109,7 @@ $aapt2 = 'C:\Users\Xietao\Documents\AndroidSDK\build-tools\36.0.0\aapt2.exe'
 12. **主题切换 = 擦掉旧界面快照**（`app/ThemePeel.kt`，`DstOut` + 径向渐变，圆心=被点 chip 中心）；系统切深色走同一条路。加 `values-night` 资源前先读 HANDOFF 39.5。
 13. **动效只有一处出处**（`core-ui/theme/Motion.kt`）；「减少动效」与系统「移除动画」是**或**关系。
 14. **热力图分级**：`level = ceil(value * 4 / maxValue)`，0 单独表示无数据。
-15. **默认视觉风格 = 简约**；高开销档选之前弹一次耗电提示，选过不再覆盖。
+15. **默认视觉风格 = 液态玻璃 + 薰衣草主题色**（`dynamicColor = false`、`brandPalette = "LAVENDER"`、`visualStyle = VisualStyle.LIQUID_GLASS`）；低于 API 33 的设备经 `VisualCapabilities` 自动降级，高开销档切换前仍弹耗电提示。
 16. **隐私备忘录 = 字段级加密 + 口令派生密钥**（`docs/时迹-隐私加密方案.md` 是权威设计）：`notes.isPrivate = 1` 的行只存 AES-GCM 密文（AAD = 备忘 id），明文只出现在解锁后的内存里；KEK 由口令 PBKDF2（200k）派生，随机 vault key 用 KEK 包裹后存 DataStore `timetrace_vault`，恢复码与指纹各包一层。**所有公开查询必须带 `AND isPrivate = 0`**；私密行不进坚果云同步、不进统计，只走备份（备份 v2 带 `vault` 段，换机用同一口令解开）。不要在 UI 层加密，也不要让明文落盘。
 17. **隐私区「一次访问一次解锁」**（0.9.1 起）：离开隐私页/私密编辑器（路由前缀不是 `privacy`/`private_editor`）立刻 `vault.lock()`；App 切后台也立刻上锁。私密编辑器算隐私区内，进出一条备忘不会重锁。上锁面板**指纹优先**（`biometricEnabled` 时自动唤起一次指纹，口令退到「或输入口令」）。入口是**备忘录列表顶部下拉**（0.9.4 起为**渐近式橡皮筋**：`visual = 240dp × raw/(raw + 170dp)`，raw 是手指累计行程，没有硬上限；松手进入的 armed 点在 **340dp 手指行程**，此时列表约移动 160dp；**0.9.7 起恢复两段式抽屉**：第一段（手指约 26dp）在顶栏里展开 32dp 的同步抽屉，第二段列表跟手，armed 时列表位移约 128dp；锁提示**只在 armed** 出现「松手进入隐私备忘录」并上方向下弹落，**松手才进入**；`PrivacyPull.kt`）。设置 · 数据与备份 → 隐私备忘录 是第二条路径。**空列表也能下拉**（空态是一个零滚动范围的 LazyColumn）。同步线（`SyncStatusRow`）在**顶栏里**（TopAppBar 与文件夹 chip 行之间），**平时折叠为 0 高**，到顶后继续下拉才展开、上滑先收起（0 条也显示「全部已同步」），**点击即手动同步**（同步中转圈、结果走 snackbar）；计公开的备忘/待办/文件夹/专注记录。开启动态取色时未同步数字改用**壁纸强调色**（`LocalDynamicAccent`，即使简约风格本身忽略动态色）。
 18. **指纹与 Keystore 的两条铁律**（0.9.2 踩出来的，别改回去）：
@@ -126,7 +126,7 @@ $aapt2 = 'C:\Users\Xietao\Documents\AndroidSDK\build-tools\36.0.0\aapt2.exe'
 24. **液态玻璃胶囊材质、底栏/FAB 冻结红线与无底部面板规范（长期设计规范）**：
     - **底栏与 FAB 冻结红线**：`LiquidGlassBottomBar`、`FrostedFab` / `LiquidGlassFab` 以及 `KyantGlass.kt` 中底栏（`CHROME` / `SELECTED_TAB`）与 FAB（`FLOATING_BUTTON`）的材质、折射、投影和交互参数**未经用户明确许可禁止改动**；禁止启用 `Highlight` 整圈高光环或额外整圈描边。
     - 液态玻璃主题下，所有胶囊与圆钮形式的悬浮控件（顶栏导航/标题/操作胶囊、`FloatingBarGroup`、底栏、多选底部操作栏 `SelectionActionBar`、编辑器底部胶囊、键盘悬浮工具条、隐私分段选中片、FAB）必须统一通过 `KyantGlassSurface` 呈现与底栏 / FAB 一致的玻璃折射质感（`showFixedEdgeLight = true`，不叠加扁平实线边框），并共享根壳提供的 `LocalBottomGlassMaterial`（悬浮胶囊默认复用 `FLOATING_BUTTON` 的通透折射参数，底部停靠栏走 `CHROME`，分段选中片走 `SELECTED_TAB`）。
-    - **全应用禁止使用底部拉起面板（`ModalBottomSheet`）**：`AppActionSheet` 已删除；设置页单选统一使用 `SettingsCard` 内的行内 Chip / 折叠展开，页面操作使用锚定菜单 `NoteOverflowMenu`，确认或较长列表使用标准 `AlertDialog`。
+    - **全应用禁止使用底部拉起面板（`ModalBottomSheet`）与无模糊半透明弹窗**：`AppActionSheet` 已删除；设置页单选统一使用 `SettingsCard` 内的行内 Chip / 折叠展开，页面操作使用锚定菜单 `NoteOverflowMenu`，确认/日历/时间/选项弹窗统一通过 `AppDialogSurface` / `AppAlertDialog` 呈现（液态玻璃主题下使用跨窗口一次性快照的真实模糊折射玻璃 `vibrancy → blur(18dp) → lens(12dp, 24dp)` + 高可读柔霜底、无整圈高光环；非液态主题及 `secure = true` 隐私弹窗自动回退 100% 不透明苹果风容器 `dialogContainerColor()` + `dialogShape()`），严禁把带透明度的 `panelColor()` 用作弹窗底色，也不允许使用原生 `android.app.DatePickerDialog` / `TimePickerDialog`。
     - 设置页统一使用 `SettingsCard` + `SettingsCardDivider` + `SettingsChoiceHeader` + `SettingsRow`（含右侧可点提示与文字间距），开关/Chip/滑杆/按钮/输入框焦点色均通过 `AccentControls.kt` 跟随 `LocalThemeAccent`。
 
 ## 6. 常踩的坑（触发 → 症状 → 正确做法）

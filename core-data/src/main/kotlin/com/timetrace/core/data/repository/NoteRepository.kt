@@ -135,7 +135,7 @@ class NoteRepository(
 
     suspend fun setColor(id: String, color: NoteColor) {
         val current = noteDao.findPublicEntity(id) ?: return
-        noteDao.savePublic(current.copy(color = color.ordinal, updatedAt = System.currentTimeMillis(), isDirty = true))
+        noteDao.savePublic(current.copy(color = color.raw, updatedAt = System.currentTimeMillis(), isDirty = true))
     }
 
     suspend fun togglePin(id: String) {

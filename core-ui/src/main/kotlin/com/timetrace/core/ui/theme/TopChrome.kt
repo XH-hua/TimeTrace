@@ -10,10 +10,12 @@ import androidx.compose.runtime.CompositionLocalProvider
 import com.timetrace.core.ui.components.LocalTopBackdrop
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -23,6 +25,43 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+
+/** Only for one-shot snapshots in separate windows. Never sample a page inside its own recording. */
+val LocalPageBackdrop = staticCompositionLocalOf<BackdropState?> { null }
+
+/**
+ * Tracks the currently active screen's backdrop so sibling dialogs declared outside
+ * [FrostedTopChrome] / `FloatingScaffold` can still capture a one-shot glass snapshot.
+ * Private screens register `null` on top of the stack so nothing behind them leaks through.
+ */
+class PageBackdropHost {
+    private val stack = mutableListOf<Pair<Any, BackdropState?>>()
+    var active by mutableStateOf<BackdropState?>(null)
+        private set
+
+    fun push(token: Any, backdrop: BackdropState?) {
+        stack.removeAll { it.first === token }
+        stack.add(token to backdrop)
+        active = stack.lastOrNull()?.second
+    }
+
+    fun pop(token: Any) {
+        stack.removeAll { it.first === token }
+        active = stack.lastOrNull()?.second
+    }
+}
+
+val LocalPageBackdropHost = staticCompositionLocalOf<PageBackdropHost?> { null }
+
+@Composable
+fun RegisterPageBackdrop(backdrop: BackdropState?) {
+    val host = LocalPageBackdropHost.current ?: return
+    val token = remember { Any() }
+    DisposableEffect(host, token, backdrop) {
+        host.push(token, backdrop)
+        onDispose { host.pop(token) }
+    }
+}
 
 /**
  * Where a screen's top chrome ended up — measured, not assumed.
@@ -107,6 +146,8 @@ fun BoxScope.FrostedTopChrome(
     bar: @Composable ColumnScope.() -> Unit,
     content: @Composable BoxScope.() -> Unit
 ) {
+    val liquidGlass = LocalVisualSpec.current.style == VisualStyle.LIQUID_GLASS
+    RegisterPageBackdrop(backdrop.takeIf { liquidGlass })
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -124,11 +165,12 @@ fun BoxScope.FrostedTopChrome(
             .then(Modifier.tierPaper())
             .decoratePage(protectStatus = state.frosted, protectNavigation = state.frosted)
     ) {
-        content()
+        CompositionLocalProvider(LocalPageBackdrop provides backdrop.takeIf { liquidGlass }) {
+            content()
+        }
     }
 
     val density = LocalDensity.current
-    val liquidGlass = LocalVisualSpec.current.style == VisualStyle.LIQUID_GLASS
     Box(
         modifier = Modifier
             .align(Alignment.TopStart)

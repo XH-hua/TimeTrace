@@ -4,7 +4,6 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -34,15 +33,22 @@ import com.timetrace.core.data.util.TimeUtils
 import com.timetrace.core.ui.components.ColorDot
 import com.timetrace.core.ui.components.HighlightedText
 import com.timetrace.core.ui.components.TagChip
-import com.timetrace.core.ui.theme.NoteColorMarks
+import com.timetrace.core.ui.theme.resolveNoteColorMark
 import com.timetrace.core.ui.theme.panelColor
 import com.timetrace.core.ui.theme.panelShape
 import com.timetrace.core.ui.theme.LocalThemeAccent
 
 private val previewCheckPrefix = Regex("""^- \[([ xX])](?: |$)""")
+private val previewHeadingPrefix = Regex("""^#{1,6} """)
 
 internal fun formatPreviewLine(line: String): String? {
-    val trimmed = line.trim()
+    val raw = line.trimStart()
+    previewHeadingPrefix.find(raw)?.let { return raw.drop(it.value.length).trim().ifEmpty { null } }
+    if (raw.startsWith("> ")) {
+        val body = raw.drop(2).trim()
+        return if (body.isEmpty()) null else "│ $body"
+    }
+    val trimmed = raw.trimEnd()
     if (trimmed.isEmpty() || trimmed == "---") return null
     previewCheckPrefix.find(trimmed)?.let { match ->
         val mark = if (match.groupValues[1] != " ") "☑" else "☐"
@@ -94,7 +100,7 @@ fun NoteCard(
 ) {
     val summary = notePreviewSummary(note, firstLineAsTitle)
     val displayTitle = notePreviewTitle(note)
-    val mark = NoteColorMarks.getOrElse(note.color.ordinal) { NoteColorMarks.first() }
+    val mark = resolveNoteColorMark(note.color.raw)
     val accent = LocalThemeAccent.current
     val cardBase = panelColor(elevated = true)
     val cardColor = accent.copy(alpha = if (selected) 0.15f else 0.045f).compositeOver(cardBase)
@@ -109,7 +115,7 @@ fun NoteCard(
         tonalElevation = 0.dp
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
-            if (note.color.ordinal != 0) {
+            if (!note.color.isNone) {
                 Box(
                     modifier = Modifier
                         .width(28.dp)
@@ -151,16 +157,9 @@ fun NoteCard(
                     modifier = Modifier.fillMaxWidth()
                 )
             }
-            // The folder badge leads, so a memo's home is readable at a glance under 全部.
-            val labels = buildList {
-                folderName?.let { add(it) }
-                addAll(note.tags.take(3).map { it.name })
-            }
-            if (labels.isNotEmpty()) {
+            if (folderName != null) {
                 Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    labels.forEach { label -> TagChip(text = label) }
-                }
+                TagChip(text = folderName)
             }
             Spacer(Modifier.height(8.dp))
             Text(
@@ -186,7 +185,7 @@ fun NoteCompactRow(
     onClick: () -> Unit,
     onLongClick: () -> Unit = {}
 ) {
-    val mark = NoteColorMarks.getOrElse(note.color.ordinal) { NoteColorMarks.first() }
+    val mark = resolveNoteColorMark(note.color.raw)
     val accent = LocalThemeAccent.current
     val rowShape = RoundedCornerShape(12.dp)
     Row(
@@ -198,7 +197,7 @@ fun NoteCompactRow(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        if (note.color.ordinal != 0) {
+        if (!note.color.isNone) {
             ColorDot(color = mark, size = 7)
             Spacer(Modifier.width(8.dp))
         }

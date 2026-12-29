@@ -52,7 +52,7 @@ fun PrivateEditorScreen(
         EditorCore(viewModel, settingsRepository, ready = true, onBack = onBack)
         return
     }
-    FloatingScaffold(topBar = {
+    FloatingScaffold(paperOnly = true, topBar = {
         FloatingTopBar(
             title = { Text("私密备忘") },
             navigationIcon = {

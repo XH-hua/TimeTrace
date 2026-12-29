@@ -1,5 +1,7 @@
 package com.timetrace.feature.note
 
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.timetrace.core.data.model.Folder
@@ -8,6 +10,7 @@ import com.timetrace.core.data.model.NoteSort
 import com.timetrace.core.data.repository.FolderRepository
 import com.timetrace.core.data.repository.NoteRepository
 import com.timetrace.core.data.settings.AppSettings
+import com.timetrace.core.data.settings.FloatingBarMode
 import com.timetrace.core.data.settings.NoteLayout
 import com.timetrace.core.data.settings.NoteListTime
 import com.timetrace.core.data.settings.SettingsRepository
@@ -27,6 +30,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -53,19 +57,54 @@ class NoteListViewModel(
     private val syncStatusRepository: SyncStatusRepository
 ) : ViewModel() {
 
+    // Keep the grid's lane assignments across navigation, not just the scroll position.
+    val waterfallState = LazyStaggeredGridState()
+    val listState = LazyListState()
+    val compactState = LazyListState()
+
+    private val _readOnlyNoteIds = MutableStateFlow<Set<String>?>(null)
+    val readOnlyNoteIds = _readOnlyNoteIds.asStateFlow()
+
     private val preferences: StateFlow<AppSettings> = settingsRepository.settings
+        .onEach { _readOnlyNoteIds.value = it.readOnlyNoteIds }
         .stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings())
+
+    val firstLineAsTitle: StateFlow<Boolean> = preferences
+        .map { it.firstLineAsTitle }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    val folderBarAutoCollapse: StateFlow<Boolean> = preferences
+        .map { it.folderBarAutoCollapse }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
+
+    val floatingBarMode: StateFlow<FloatingBarMode> = preferences
+        .map { it.floatingBarMode }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, FloatingBarMode.SMART)
+
+    private var cachedChromeKey: Pair<Float, Boolean>? = null
+    private var cachedExpandedChromeHeightDp: Float? = null
+
+    fun cachedExpandedChromeHeight(key: Pair<Float, Boolean>): Float? =
+        cachedExpandedChromeHeightDp.takeIf { cachedChromeKey == key }
+
+    fun rememberExpandedChromeHeight(key: Pair<Float, Boolean>, measuredDp: Float) {
+        cachedChromeKey = key
+        cachedExpandedChromeHeightDp = measuredDp
+    }
 
     private val _filter = MutableStateFlow<FolderFilter>(FolderFilter.All)
     val filter: StateFlow<FolderFilter> = _filter.asStateFlow()
 
     val folders: StateFlow<List<Folder>> = folderRepository.observeAll()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
     /** Folder names by id, for the badge on a card shown under 全部. */
     val folderNames: StateFlow<Map<String, String>> = folders
         .map { list -> list.associate { it.id to it.name } }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+        .stateIn(viewModelScope, SharingStarted.Lazily, emptyMap())
 
     val notes: StateFlow<List<Note>> = combine(
         preferences.map { it.noteSort }.distinctUntilChanged(),
@@ -86,7 +125,7 @@ class NoteListViewModel(
                 }
             }
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
     val layout: StateFlow<NoteLayout> = preferences
         .map { it.noteLayout }

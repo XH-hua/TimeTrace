@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.clickable
@@ -31,7 +32,11 @@ import androidx.compose.material.icons.outlined.FormatListNumbered
 import androidx.compose.material.icons.outlined.CheckBox
 import androidx.compose.material.icons.outlined.HorizontalRule
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.FormatQuote
+import androidx.compose.material.icons.outlined.Title
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -43,6 +48,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -72,9 +78,17 @@ internal class NoteToolbarDock {
 
 private val CircleSize = 48.dp
 private val SlotSize = 48.dp
-private const val SlotCount = 2
+private const val SlotCount = 5
 private val EdgeMargin = 12.dp
 private val BottomMargin = 8.dp
+
+internal enum class DateStampKind(val label: String) {
+    DATE_TIME("日期时间"),
+    DATE("仅日期"),
+    TIME("仅时间")
+}
+
+private enum class SubMenu { NONE, LIST, STAMP }
 
 @Composable
 internal fun NoteKeyboardToolbar(
@@ -87,11 +101,21 @@ internal fun NoteKeyboardToolbar(
     modifier: Modifier = Modifier.fillMaxSize(),
     liveBackdrop: BackdropState? = null,
     dock: NoteToolbarDock = remember { NoteToolbarDock() },
+    rememberedStamp: DateStampKind = DateStampKind.DATE_TIME,
+    onInsertStamp: (DateStampKind) -> Unit = {},
+    activeHeading: Boolean = false,
+    activeQuote: Boolean = false,
+    onHeading: () -> Unit = {},
+    onQuote: () -> Unit = {},
 ) {
     val reduced = LocalMotion.current.reduced
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
-    var choosing by remember(expanded, activeKind) { mutableStateOf(false) }
+    var menu by remember(expanded, activeKind) { mutableStateOf(SubMenu.NONE) }
+
+    fun toggleMenu(value: SubMenu) {
+        menu = if (menu == value) SubMenu.NONE else value
+    }
 
     BoxWithConstraints(modifier = modifier) {
         val circlePx = with(density) { CircleSize.toPx() }
@@ -253,23 +277,43 @@ internal fun NoteKeyboardToolbar(
                             },
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        ToolSlot(Icons.Outlined.Title, "小标题", slotWidth, active = activeHeading) {
+                            menu = SubMenu.NONE
+                            onHeading()
+                        }
+                        ToolSlot(Icons.Outlined.FormatQuote, "引用", slotWidth, active = activeQuote) {
+                            menu = SubMenu.NONE
+                            onQuote()
+                        }
                         ToolSlot(rememberedKind.icon, rememberedKind.label, slotWidth,
                             active = activeKind == rememberedKind,
-                            onLongClick = { choosing = !choosing }) {
-                            choosing = false
+                            onLongClickLabel = "选择列表类型",
+                            onLongClick = { toggleMenu(SubMenu.LIST) }) {
+                            menu = SubMenu.NONE
                             onList(rememberedKind)
                         }
                         ToolSlot(Icons.Outlined.HorizontalRule, "分割线", slotWidth) {
-                            choosing = false
+                            menu = SubMenu.NONE
                             onDivider()
+                        }
+                        ToolSlot(Icons.Outlined.Schedule, rememberedStamp.label, slotWidth,
+                            onLongClickLabel = "选择日期时间格式",
+                            onLongClick = { toggleMenu(SubMenu.STAMP) }) {
+                            menu = SubMenu.NONE
+                            onInsertStamp(rememberedStamp)
                         }
                     }
                 }
             }
         }
         // A sibling in the same window keeps the IME, secure flag and backdrop coordinates.
-        if (expanded && choosing) {
-            val menuWidth = SlotSize * ListKind.entries.size
+        if (expanded && menu != SubMenu.NONE) {
+            val stampFont = MaterialTheme.typography.labelMedium.fontSize
+            val maxMenuWidth = (maxWidth - EdgeMargin * 2).coerceAtLeast(SlotSize)
+            val menuWidth = if (menu == SubMenu.STAMP) {
+                val chipWidth = with(density) { stampFont.toDp() } * 4 + 24.dp
+                (chipWidth * DateStampKind.entries.size).coerceAtMost(maxMenuWidth)
+            } else (SlotSize * ListKind.entries.size).coerceAtMost(maxMenuWidth)
             val menuPx = with(density) { menuWidth.toPx() }
             NoteEditorCapsule(
                 liveBackdrop = liveBackdrop,
@@ -281,11 +325,34 @@ internal fun NoteKeyboardToolbar(
                         y.coerceIn(0f, maxY).roundToInt())
                 }
             ) {
-                Row {
-                    ListKind.entries.forEach { kind ->
-                        ToolSlot(kind.icon, kind.label, SlotSize, active = kind == rememberedKind) {
-                            choosing = false
-                            onList(kind)
+                Row(Modifier.width(menuWidth)) {
+                    if (menu == SubMenu.LIST) {
+                        ListKind.entries.forEach { kind ->
+                            ToolSlot(kind.icon, kind.label, SlotSize, active = kind == rememberedKind) {
+                                menu = SubMenu.NONE
+                                onList(kind)
+                            }
+                        }
+                    } else {
+                        DateStampKind.entries.forEach { stamp ->
+                            val active = stamp == rememberedStamp
+                            Box(
+                                Modifier.weight(1f).height(SlotSize)
+                                    .clip(CircleShape)
+                                    .then(if (active) Modifier.background(
+                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
+                                    ) else Modifier)
+                                    .clickable {
+                                        menu = SubMenu.NONE
+                                        onInsertStamp(stamp)
+                                    }
+                                    .semantics { selected = active },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(stamp.label, style = MaterialTheme.typography.labelMedium,
+                                    color = if (active) MaterialTheme.colorScheme.onPrimaryContainer
+                                        else LocalContentColor.current)
+                            }
                         }
                     }
                 }
@@ -312,6 +379,8 @@ private fun ToolSlot(
     slotWidth: androidx.compose.ui.unit.Dp,
     active: Boolean = false,
     onLongClick: (() -> Unit)? = null,
+    onLongClickLabel: String? = null,
+    hasLongPressHint: Boolean = onLongClick != null,
     onClick: () -> Unit,
 ) {
     Box(
@@ -323,7 +392,7 @@ private fun ToolSlot(
             )
             .combinedClickable(
                 onLongClick = onLongClick,
-                onLongClickLabel = if (onLongClick != null) "选择列表类型" else null,
+                onLongClickLabel = onLongClickLabel,
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = onClick,
@@ -333,5 +402,9 @@ private fun ToolSlot(
     ) {
         Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp).wrapContentSize(),
             tint = if (active) MaterialTheme.colorScheme.onPrimaryContainer else LocalContentColor.current)
+        if (hasLongPressHint) {
+            Box(Modifier.align(Alignment.BottomEnd).padding(end = 9.dp, bottom = 9.dp)
+                .size(3.5.dp).background(LocalContentColor.current.copy(alpha = 0.45f), CircleShape))
+        }
     }
 }
