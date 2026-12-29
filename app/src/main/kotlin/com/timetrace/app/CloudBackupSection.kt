@@ -4,6 +4,8 @@ import android.text.format.Formatter
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -14,8 +16,11 @@ import com.timetrace.core.data.backup.BackupImporter
 import com.timetrace.core.data.backup.ImportSummary
 import com.timetrace.core.data.settings.AppSettings
 import com.timetrace.core.data.util.TimeUtils
+import com.timetrace.core.ui.components.AccentTextButton
 import com.timetrace.core.ui.components.AppMessage
 import com.timetrace.core.ui.components.SectionHeader
+import com.timetrace.core.ui.components.SettingsCard
+import com.timetrace.core.ui.components.SettingsCardDivider
 import com.timetrace.core.ui.components.SettingsRow
 import com.timetrace.feature.sync.SyncRepository
 import com.timetrace.feature.sync.cleanupCandidates
@@ -26,9 +31,14 @@ import kotlinx.coroutines.withContext
 @Composable
 internal fun BackupTimes(settings: AppSettings) {
     fun time(value: Long?) = value?.let(TimeUtils::formatDateTime) ?: "暂无记录"
-    SettingsRow("本机导出时间", subtitle = time(settings.lastBackupExportAt))
-    SettingsRow("云端整库备份时间", subtitle = time(settings.cloudBackupAt))
-    SettingsRow("公开双向同步时间", subtitle = time(settings.lastSyncAt))
+    SectionHeader("最近记录")
+    SettingsCard {
+        SettingsRow("本机导出时间", subtitle = time(settings.lastBackupExportAt))
+        SettingsCardDivider()
+        SettingsRow("云端整库备份时间", subtitle = time(settings.cloudBackupAt))
+        SettingsCardDivider()
+        SettingsRow("公开双向同步时间", subtitle = time(settings.lastSyncAt))
+    }
 }
 
 @Composable
@@ -72,19 +82,41 @@ internal fun CloudBackupSection(
     }
 
     SectionHeader("整库备份")
-    SettingsRow(
-        "备份到 WebDAV",
-        subtitle = "使用已保存的连接，包含私密密文和密钥包裹参数。公开内容未加密。",
-        onClick = {
-            runTask("正在备份并校验…") {
-                withContext(Dispatchers.IO) { repository.backup(exporter, version) }
-                "云端整库备份已校验"
-            }
-        }
-    )
-    SettingsRow("从 WebDAV 恢复", subtitle = "选择快照，下载后先预览", onClick = { list(false) })
-    SettingsRow("整理旧云端备份", subtitle = "查看建议清单，确认后才删除", onClick = { list(true) })
-    progress?.let { Text(it, Modifier.padding(horizontal = 16.dp)) }
+    SettingsCard {
+        SettingsRow(
+            "备份到 WebDAV",
+            subtitle = "使用已保存的连接，包含私密密文和密钥包裹参数。公开内容未加密。",
+            onClick = {
+                runTask("正在备份并校验…") {
+                    withContext(Dispatchers.IO) { repository.backup(exporter, version) }
+                    "云端整库备份已校验"
+                }
+            },
+            trailing = { Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+        )
+        SettingsCardDivider()
+        SettingsRow(
+            "从 WebDAV 恢复",
+            subtitle = "选择快照，下载后先预览",
+            onClick = { list(false) },
+            trailing = { Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+        )
+        SettingsCardDivider()
+        SettingsRow(
+            "整理旧云端备份",
+            subtitle = "查看建议清单，确认后才删除",
+            onClick = { list(true) },
+            trailing = { Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+        )
+    }
+    progress?.let {
+        Text(
+            it,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
+        )
+    }
 
     listing?.let { list ->
         val deletions = remember(list) { cleanupCandidates(list.items) }
@@ -140,7 +172,7 @@ internal fun CloudBackupSection(
                 }
             },
             dismissButton = {
-                TextButton(enabled = progress == null, onClick = { listing = null }) { Text("关闭") }
+                AccentTextButton(enabled = progress == null, onClick = { listing = null }) { Text("关闭") }
             }
         )
     }

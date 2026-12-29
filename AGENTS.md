@@ -117,11 +117,17 @@ $aapt2 = 'C:\Users\Xietao\Documents\AndroidSDK\build-tools\36.0.0\aapt2.exe'
     - 指纹弹窗常常是独立窗口，会让 Activity `ON_STOP`；`VaultAutoLock` 因此只在 `!vault.isAuthPromptActive` 时上锁，所有 BiometricPrompt 调用点必须 `beginAuthPrompt()` / `endAuthPrompt()` 成对包起来（`PrivacyScreen` 里的 `authenticateWithBiometric` 用 `onFinished` 在成功/错误/取消/异常四条路径兜底）。
 19. **同步线在 feature-note、同步实现在 app**：`feature-note` 不许依赖 `feature-sync`；`NoteListScreen` 只接一个 `onSyncNow: suspend () -> String`，由 `MainActivity` 传 `{ syncRepository.syncNow().describe() }`。同步状态放在 `NoteListViewModel` 的 `viewModelScope`，**不要**放屏幕的 `rememberCoroutineScope`——打开便签或切 Tab 会把它取消，一次网络同步就被砍在半路。
 20. **液态玻璃 = `Kyant0/AndroidLiquidGlass` 的 `backdrop:1.0.6`，复用已有录制层**（2026-12-15）：视觉档「液态玻璃」和 FAB 样式「液态玻璃」都走 `core-ui/theme/KyantGlass.kt` 的 `drawBackdrop`，包括顶栏圆角玻璃片、底栏 64dp 悬浮胶囊、选中玻璃片和 FAB；模糊、边缘折射、高光、阴影全部交给库。毛玻璃仍走 `Backdrop.kt` 的渐变模糊，不受影响。**不要升 2.0.2**（要 compileSdk 37 + Kotlin 2.4）；**不要照库的 `layerBackdrop` 为每块玻璃再录一份全屏**——`RecordedBackdrop` 用玻璃节点与 `BackdropState` 的 `positionInRoot` 差值平移已有录制层，多个表面共用同一份取样。液态玻璃需要 API 33（`VisualCapabilities.liquidGlass`），低于门槛视觉档退回毛玻璃、FAB 退回原样式。简约 / Material 3 下强制选液态 FAB 时，`FrostedTopChrome(forceRecording = …)` 才额外录一份。效果顺序必须是 `vibrancy()` → `blur()` → `lens()`（反过来会夹边发暗）；旧 `LiquidGlassSpec` 的模糊/染色/高光/唇线参数已经归零，不能重新接回库表面。
-21. **隐私“备忘 / 回收站”是互斥流**（v0.9.7）：`PrivacyViewModel` 只在外层筛选切换时用 `clearOnSubscription()` 立即清空旧结果，搜索和排序变化留在笔记分支内部，不能把上一帧回收站条目带进“备忘”。测试在 `PrivacyListSwitchTest`。不要把 `clearOnSubscription()` 加回每个查询分支，否则输入搜索时也会闪空态。普通编辑器、私密编辑器、隐私空间和备忘单选操作的三点按钮统一用锚定按钮的 `NoteOverflowMenu`；隐私弹窗使用安全窗口，锁定时移除菜单。设置等非三点选择面板沿用原有组件。回收站用直接线型图标按钮，不再用二级弹窗。应用图标统一 `Outlined` / `AutoMirrored.Outlined`，颜色只用 Material 动态角色或继承 `LocalContentColor`，不要写死色值。
+21. **隐私“备忘 / 回收站”是互斥流**（v0.9.7）：`PrivacyViewModel` 只在外层筛选切换时用 `clearOnSubscription()` 立即清空旧结果，搜索和排序变化留在笔记分支内部，不能把上一帧回收站条目带进“备忘”。测试在 `PrivacyListSwitchTest`。不要把 `clearOnSubscription()` 加回每个查询分支，否则输入搜索时也会闪空态。普通编辑器、私密编辑器、隐私空间和备忘单选操作的三点按钮统一用锚定按钮的 `NoteOverflowMenu`；隐私弹窗使用安全窗口，锁定时移除菜单。回收站用直接线型图标按钮，不再用二级弹窗。应用图标统一 `Outlined` / `AutoMirrored.Outlined`，颜色只用 Material 动态角色或继承 `LocalContentColor`，不要写死色值。
 
 22. **液态底栏按页收缩**（0.9.9.4）。`MainActivity` 管 64dp 完整态、52dp 紧凑态及 FAB，`TabChrome` 只从纵向正文的实际消费读取滚动量。智能收缩 64dp / 32dp，沉浸模式回顶展开；专注周期覆盖滚动态。手势期间冻结几何，消息在根壳的录制层外绘制，正文在动画结束后应用最终占位。
 
-23. **液态玻璃主题优先使用独立悬浮控件**。单个操作用圆钮，相关操作可共用胶囊。控件之间直接露出原页面，空隙不铺底色、不拦触摸。小菜单靠近触发按钮，菜单内部保留可读底色。先在普通编辑器试用，详见[液态玻璃主题的浮动控件](docs/液态玻璃-浮动控件.md)。
+23. **液态玻璃主题优先使用独立悬浮控件**。单个操作用圆钮，相关操作可共用胶囊。控件之间直接露出原页面，空隙不铺底色、不拦触摸。小菜单靠近触发按钮，菜单内部保留可读底色。详见[液态玻璃主题的浮动控件](docs/液态玻璃-浮动控件.md)。
+
+24. **液态玻璃胶囊材质、底栏/FAB 冻结红线与无底部面板规范（长期设计规范）**：
+    - **底栏与 FAB 冻结红线**：`LiquidGlassBottomBar`、`FrostedFab` / `LiquidGlassFab` 以及 `KyantGlass.kt` 中底栏（`CHROME` / `SELECTED_TAB`）与 FAB（`FLOATING_BUTTON`）的材质、折射、投影和交互参数**未经用户明确许可禁止改动**；禁止启用 `Highlight` 整圈高光环或额外整圈描边。
+    - 液态玻璃主题下，所有胶囊与圆钮形式的悬浮控件（顶栏导航/标题/操作胶囊、`FloatingBarGroup`、底栏、多选底部操作栏 `SelectionActionBar`、编辑器底部胶囊、键盘悬浮工具条、隐私分段选中片、FAB）必须统一通过 `KyantGlassSurface` 呈现与底栏 / FAB 一致的玻璃折射质感（`showFixedEdgeLight = true`，不叠加扁平实线边框），并共享根壳提供的 `LocalBottomGlassMaterial`（悬浮胶囊默认复用 `FLOATING_BUTTON` 的通透折射参数，底部停靠栏走 `CHROME`，分段选中片走 `SELECTED_TAB`）。
+    - **全应用禁止使用底部拉起面板（`ModalBottomSheet`）**：`AppActionSheet` 已删除；设置页单选统一使用 `SettingsCard` 内的行内 Chip / 折叠展开，页面操作使用锚定菜单 `NoteOverflowMenu`，确认或较长列表使用标准 `AlertDialog`。
+    - 设置页统一使用 `SettingsCard` + `SettingsCardDivider` + `SettingsChoiceHeader` + `SettingsRow`（含右侧可点提示与文字间距），开关/Chip/滑杆/按钮/输入框焦点色均通过 `AccentControls.kt` 跟随 `LocalThemeAccent`。
 
 ## 6. 常踩的坑（触发 → 症状 → 正确做法）
 

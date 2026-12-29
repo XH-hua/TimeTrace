@@ -2,7 +2,23 @@ package com.timetrace.feature.note
 
 import androidx.activity.compose.BackHandler
 import com.timetrace.core.ui.components.FloatingTopBar
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.text.style.TextOverflow
+import com.timetrace.core.ui.components.FloatingCapsule
+import com.timetrace.core.ui.components.rememberTopGlassBackdrop
+import com.timetrace.core.ui.theme.KyantGlassRole
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -28,10 +44,6 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
-import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
-import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
@@ -47,17 +59,34 @@ import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Unarchive
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.FilterChip as MaterialFilterChip
-import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.ProvideTextStyle
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.IntOffset
+import com.timetrace.core.ui.components.AccentAssistChip
+import com.timetrace.core.ui.components.FloatingSelectedPill
+import com.timetrace.core.ui.components.rememberAppHaptics
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+import androidx.compose.material3.ExperimentalMaterial3Api
+import com.timetrace.core.ui.components.AccentFilterChip as FilterChip
 import com.timetrace.core.ui.theme.LocalThemeAccent
 import com.timetrace.core.ui.theme.LocalVisualSpec
 import com.timetrace.core.ui.theme.VisualStyle
-import com.timetrace.core.ui.components.AccentAssistChip
-import androidx.compose.material3.ExperimentalMaterial3Api
-import com.timetrace.core.ui.components.AccentFilterChip as FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -86,6 +115,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.timetrace.core.data.model.Note
 import com.timetrace.core.data.model.NoteSort
 import com.timetrace.core.data.repository.NoteRepository
+import com.timetrace.core.data.settings.FloatingBarMode
 import com.timetrace.core.data.settings.NoteLayout
 import com.timetrace.core.data.settings.NoteListTime
 import com.timetrace.core.data.settings.SettingsRepository
@@ -200,14 +230,14 @@ fun NoteListScreen(
         selectedNoteIds = selectedNoteIds intersect visibleIds
     }
 
-    // Where the scrolling content starts. Frosted, the chrome is translucent and the
-    // content owns the inset, so cards slide under the glass — that is the whole effect.
-    // Flat, the chrome is opaque and the chip row has no surface of its own, so content
-    // must start *below* it and be clipped there: otherwise a bottom rubber-band pull
-    // would drag a card up through the chips. The Box below applies that clip; the lists
-    // no longer pad themselves, so there is exactly one inset.
-    val contentInset = chrome.containerTopPadding
-    val listTopPadding = chrome.contentTopPadding + 12.dp
+    val liquidTopBar = LocalVisualSpec.current.style == VisualStyle.LIQUID_GLASS &&
+        LocalVisualCapabilities.current.liquidGlass
+    val haptics = rememberAppHaptics()
+    val folderBarAutoCollapse = notePreferences?.folderBarAutoCollapse ?: true
+    val floatingBarMode = notePreferences?.floatingBarMode ?: FloatingBarMode.SMART
+    var expandedChromeHeight by remember(statusBarInset, liquidTopBar) {
+        mutableStateOf(statusBarInset + 112.dp)
+    }
 
     // 隐私备忘录 entry: pull the list down while it is already at the top. The pull
     // translates the list from the first pixel and arms the privacy page on release once
@@ -274,6 +304,48 @@ fun NoteListScreen(
     // Modifier.height must never be negative.
     val stretchHeight = with(density) { pull.stretchOffset.coerceAtLeast(0f).toDp() }
 
+    val isAtTop by remember(notes.isEmpty(), layout) { derivedStateOf { atTop() } }
+    val canCollapse = liquidTopBar && folderBarAutoCollapse && !selectionMode &&
+        notes.isNotEmpty() && shelfHeight == 0.dp
+    val folderBar = remember(canCollapse, floatingBarMode, layout, statusBarInset) {
+        FolderBarCollapse(canCollapse, floatingBarMode)
+    }
+    LaunchedEffect(folderBar, isAtTop) {
+        if (isAtTop) folderBar.expand()
+    }
+    val foldersCompact = folderBar.compact
+    val barVisibility = remember(statusBarInset, liquidTopBar) { MutableTransitionState(true) }
+    barVisibility.targetState = !foldersCompact
+    // The first frame after a tap still measures the compact bar. Keep the full inset
+    // through both transitions, excluding any extra height from the sync drawer.
+    val fullyExpanded = barVisibility.isIdle && barVisibility.currentState
+    LaunchedEffect(chrome.height, fullyExpanded, shelfHeight, statusBarInset, liquidTopBar) {
+        if (fullyExpanded && shelfHeight == 0.dp) {
+            expandedChromeHeight = chrome.height
+        }
+    }
+    val folderBarScroll = remember(folderBar, density) {
+        object : NestedScrollConnection {
+            override fun onPostScroll(
+                consumed: androidx.compose.ui.geometry.Offset,
+                available: androidx.compose.ui.geometry.Offset,
+                source: NestedScrollSource
+            ): androidx.compose.ui.geometry.Offset {
+                if (source == NestedScrollSource.UserInput && !atTop()) {
+                    folderBar.scrollBy(consumed.y / density.density)
+                }
+                return androidx.compose.ui.geometry.Offset.Zero
+            }
+        }
+    }
+    val contentInset = chrome.containerTopPadding
+    val listTopPadding = (if (liquidTopBar) maxOf(expandedChromeHeight, chrome.height) else chrome.contentTopPadding) + 12.dp
+    val currentFolderLabel = when (val f = folderFilter) {
+        FolderFilter.All -> "全部"
+        FolderFilter.Unfiled -> "未分类"
+        is FolderFilter.In -> folderNames[f.folderId] ?: "文件夹"
+    }
+
     LaunchedEffect(Unit) {
         viewModel.messages.collect { snackbarHostState.showSnackbar(it) }
     }
@@ -299,6 +371,7 @@ fun NoteListScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(insets)
+                .nestedScroll(folderBarScroll)
                 .nestedScroll(pull.connection)
         ) {
             // Everything that scrolls is recorded inside FrostedTopChrome, and the chrome
@@ -314,9 +387,68 @@ fun NoteListScreen(
                         colors = TopAppBarDefaults.topAppBarColors(
                             containerColor = chrome.barContainerColor()
                         ),
+                        middleContent = if (liquidTopBar && !selectionMode) ({
+                            BoxWithConstraints(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                val fits = maxWidth >= 56.dp
+                                androidx.compose.animation.AnimatedVisibility(
+                                    visible = foldersCompact && fits,
+                                    enter = scaleIn(
+                                        initialScale = 0.72f,
+                                        animationSpec = motion.tween(MotionDurations.BASE)
+                                    ),
+                                    exit = scaleOut(
+                                        targetScale = 0.72f,
+                                        animationSpec = motion.tween(MotionDurations.FAST)
+                                    )
+                                ) {
+                                    val barBackdrop = rememberTopGlassBackdrop()
+                                    FloatingCapsule(
+                                        liveBackdrop = barBackdrop,
+                                        role = KyantGlassRole.FLOATING_BUTTON,
+                                        interactive = true,
+                                        draggable = false
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .heightIn(min = 44.dp)
+                                                .clip(CircleShape)
+                                                .clickable(onClickLabel = "展开文件夹栏") {
+                                                    haptics.tick()
+                                                    folderBar.expand()
+                                                }
+                                                .padding(horizontal = 12.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                        ) {
+                                            Text(
+                                                text = currentFolderLabel,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = LocalThemeAccent.current,
+                                                modifier = Modifier.weight(1f, fill = false)
+                                            )
+                                            Icon(
+                                                imageVector = Icons.Outlined.ExpandMore,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp),
+                                                tint = LocalThemeAccent.current
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }) else null,
                         actions = {
                             if (selectionMode) {
-                                Text("已选 ${selectedNoteIds.size}", style = MaterialTheme.typography.labelMedium)
+                                Text(
+                                    "已选 ${selectedNoteIds.size}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    modifier = Modifier.padding(start = 16.dp, end = 4.dp)
+                                )
                                 if (selectedNoteIds.size == 1) selectedNotes.singleOrNull()?.let { note ->
                                     NoteOverflowMenu(
                                         description = "更多便签操作",
@@ -372,32 +504,44 @@ fun NoteListScreen(
                     // opening it pushes the chips (and the list inset) down instead of
                     // covering them. Compose the row only while it is open so a collapsed
                     // drawer has no clickable or semantic node.
-                    com.timetrace.core.ui.components.FloatingBarGroup {
-                        if (syncStatus.configured && shelfHeight > 0.dp) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(shelfHeight)
-                                    .clipToBounds()
-                            ) {
-                                SyncStatusRow(
-                                    status = syncStatus,
-                                    syncing = syncing,
-                                    onSync = { viewModel.syncNow(onSyncNow) },
-                                    // The drawer Box is shorter than the row while it opens.
-                                    // Keep the row at its real height and let the Box clip it,
-                                    // so the text is revealed from the top instead of being
-                                    // squashed into a fraction of its height.
-                                    modifier = Modifier.requiredHeight(SyncStatusRowHeight)
-                                )
-                            }
-                        }
-                        FolderChipRow(
-                            folders = folders,
-                            filter = folderFilter,
-                            onSelect = viewModel::setFolderFilter,
-                            onCreate = { folderPrompt = FolderPrompt.Create }
+                    AnimatedVisibility(
+                        visibleState = barVisibility,
+                        enter = expandVertically(
+                            expandFrom = Alignment.Top,
+                            animationSpec = motion.tween(MotionDurations.BASE)
+                        ),
+                        exit = shrinkVertically(
+                            shrinkTowards = Alignment.Top,
+                            animationSpec = motion.tween(MotionDurations.FAST)
                         )
+                    ) {
+                        com.timetrace.core.ui.components.FloatingBarGroup {
+                            if (syncStatus.configured && shelfHeight > 0.dp) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(shelfHeight)
+                                        .clipToBounds()
+                                ) {
+                                    SyncStatusRow(
+                                        status = syncStatus,
+                                        syncing = syncing,
+                                        onSync = { viewModel.syncNow(onSyncNow) },
+                                        // The drawer Box is shorter than the row while it opens.
+                                        // Keep the row at its real height and let the Box clip it,
+                                        // so the text is revealed from the top instead of being
+                                        // squashed into a fraction of its height.
+                                        modifier = Modifier.requiredHeight(SyncStatusRowHeight)
+                                    )
+                                }
+                            }
+                            FolderChipRow(
+                                folders = folders,
+                                filter = folderFilter,
+                                onSelect = viewModel::setFolderFilter,
+                                onCreate = { folderPrompt = FolderPrompt.Create }
+                            )
+                        }
                     }
                 }
             ) {
@@ -448,126 +592,29 @@ fun NoteListScreen(
                             }
                         }
                     } else {
-                        when (layout) {
-                            NoteLayout.WATERFALL -> LazyVerticalStaggeredGrid(
-                                columns = StaggeredGridCells.Fixed(2),
-                                state = waterfallState,
-                                modifier = Modifier.fillMaxSize().then(trackScroll),
-                                contentPadding = PaddingValues(
-                                    start = 12.dp,
-                                    // The first card starts below the chrome; every card after it
-                                    // scrolls under the frost.
-                                    top = listTopPadding,
-                                    end = 12.dp,
-                                    bottom = 12.dp + bottomInset + selectionBarReserve
-                                ),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                verticalItemSpacing = 10.dp
-                            ) {
-                                items(notes, key = { it.id }) { note ->
-                                    NoteCard(
-                                        // Pinning a memo moves it to the top of the list, and
-                                        // deleting one closes the gap: both used to be a jump
-                                        // cut. Placement is the spring; appearing and leaving
-                                        // are fades, because a card that grows in from nothing
-                                        // draws more attention than the edit deserves.
-                                        modifier = Modifier.animateItem(
-                                            fadeInSpec = motion.tween(MotionDurations.BASE),
-                                            placementSpec = motion.itemPlacement,
-                                            fadeOutSpec = motion.tween(MotionDurations.FAST)
-                                        ),
-                                        note = note,
-                                        firstLineAsTitle = notePreferences?.firstLineAsTitle == true,
-                                        folderName = if (showFolderBadge) {
-                                            note.folderId?.let { folderNames[it] }
-                                        } else {
-                                            null
-                                        },
-                                        time = shownTime(note),
-                                        selected = note.id in selectedNoteIds,
-                                        onClick = {
-                                            if (selectionMode) selectedNoteIds = selectedNoteIds.toggle(note.id)
-                                            else onOpenNote(note.id)
-                                        },
-                                        onLongClick = { selectedNoteIds = selectedNoteIds + note.id }
-                                    )
-                                }
-                            }
-
-                            NoteLayout.LIST -> LazyColumn(
-                                state = listState,
-                                modifier = Modifier.fillMaxSize().then(trackScroll),
-                                contentPadding = PaddingValues(
-                                    start = 12.dp,
-                                    top = listTopPadding,
-                                    end = 12.dp,
-                                    bottom = 12.dp + bottomInset + selectionBarReserve
-                                ),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                items(notes, key = { it.id }) { note ->
-                                    NoteCard(
-                                        // Pinning a memo moves it to the top of the list, and
-                                        // deleting one closes the gap: both used to be a jump
-                                        // cut. Placement is the spring; appearing and leaving
-                                        // are fades, because a card that grows in from nothing
-                                        // draws more attention than the edit deserves.
-                                        modifier = Modifier.animateItem(
-                                            fadeInSpec = motion.tween(MotionDurations.BASE),
-                                            placementSpec = motion.itemPlacement,
-                                            fadeOutSpec = motion.tween(MotionDurations.FAST)
-                                        ),
-                                        note = note,
-                                        firstLineAsTitle = notePreferences?.firstLineAsTitle == true,
-                                        folderName = if (showFolderBadge) {
-                                            note.folderId?.let { folderNames[it] }
-                                        } else {
-                                            null
-                                        },
-                                        time = shownTime(note),
-                                        selected = note.id in selectedNoteIds,
-                                        onClick = {
-                                            if (selectionMode) selectedNoteIds = selectedNoteIds.toggle(note.id)
-                                            else onOpenNote(note.id)
-                                        },
-                                        onLongClick = { selectedNoteIds = selectedNoteIds + note.id }
-                                    )
-                                }
-                            }
-
-                            NoteLayout.COMPACT -> LazyColumn(
-                                state = compactState,
-                                modifier = Modifier.fillMaxSize().then(trackScroll),
-                                contentPadding = PaddingValues(
-                                    top = listTopPadding,
-                                    bottom = 12.dp + bottomInset + selectionBarReserve
-                                )
-                            ) {
-                                items(notes, key = { it.id }) { note ->
-                                    NoteCompactRow(
-                                        modifier = Modifier.animateItem(
-                                            fadeInSpec = motion.tween(MotionDurations.BASE),
-                                            placementSpec = motion.itemPlacement,
-                                            fadeOutSpec = motion.tween(MotionDurations.FAST)
-                                        ),
-                                        note = note,
-                                        folderName = if (showFolderBadge) {
-                                            note.folderId?.let { folderNames[it] }
-                                        } else {
-                                            null
-                                        },
-                                        time = shownTime(note),
-                                        selected = note.id in selectedNoteIds,
-                                        onClick = {
-                                            if (selectionMode) selectedNoteIds = selectedNoteIds.toggle(note.id)
-                                            else onOpenNote(note.id)
-                                        },
-                                        onLongClick = { selectedNoteIds = selectedNoteIds + note.id }
-                                    )
-                                    HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                                }
-                            }
-                        }
+                        NoteCollection(
+                            notes = notes,
+                            layout = layout,
+                            contentPadding = PaddingValues(
+                                top = listTopPadding,
+                                bottom = 12.dp + bottomInset + selectionBarReserve
+                            ),
+                            firstLineAsTitle = notePreferences?.firstLineAsTitle == true,
+                            folderNameFor = { note ->
+                                if (showFolderBadge) note.folderId?.let { folderNames[it] } else null
+                            },
+                            timeFor = ::shownTime,
+                            selectedIds = selectedNoteIds,
+                            waterfallState = waterfallState,
+                            listState = listState,
+                            compactState = compactState,
+                            listModifier = trackScroll,
+                            onClick = { note ->
+                                if (selectionMode) selectedNoteIds = selectedNoteIds.toggle(note.id)
+                                else onOpenNote(note.id)
+                            },
+                            onLongClick = { selectedNoteIds = selectedNoteIds + it.id }
+                        )
                     }
                 }
                 }
@@ -727,43 +774,27 @@ private fun FolderChipRow(
     onSelect: (FolderFilter) -> Unit,
     onCreate: () -> Unit
 ) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                // 8dp above and below a 32dp chip fixes the row at the 48dp the list
-                // reserves for it up top.
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            FolderFilterChip(
-                selected = filter == FolderFilter.All,
-                onClick = { onSelect(FolderFilter.All) },
-                label = { Text("全部") }
-            )
-            FolderFilterChip(
-                selected = filter == FolderFilter.Unfiled,
-                onClick = { onSelect(FolderFilter.Unfiled) },
-                label = { Text("未分类") }
-            )
-            folders.forEach { folder ->
-                FolderFilterChip(
-                    selected = filter == FolderFilter.In(folder.id),
-                    onClick = { onSelect(FolderFilter.In(folder.id)) },
-                    label = { Text(folder.name) }
-                )
-            }
-            if (LocalVisualSpec.current.style == VisualStyle.LIQUID_GLASS) {
-                AssistChip(
-                    onClick = onCreate,
-                    label = { Text("新建") },
-                    leadingIcon = { Icon(Icons.Outlined.Add, contentDescription = null) },
-                    shape = RoundedCornerShape(percent = 50),
-                    border = BorderStroke(1.dp, LocalThemeAccent.current.copy(alpha = 0.35f))
-                )
-            } else {
+    val liquid = LocalVisualSpec.current.style == VisualStyle.LIQUID_GLASS
+    val scrollState = rememberScrollState()
+    if (!liquid) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(scrollState)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                FilterChip(selected = filter == FolderFilter.All, onClick = { onSelect(FolderFilter.All) }, label = { Text("全部") })
+                FilterChip(selected = filter == FolderFilter.Unfiled, onClick = { onSelect(FolderFilter.Unfiled) }, label = { Text("未分类") })
+                folders.forEach { folder ->
+                    FilterChip(
+                        selected = filter == FolderFilter.In(folder.id),
+                        onClick = { onSelect(FolderFilter.In(folder.id)) },
+                        label = { Text(folder.name) }
+                    )
+                }
                 AccentAssistChip(
                     onClick = onCreate,
                     label = { Text("新建") },
@@ -771,27 +802,151 @@ private fun FolderChipRow(
                 )
             }
         }
-
+        return
     }
-}
 
-@Composable
-private fun FolderFilterChip(selected: Boolean, onClick: () -> Unit, label: @Composable () -> Unit) {
-    if (LocalVisualSpec.current.style == VisualStyle.LIQUID_GLASS) {
-        val accent = LocalThemeAccent.current
-        MaterialFilterChip(
-            selected = selected,
-            onClick = onClick,
-            label = label,
-            shape = RoundedCornerShape(percent = 50),
-            border = BorderStroke(1.dp, accent.copy(alpha = if (selected) 0.75f else 0.35f)),
-            colors = FilterChipDefaults.filterChipColors(
-                selectedContainerColor = accent.copy(alpha = 0.16f),
-                selectedLabelColor = MaterialTheme.colorScheme.onSurface
-            )
-        )
-    } else {
-        FilterChip(selected = selected, onClick = onClick, label = label)
+    val motion = LocalMotion.current
+    val density = LocalDensity.current
+    val haptics = rememberAppHaptics()
+    val tabBounds = remember { mutableStateMapOf<FolderFilter, Pair<Float, Float>>() }
+    val animX = remember { Animatable(0f) }
+    val animW = remember { Animatable(0f) }
+    var initialized by remember { mutableStateOf(false) }
+    var rowStartPadPx by remember { mutableStateOf(0f) }
+    val target = tabBounds[filter]
+    LaunchedEffect(target, motion.reduced) {
+        val bounds = target ?: return@LaunchedEffect
+        val destX = bounds.first + rowStartPadPx
+        val destW = bounds.second
+        if (!initialized || motion.reduced) {
+            animX.snapTo(destX)
+            animW.snapTo(destW)
+            initialized = true
+        } else {
+            val spec = motion.glassSelection(pressed = false, speed = 0.25f)
+            kotlinx.coroutines.coroutineScope {
+                launch { animX.animateTo(destX, spec) }
+                launch { animW.animateTo(destW, spec) }
+            }
+        }
+    }
+    LaunchedEffect(filter, target) {
+        val bounds = target ?: return@LaunchedEffect
+        val left = (bounds.first + rowStartPadPx).roundToInt()
+        val right = left + bounds.second.roundToInt()
+        val margin = with(density) { 24.dp.roundToPx() }
+        val viewStart = scrollState.value
+        val viewEnd = viewStart + scrollState.viewportSize
+        if (scrollState.viewportSize > 0) {
+            val desired = when {
+                left - margin < viewStart -> (left - margin).coerceAtLeast(0)
+                right + margin > viewEnd -> (right + margin - scrollState.viewportSize).coerceAtLeast(0)
+                else -> null
+            }
+            if (desired != null) scrollState.animateScrollTo(desired)
+        }
+    }
+
+    val entries = remember(folders) {
+        buildList {
+            add(FolderFilter.All to "全部")
+            add(FolderFilter.Unfiled to "未分类")
+            folders.forEach { add(FolderFilter.In(it.id) to it.name) }
+        }
+    }
+    val edgePadPx = with(density) { 8.dp.toPx() }
+    rowStartPadPx = edgePadPx
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(scrollState)
+    ) {
+        if (initialized && animW.value > 1f) {
+            FloatingSelectedPill(
+                shape = CircleShape,
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .offset { IntOffset(animX.value.roundToInt(), 0) }
+                    .width(with(density) { animW.value.toDp() })
+                    .height(32.dp)
+            ) {}
+        }
+        Row(
+            modifier = Modifier
+                // 32dp pill inside 48dp touch height leaves 8dp top/bottom; paired with 8dp left/right
+                // padding, the inner 16dp pill radius is strictly concentric with FloatingBarGroup's 24dp radius.
+                .padding(horizontal = 8.dp, vertical = 0.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            entries.forEach { (itemFilter, labelText) ->
+                val selected = filter == itemFilter
+                val textColor = if (selected) LocalThemeAccent.current else MaterialTheme.colorScheme.onSurfaceVariant
+                Box(
+                    modifier = Modifier
+                        .height(48.dp)
+                        .onGloballyPositioned { coords ->
+                            tabBounds[itemFilter] = coords.positionInParent().x to coords.size.width.toFloat()
+                        }
+                        .selectable(
+                            selected = selected,
+                            interactionSource = null,
+                            indication = null,
+                            role = Role.Tab,
+                            onClick = {
+                                if (!selected) haptics.tick()
+                                onSelect(itemFilter)
+                            }
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .height(32.dp)
+                            .defaultMinSize(minWidth = 48.dp)
+                            .padding(horizontal = 14.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CompositionLocalProvider(LocalContentColor provides textColor) {
+                            ProvideTextStyle(MaterialTheme.typography.labelLarge) { Text(labelText) }
+                        }
+                    }
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .height(48.dp)
+                    .clickable(
+                        interactionSource = null,
+                        indication = null,
+                        role = Role.Button,
+                        onClick = onCreate
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Row(
+                    modifier = Modifier
+                        .height(32.dp)
+                        .clip(CircleShape)
+                        .padding(horizontal = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        Icons.Outlined.Add,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        "新建",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
     }
 }
 

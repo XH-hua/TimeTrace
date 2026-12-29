@@ -203,6 +203,7 @@ data class AppSettings(
     /** 设置 · 样式 → 悬浮按钮样式. */
     val bottomGlassClarity: BottomGlassClarity = BottomGlassClarity.BALANCED,
     val floatingBarMode: FloatingBarMode = FloatingBarMode.SMART,
+    val folderBarAutoCollapse: Boolean = true,
     val fabStyle: FabStyle = FabStyle.DEFAULT,
 
     /**

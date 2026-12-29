@@ -1,6 +1,7 @@
 package com.timetrace.core.ui.theme
 
 import android.os.Build
+import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.MaterialTheme
@@ -164,7 +165,9 @@ fun KyantGlassSurface(
                 }
             } else if (showFixedEdgeLight) {
                 {
-                    val radius = size.minDimension / 2f
+                    val maxRadius = size.minDimension / 2f
+                    val radius = ((shape as? CornerBasedShape)?.topStart?.toPx(size, this) ?: maxRadius)
+                        .coerceIn(0f, maxRadius)
                     drawRoundRect(
                         brush = Brush.radialGradient(
                             colors = listOf(Color.White.copy(alpha = 0.16f), Color.Transparent),

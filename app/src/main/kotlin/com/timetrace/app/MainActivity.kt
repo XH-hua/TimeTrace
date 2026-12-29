@@ -282,16 +282,22 @@ class MainActivity : ComponentActivity() {
                             brandAccent = settings.themeAccents[settings.accentKey(Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)] ?: "AUTO",
                             sakuraBackground = settings.sakuraBackground
                         ) {
+                            val glassMaterial = when (settings.bottomGlassClarity) {
+                                BottomGlassClarity.CLEAR -> BottomGlassMaterial.Clear
+                                BottomGlassClarity.BALANCED -> BottomGlassMaterial.Balanced
+                                BottomGlassClarity.SOFT -> BottomGlassMaterial.Soft
+                            }
                             CompositionLocalProvider(
                                 LocalVisualTuning provides visualTuning,
                                 LocalGlassExperiments provides glassExperiments,
+                                LocalBottomGlassMaterial provides glassMaterial,
                                 // 设置 · 外观 → 悬浮按钮样式. The FAB still falls back on its
                                 // own when the tier or the device cannot supply a backdrop.
                                 LocalLiquidGlassFab provides (settings.fabStyle == FabStyle.LIQUID_GLASS)
                             ) {
                                 Surface(modifier = Modifier.fillMaxSize(), color = Color.Transparent) {
                                     NotificationPermissionRequest()
-                                    AppShell(container, syncRepository, settings.floatingBarMode, settings.bottomGlassClarity, settings.conflicts)
+                                    AppShell(container, syncRepository, settings.floatingBarMode, settings.conflicts)
                                 }
                             }
                         }
@@ -396,7 +402,6 @@ private fun AppShell(
     container: AppContainer,
     syncRepository: SyncRepository,
     barMode: FloatingBarMode,
-    glassClarity: BottomGlassClarity,
     conflicts: Set<String>
 ) {
     val navController = rememberNavController()
@@ -551,35 +556,28 @@ private fun AppShell(
                     ) {
                         val reserve = 60.dp.coerceAtMost(maxWidth / 3)
                         val navWidth = maxWidth - reserve * layoutProgress
-                        val glassMaterial = when (glassClarity) {
-                            BottomGlassClarity.CLEAR -> BottomGlassMaterial.Clear
-                            BottomGlassClarity.BALANCED -> BottomGlassMaterial.Balanced
-                            BottomGlassClarity.SOFT -> BottomGlassMaterial.Soft
-                        }
-                        CompositionLocalProvider(LocalBottomGlassMaterial provides glassMaterial) {
-                            ExperimentalGlassJoin(backdrop, layoutProgress, fab != null) {
-                                LiquidGlassBottomBar(
-                                    state = backdrop,
-                                    items = tabs.map { tab ->
-                                        LiquidGlassBottomBarItem(tab.label, tab.icon, currentRoute == tab.route) {
-                                            selectTab(tab.route, reselect = true)
-                                        }
-                                    },
-                                    compactProgress = layoutProgress,
-                                    onTouch = { barTouched = it },
-                                    modifier = Modifier.align(if (fab != null) Alignment.BottomStart else Alignment.BottomCenter)
-                                        .padding(bottom = safeBottom + bottomGap).width(navWidth)
-                                )
-                                if (fab != null) {
-                                    FrostedFab(
-                                        state = backdrop,
-                                        onClick = fab.action,
-                                        modifier = Modifier.align(Alignment.BottomEnd).padding(bottom = geometry.fabBottom),
-                                        diameter = geometry.fabDiameter,
-                                        onTouch = { fabTouched = it }
-                                    ) {
-                                        Icon(Icons.Outlined.Add, contentDescription = fab.label)
+                        ExperimentalGlassJoin(backdrop, layoutProgress, fab != null) {
+                            LiquidGlassBottomBar(
+                                state = backdrop,
+                                items = tabs.map { tab ->
+                                    LiquidGlassBottomBarItem(tab.label, tab.icon, currentRoute == tab.route) {
+                                        selectTab(tab.route, reselect = true)
                                     }
+                                },
+                                compactProgress = layoutProgress,
+                                onTouch = { barTouched = it },
+                                modifier = Modifier.align(if (fab != null) Alignment.BottomStart else Alignment.BottomCenter)
+                                    .padding(bottom = safeBottom + bottomGap).width(navWidth)
+                            )
+                            if (fab != null) {
+                                FrostedFab(
+                                    state = backdrop,
+                                    onClick = fab.action,
+                                    modifier = Modifier.align(Alignment.BottomEnd).padding(bottom = geometry.fabBottom),
+                                    diameter = geometry.fabDiameter,
+                                    onTouch = { fabTouched = it }
+                                ) {
+                                    Icon(Icons.Outlined.Add, contentDescription = fab.label)
                                 }
                             }
                         }

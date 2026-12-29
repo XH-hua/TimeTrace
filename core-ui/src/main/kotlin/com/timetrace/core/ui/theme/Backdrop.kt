@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
@@ -58,6 +59,16 @@ class BackdropState internal constructor(internal val layer: GraphicsLayer) {
     /** Where the recorded content starts, so a consumer can align its sampling. */
     internal var originInRoot by mutableStateOf(Offset.Zero)
 
+    /** Screen-space origin so cross-window overlays (e.g. popup menus) align pixel-for-pixel. */
+    var originOnScreen by mutableStateOf(Offset.Zero)
+        internal set
+
+}
+
+/** Captures a one-shot bitmap of the latest recorded frame for cross-window glass popups. */
+suspend fun BackdropState.captureSnapshot(): ImageBitmap? {
+    if (layer.size.width <= 0 || layer.size.height <= 0) return null
+    return runCatching { layer.toImageBitmap() }.getOrNull()
 }
 
 /** Which edge of a frosted panel the content emerges from: the legible end of a ramp. */
@@ -145,7 +156,10 @@ fun rememberBackdropState(): BackdropState {
  * just another thing to read a stale value from.
  */
 fun Modifier.backdropSource(state: BackdropState): Modifier = this
-    .onGloballyPositioned { state.originInRoot = it.positionInRoot() }
+    .onGloballyPositioned {
+        state.originInRoot = it.positionInRoot()
+        state.originOnScreen = it.positionOnScreen()
+    }
     .drawWithContent {
         val layer = state.layer
         val context = drawContext

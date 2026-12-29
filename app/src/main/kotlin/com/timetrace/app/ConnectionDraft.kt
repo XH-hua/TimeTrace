@@ -16,6 +16,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.*
 import androidx.compose.ui.unit.dp
 import com.timetrace.core.data.settings.AppSettings
+import com.timetrace.core.ui.components.AccentButton
+import com.timetrace.core.ui.components.AccentTextButton
+import com.timetrace.core.ui.components.SettingsCard
+import com.timetrace.core.ui.components.accentTextFieldColors
 import com.timetrace.feature.sync.SyncRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -23,12 +27,16 @@ import kotlinx.coroutines.withContext
 
 @Composable
 internal fun SecretField(value: String, hint: String, change: (String) -> Unit) {
-    OutlinedTextField(value, change, modifier = Modifier.fillMaxWidth(), label = { Text(hint) }, singleLine = true,
+    OutlinedTextField(
+        value, change, modifier = Modifier.fillMaxWidth(), label = { Text(hint) }, singleLine = true,
         visualTransformation = PasswordVisualTransformation(),
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+        colors = accentTextFieldColors()
+    )
 }
 
 @Suppress("DEPRECATION")
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ConnectionDraft(settings: AppSettings, sync: SyncRepository, host: SnackbarHostState) {
     val context = LocalContext.current
@@ -93,12 +101,33 @@ internal fun ConnectionDraft(settings: AppSettings, sync: SyncRepository, host: 
             scope.launch { host.showSnackbar("系统认证不可用") }
         }
     }
-    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedTextField(url, { url = it; password = ""; reuse = false }, singleLine = true, modifier = Modifier.fillMaxWidth(), label = { Text("服务器地址") })
-        OutlinedTextField(account, { account = it; password = ""; reuse = false }, singleLine = true, modifier = Modifier.fillMaxWidth(), label = { Text("账号") })
-        SecretField(password, if (reuse) "应用密码（已保存）" else "应用密码") { password = it; reuse = false }
-        OutlinedTextField(folder, { folder = it }, singleLine = true, modifier = Modifier.fillMaxWidth(), label = { Text("同步目录") })
-        Button(onClick = { authenticate(true) }) { Text("保存") }
-        TextButton(onClick = { authenticate(false) }) { Text("测试未保存连接") }
+    val fieldColors = accentTextFieldColors()
+    SettingsCard {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedTextField(
+                url, { url = it; password = ""; reuse = false },
+                singleLine = true, modifier = Modifier.fillMaxWidth(),
+                label = { Text("服务器地址") }, colors = fieldColors
+            )
+            OutlinedTextField(
+                account, { account = it; password = ""; reuse = false },
+                singleLine = true, modifier = Modifier.fillMaxWidth(),
+                label = { Text("账号") }, colors = fieldColors
+            )
+            SecretField(password, if (reuse) "应用密码（已保存）" else "应用密码") { password = it; reuse = false }
+            OutlinedTextField(
+                folder, { folder = it },
+                singleLine = true, modifier = Modifier.fillMaxWidth(),
+                label = { Text("同步目录") }, colors = fieldColors
+            )
+            FlowRow(
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                AccentButton(onClick = { authenticate(true) }) { Text("保存") }
+                AccentTextButton(onClick = { authenticate(false) }) { Text("测试未保存连接") }
+            }
+        }
     }
 }

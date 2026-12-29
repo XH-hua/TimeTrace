@@ -1,32 +1,22 @@
 package com.timetrace.feature.note
 
-import com.timetrace.core.ui.components.FloatingTopBar
-import com.timetrace.core.ui.components.FloatingScaffold
-import com.timetrace.core.ui.components.appTopBarColors
-
 import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.DeleteForever
 import androidx.compose.material.icons.outlined.DeleteSweep
-import androidx.compose.material.icons.outlined.RestoreFromTrash
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
-import com.timetrace.core.ui.components.AppSnackbarHost
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -36,14 +26,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.timetrace.core.data.model.Note
 import com.timetrace.core.data.repository.NoteRepository
-import com.timetrace.core.data.util.TimeUtils
+import com.timetrace.core.ui.components.AppSnackbarHost
 import com.timetrace.core.ui.components.ConfirmDialog
 import com.timetrace.core.ui.components.EmptyState
+import com.timetrace.core.ui.components.FloatingScaffold
+import com.timetrace.core.ui.components.FloatingTopBar
+import com.timetrace.core.ui.components.appTopBarColors
 import com.timetrace.core.ui.theme.LocalMotion
 import com.timetrace.core.ui.theme.MotionDurations
 import com.timetrace.core.ui.util.rememberViewModel
@@ -100,44 +92,20 @@ fun NoteTrashScreen(
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                     contentPadding = PaddingValues(top = padding.calculateTopPadding() + 8.dp, bottom = 8.dp)
                 ) {
                     items(notes, key = { it.id }) { note ->
-                        Row(
-                            modifier = Modifier
-                                // Restoring or purging one note is the whole interaction on
-                                // this page, so the row leaving and the gap closing is the
-                                // feedback. Without it the list just renumbers itself.
-                                .animateItem(
-                                    fadeInSpec = motion.tween(MotionDurations.BASE),
-                                    placementSpec = motion.itemPlacement,
-                                    fadeOutSpec = motion.tween(MotionDurations.FAST)
-                                )
-                                .fillMaxWidth()
-                                .padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = note.displayTitle,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = note.deletedAt?.let { "删除于 ${TimeUtils.formatDateTime(it)}" } ?: "",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            IconButton(onClick = { viewModel.restore(note.id) }) {
-                                Icon(Icons.Outlined.RestoreFromTrash, contentDescription = "恢复")
-                            }
-                            IconButton(onClick = { pendingDelete = note }) {
-                                Icon(Icons.Outlined.DeleteForever, contentDescription = "彻底删除")
-                            }
-                        }
-                        HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
+                        NoteTrashRow(
+                            note = note,
+                            onRestore = { viewModel.restore(note.id) },
+                            onDeleteForever = { pendingDelete = note },
+                            modifier = Modifier.animateItem(
+                                fadeInSpec = motion.tween(MotionDurations.BASE),
+                                placementSpec = motion.itemPlacement,
+                                fadeOutSpec = motion.tween(MotionDurations.FAST)
+                            ).padding(horizontal = 12.dp)
+                        )
                     }
                 }
             }

@@ -1,30 +1,32 @@
 package com.timetrace.feature.note
 
-import com.timetrace.core.ui.components.FloatingTopBar
-import com.timetrace.core.ui.components.FloatingScaffold
-import com.timetrace.core.ui.components.appTopBarColors
-
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Archive
 import androidx.compose.material.icons.outlined.Unarchive
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -39,6 +41,9 @@ import com.timetrace.core.data.repository.NoteRepository
 import com.timetrace.core.data.util.TimeUtils
 import com.timetrace.core.ui.components.AppSnackbarHost
 import com.timetrace.core.ui.components.EmptyState
+import com.timetrace.core.ui.components.FloatingScaffold
+import com.timetrace.core.ui.components.FloatingTopBar
+import com.timetrace.core.ui.components.appTopBarColors
 import com.timetrace.core.ui.theme.LocalMotion
 import com.timetrace.core.ui.theme.MotionDurations
 import com.timetrace.core.ui.util.rememberViewModel
@@ -93,45 +98,58 @@ fun ArchiveScreen(
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                     contentPadding = PaddingValues(top = padding.calculateTopPadding() + 8.dp, bottom = 8.dp)
                 ) {
                     items(notes, key = { it.id }) { note ->
-                        Row(
-                            modifier = Modifier
-                                // Unarchiving one row is the whole interaction here, so the
-                                // row leaving and the gap closing is the feedback. Without
-                                // it the list just renumbers itself.
-                                .animateItem(
-                                    fadeInSpec = motion.tween(MotionDurations.BASE),
-                                    placementSpec = motion.itemPlacement,
-                                    fadeOutSpec = motion.tween(MotionDurations.FAST)
-                                )
-                                .fillMaxWidth()
-                                // Opening the memo and taking it out of the archive are two
-                                // different intents, so they get separate targets: the row
-                                // itself, and the IconButton at its end.
-                                .clickable { onOpenNote(note.id) }
-                                .padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                        Surface(
+                            modifier = Modifier.animateItem(
+                                fadeInSpec = motion.tween(MotionDurations.BASE),
+                                placementSpec = motion.itemPlacement,
+                                fadeOutSpec = motion.tween(MotionDurations.FAST)
+                            ).padding(horizontal = 12.dp),
+                            shape = RoundedCornerShape(18.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            tonalElevation = 0.dp
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = note.displayTitle,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = "更新于 " + TimeUtils.formatRelative(note.updatedAt),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            IconButton(onClick = { viewModel.unarchive(note.id) }) {
-                                Icon(Icons.Outlined.Unarchive, contentDescription = "取消归档")
+                            Row(
+                                modifier = Modifier.fillMaxWidth()
+                                    .clickable { onOpenNote(note.id) }
+                                    .padding(start = 16.dp, end = 10.dp, top = 14.dp, bottom = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = note.displayTitle,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (note.summary.isNotBlank()) {
+                                        Spacer(Modifier.height(2.dp))
+                                        Text(
+                                            text = note.summary,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Spacer(Modifier.height(6.dp))
+                                    Text(
+                                        text = "更新于 " + TimeUtils.formatRelative(note.updatedAt),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                FilledTonalIconButton(
+                                    onClick = { viewModel.unarchive(note.id) },
+                                    modifier = Modifier.size(42.dp)
+                                ) {
+                                    Icon(Icons.Outlined.Unarchive, contentDescription = "取消归档")
+                                }
                             }
                         }
-                        HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
                     }
                 }
             }

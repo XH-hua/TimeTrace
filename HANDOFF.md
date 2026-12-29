@@ -3667,3 +3667,52 @@ API 36 的 1.6 倍字号复测显示，仅缩短编辑框仍会因为末尾留�
 - **隐私、备份与同步可靠性**：公开同步改为专用公开查询与按上传版本确认，隔离 `isPrivate = 1`；下载校验类型与行数避免将损坏文件判为远端删除。本机导出与 WebDAV 整库备份升级为 `.zip`（兼容旧 `.json` v1/v2），支持 App 内选择云端快照预览恢复、含私密数据时恢复前强制口令验通、替换前自动写入私有留底快照与一键回滚，以及 Time Machine 梯度手动整理旧云端备份。WebDAV 连接配置改为统一草稿并在保存/测试未保存连接时要求生物识别或系统锁屏认证。普通转私密改为就地单次认证（开启指纹且未到 72 小时口令期时自动拉起指纹），支持可选自动同步撤除云端公开副本；同步冲突新增对比手选对话框。
 - **视觉统一、设置整理与闪屏修复**：设置重构为「外观」与「备忘录」（去重并保留原有 DataStore key，新增编辑页日期「不显示」），清理零引用死字段 `dailyReviewReminder`。全 App 一二级页推广液态玻璃共用 `FloatingTopBar` / `FloatingScaffold`，补齐克制轻触觉与统一空态，转场改为无模糊的 97% 轻景深。修复进入/退出便签时的闪屏根因：移除 `NavHost` 上会瞬切纯黑底的 `dimUnderlay` 蒙版，改为让 `EditorCore` 与 `FloatingScaffold` 全屏绘制不透明 `tierPaper()`（同时修复编辑器 `topBackdrop` 半透明取样），并在 Tab 路由上保持稳定的 `LocalBottomBarInset`。
 - **构建与验证**：`app/build.gradle.kts` 升至 `versionName = "0.9.10"` / `versionCode = 52`。全模块 JVM 单测、`:app:compileDebugAndroidTestKotlin`、`:app:lintVitalRelease`、`:app:assembleRelease` 全部通过；产物 `dist/TimeTrace-0.9.10-notes-backup.apk` 经 `aapt2` 与 `apksigner`（v2）核验通过，SHA-256 记于 `AGENTS.md`。本轮未跑仪器化测试套件；待办/专注/统计与下一阶段液态玻璃整体设计语言留待后续版本。
+
+---
+
+## §82 设置样式统一、全应用去底部面板与液态玻璃胶囊质感对齐（`dev`）
+
+日期：2026-12-29
+
+- **全应用禁止底部拉起面板（`ModalBottomSheet`）与设置页样式统一**：
+  - 删除 `core-ui/components/AppActionSheet.kt`；外观页的「悬浮底栏」和「玻璃通透度」（原「底部玻璃通透度」）改为行内 Chip 与动态说明文字。
+  - 在 `core-ui/components/Common.kt` 新增 `SettingsCard`、`SettingsCardDivider`、`SettingsChoiceHeader`，为 `SettingsRow` 补充文字与尾部控件间距；所有设置页统一采用分组卡片与组内细分割线，修正专注页重复分割线、补齐「最近记录」小节标题与可点击行右侧 `ChevronRight`、`ColorChoice` 改为展开/收起图标、「背景装饰」改为固定标题、补齐备忘录页排版说明。
+  - 扩展 `core-ui/components/AccentControls.kt`（`AccentSlider`、`AccentButton`、`AccentTextButton`、`accentTextFieldColors`），让调试滑杆、弹窗操作与 `ConnectionDraft`（横排响应式 `FlowRow` 按钮）全面跟随 `LocalThemeAccent`。
+- **液态玻璃胶囊材质统一与底栏/FAB 冻结红线**：
+  - 将 `LocalBottomGlassMaterial` 上移至 `MainActivity.kt` 根壳，使清透/均衡/柔和通透度同步作用于底栏、FAB 及所有悬浮胶囊。
+  - 底栏（`LiquidGlassBottomBar`）与 FAB（`FrostedFab`/`LiquidGlassFab`）在 `KyantGlass.kt` 中的光学与交互参数保持冻结不动（不启用整圈 `Highlight` 高光环，仅对 `showFixedEdgeLight` 做了圆角半径对齐）。
+  - `FloatingCapsule` 默认复用 `KyantGlassRole.FLOATING_BUTTON` 的通透模糊与 24dp 折射参数，并新增非消费式按压弹性反馈（`FloatingCapsule` 与 `SelectionActionBar` 按下时沿中心对称微膨并降低遮罩透明度，减少动效时关闭）。
+  - 备忘录列表 `FolderChipRow` 在液态玻璃下改为无边框同心标签（`16dp` 内丸 + `8dp` 均匀留白 = `24dp` 外胶囊）并用 `FloatingSelectedPill`（`SELECTED_TAB`）承载选中态；隐私页 `PrivacyFilterSwitch` 同样改用 `FloatingSelectedPill`；修复多选右上角 `"已选 N"` 左边距、`SelectionActionBar` 阴影裁切及 `FolderManagerScreen` 录制层缺失 `.tierPaper()`。
+  - 优化 `NoteOverflowMenu`：圆角 `20dp` + 细描边 + 柔和阴影 + 锚定触发角弹性缩放展开（锁定仍立刻移出组合）。
+- **设计规范沉淀与验证**：规范已同步写入 `AGENTS.md` §5.24、`docs/液态玻璃-浮动控件.md`、`docs/AI-项目导航.md` 与 `docs/液态玻璃-改造手册.md`；`dev` 上已跑通全模块 JVM 单测、`:app:compileDebugAndroidTestKotlin`、`:app:lintVitalGlassLab` 与 `:app:assembleGlassLab`。
+
+---
+
+## §83 液态玻璃交互深化、独立删除胶囊与文件夹栏自动收起（`dev`）
+
+日期：2026-12-30
+
+- **更多操作菜单（`NoteOverflowMenu`）与跨窗口玻璃取样**：
+  - 在 `BackdropState` 新增 `originOnScreen` 与 `captureSnapshot(): ImageBitmap?`；`FloatingGlassMenuSurface` 通过屏幕坐标对齐的 `SnapshotBackdrop` 复用 FAB 档位通透折射（`vibrancy → blur → lens(12dp, 24dp)`，`highlight = null`），消除跨窗口 `RenderNode` 风险并补齐菜单边缘折射。
+  - `NoteOverflowMenu` 将危险操作（如「删除」「移入回收站」）拆分至下方独立玻璃胶囊（单项自动 `CircleShape`，与主菜单间隔 `8.dp`、等宽对齐）；弹窗外围预留 `16.dp` 透明阴影区（并同步补偿定位偏移），解决阴影被弹窗边界裁切的问题。
+- **单按钮微拖拽与滑块指示器**：
+  - `FloatingCapsule` 新增 `draggable` 弹性微拖拽（`±6.dp` 位移 + 轴向微拉伸，超过 `touchSlop` 才消费事件不影响正常点击），已自动开启在 `FloatingTopBar` 返回圆钮、单项操作圆钮及编辑器独立圆钮上。
+  - 备忘录列表 `FolderChipRow` 与隐私页 `PrivacyFilterSwitch` 在液态玻璃下升级为单枚平滑滑动的 `FloatingSelectedPill` 指示器（跟随 `motion.glassSelection` 与轻触觉反馈）。
+- **主界面文件夹栏下滑收起至顶栏中部 + 设置开关**：
+  - `FloatingTopBar` 新增可选 `middleContent` 插槽；备忘录列表下滑后第二行文件夹栏收起为顶栏中部紧凑玻璃胶囊（显示当前文件夹名 + 下拉图标），窄屏自动隐藏防挤压，点击随时展开。
+  - 使用 `MutableTransitionState` 驱动第二行显隐，仅在完全展开且静止（`isIdle && currentState`）且无同步抽屉时刷新 `expandedChromeHeight`，消除点击展开时 `listTopPadding` 跳变导致的列表下移。
+  - `AppSettings` / `SettingsRepository` 新增 `folderBarAutoCollapse: Boolean = true`（`folder_bar_auto_collapse`），并在「设置 → 外观 → 悬浮栏与玻璃」新增 **文件夹栏自动收起** 开关；开启时复用底栏阈值规则（`FolderBarCollapse.kt`：下滑 64dp 收起，智能收缩回滚 32dp 或回顶展开，沉浸模式仅回顶自动展开，且两种模式始终保留点击中间胶囊展开并清零累计距离）。
+- **验证与协作**：本轮后半段（展开 0px 位移修复与自动收起设置）经 `team` 流程派由 Codex (`gpt-6.3-astra`) 实现并由主控复核；新增 `FolderBarCollapseTest` 5 条单测，`core-data`（82）、`core-ui`（13）、`feature-note`（56）、`app`（15）共 166 项 JVM 测试、`:app:compileDebugAndroidTestKotlin`、`:app:lintVitalGlassLab`、`:app:assembleGlassLab` 全绿，真机验收通过。底栏与 FAB 冻结红线全程未触碰。
+
+---
+
+## §84 隐私与普通备忘 UI 复用及二级页面对齐（`dev` 并入 `main`）
+
+日期：2026-12-30
+
+- **共享组件收口（`feature-note/NoteSharedUi.kt`）**：
+  - 抽离 `NoteCollection`，统一 `NoteListScreen` 与 `PrivacyScreen` 的瀑布流 / 列表 / 紧凑三布局渲染，使隐私备忘一致遵循「首行作为标题」设置，保留主列表原有滚动状态、多选与文件夹栏折叠逻辑。
+  - 抽离 `NoteTrashRow`，统一普通回收站（`NoteTrashScreen`）与隐私回收站的圆角卡片与恢复/彻底删除按钮。
+  - 抽离 `GlassSegmentedSwitch`，统一隐私页（备忘 / 回收站）与搜索页（全部 / 备忘 / 待办）在液态玻璃下的同心滑动玻璃指示器与轻触觉反馈。
+- **二级页面细节对齐**：`ArchiveScreen` 升级为同族圆角卡片；`SearchScreen` 液态标签改为无边框同心丸、搜索历史改为整行可点并接入 `AccentTextButton`；`PrivacyScreen` 创建/解锁/恢复码面板接入 `AccentButton` / `AccentTextButton` / `accentTextFieldColors()`，玻璃栏内搜索框改为轻透底色，隐私安全边界（`SecureWindowEffect`、`paperOnly = true`、`NoteOverflowMenu(secure = true)`）保持不变。
+- **验证与合入**：由 Codex (`gpt-6.3-astra`) 实现并经主控复核，净减少 79 行重复代码；全模块 JVM 单测（166 项）、`:app:compileDebugAndroidTestKotlin`、`:app:lintVitalGlassLab`、`:app:assembleGlassLab` 全绿后并入 `main`。

@@ -37,6 +37,7 @@ import com.timetrace.core.ui.theme.LocalBottomBarInset
 import com.timetrace.core.ui.theme.LocalThemeAccent
 import com.timetrace.core.ui.theme.backdropSource
 import com.timetrace.core.ui.theme.rememberBackdropState
+import com.timetrace.core.ui.theme.tierPaper
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
@@ -65,7 +66,11 @@ fun FolderManagerScreen(repository: FolderRepository, onBack: () -> Unit, onSele
                 title = { Text("文件夹") },
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回") } },
                 actions = if (!selecting) null else ({
-                    Text("已选 ${selectedIds.size}", style = MaterialTheme.typography.labelMedium)
+                    Text(
+                        "已选 ${selectedIds.size}",
+                        style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier.padding(start = 16.dp, end = 4.dp)
+                    )
                     IconButton(onClick = { selectedIds = emptySet() }) { Icon(Icons.Outlined.Close, contentDescription = "退出多选") }
                 }),
                 colors = appTopBarColors()
@@ -81,11 +86,11 @@ fun FolderManagerScreen(repository: FolderRepository, onBack: () -> Unit, onSele
     ) { padding ->
         Box(Modifier.fillMaxSize()) {
             if (folders.isEmpty()) {
-                Box(Modifier.fillMaxSize().backdropSource(backdrop), contentAlignment = Alignment.Center) {
+                Box(Modifier.fillMaxSize().backdropSource(backdrop).tierPaper(), contentAlignment = Alignment.Center) {
                     com.timetrace.core.ui.components.EmptyState(Icons.Outlined.Folder, "还没有文件夹")
                 }
             } else {
-                Box(Modifier.fillMaxSize().backdropSource(backdrop)) {
+                Box(Modifier.fillMaxSize().backdropSource(backdrop).tierPaper()) {
                     LazyColumn(
                         Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(top = padding.calculateTopPadding() + 6.dp, bottom = 12.dp + LocalBottomBarInset.current + selectionBottomSpace)

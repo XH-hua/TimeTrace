@@ -55,6 +55,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.timetrace.core.ui.theme.BackdropState
+import com.timetrace.core.ui.theme.KyantGlassRole
 import com.timetrace.core.ui.theme.LocalMotion
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -194,6 +195,7 @@ internal fun NoteKeyboardToolbar(
                     .width(width)
                     .height(CircleSize),
                 liveBackdrop = liveBackdrop,
+                role = KyantGlassRole.FLOATING_BUTTON,
             ) {
                 if (!expanded) {
                     Box(
@@ -315,7 +317,10 @@ private fun ToolSlot(
     Box(
         modifier = Modifier
             .width(slotWidth).height(SlotSize)
-            .then(if (active) Modifier.background(MaterialTheme.colorScheme.primaryContainer, CircleShape) else Modifier)
+            .then(
+                if (active) Modifier.background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f), CircleShape)
+                else Modifier
+            )
             .combinedClickable(
                 onLongClick = onLongClick,
                 onLongClickLabel = if (onLongClick != null) "选择列表类型" else null,

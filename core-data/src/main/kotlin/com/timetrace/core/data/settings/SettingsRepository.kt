@@ -58,6 +58,7 @@ class SettingsRepository(
                 ?: defaults.noteLayout,
             bottomGlassClarity = BottomGlassClarity.fromPreference(prefs[KEY_BOTTOM_GLASS_CLARITY]),
             floatingBarMode = FloatingBarMode.fromPreference(prefs[KEY_FLOATING_BAR_MODE]),
+            folderBarAutoCollapse = prefs[KEY_FOLDER_BAR_AUTO_COLLAPSE] ?: true,
             fabStyle = prefs[KEY_FAB_STYLE]?.let { runCatching { FabStyle.valueOf(it) }.getOrNull() }
                 ?: defaults.fabStyle,
             noteBodyLayout = NoteBodyLayout.fromStored(prefs[KEY_NOTE_BODY_LAYOUT]),
@@ -135,6 +136,7 @@ class SettingsRepository(
     suspend fun setBottomGlassClarity(clarity: BottomGlassClarity) = put(KEY_BOTTOM_GLASS_CLARITY, clarity.name)
 
     suspend fun setFloatingBarMode(mode: FloatingBarMode) = put(KEY_FLOATING_BAR_MODE, mode.name)
+    suspend fun setFolderBarAutoCollapse(enabled: Boolean) = put(KEY_FOLDER_BAR_AUTO_COLLAPSE, enabled)
 
     suspend fun setFabStyle(style: FabStyle) = put(KEY_FAB_STYLE, style.name)
 
@@ -277,6 +279,7 @@ class SettingsRepository(
         /** 0.9.6: 设置 · 样式 → 悬浮按钮样式（默认 / 液态玻璃）。 */
         val KEY_BOTTOM_GLASS_CLARITY = stringPreferencesKey("bottom_glass_clarity")
         val KEY_FLOATING_BAR_MODE = stringPreferencesKey("floating_bar_mode")
+        val KEY_FOLDER_BAR_AUTO_COLLAPSE = booleanPreferencesKey("folder_bar_auto_collapse")
         val KEY_FAB_STYLE = stringPreferencesKey("fab_style")
         val KEY_SEARCH_HISTORY = stringPreferencesKey("search_history_v1")
         val KEY_NOTE_BODY_LAYOUT = stringPreferencesKey("note_body_layout")
