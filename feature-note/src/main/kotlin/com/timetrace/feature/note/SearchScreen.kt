@@ -62,6 +62,7 @@ import com.timetrace.core.ui.components.HighlightedText
 import com.timetrace.core.ui.components.SectionHeader
 import com.timetrace.core.ui.components.TagChip
 import com.timetrace.core.ui.components.appTopBarColors
+import com.timetrace.core.ui.theme.LocalThemeAccent
 import com.timetrace.core.ui.theme.LocalVisualSpec
 import com.timetrace.core.ui.theme.VisualStyle
 import com.timetrace.core.ui.util.rememberViewModel
@@ -107,6 +108,7 @@ fun SearchScreen(
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                             keyboardActions = KeyboardActions(onSearch = { viewModel.commitQuery() }),
                             colors = TextFieldDefaults.colors(
+                                cursorColor = LocalThemeAccent.current,
                                 focusedContainerColor = Color.Transparent,
                                 unfocusedContainerColor = Color.Transparent,
                                 focusedIndicatorColor = Color.Transparent,
@@ -245,15 +247,24 @@ fun SearchScreen(
                                         .padding(horizontal = 16.dp, vertical = 10.dp)
                                 ) {
                                     HighlightedText(
-                                        text = note.displayTitle,
-                                        query = query,
+                                        text = notePreviewTitle(note),
+                                        query = trimmedQuery,
                                         style = MaterialTheme.typography.bodyLarge,
                                         maxLines = 1
                                     )
-                                    if (note.summary.isNotBlank()) {
+                                    val summary = remember(note, trimmedQuery) {
+                                        val match = if (trimmedQuery.isEmpty()) null else {
+                                            note.content.lineSequence()
+                                                .filter { it.contains(trimmedQuery, ignoreCase = true) }
+                                                .mapNotNull(::formatPreviewLine)
+                                                .firstOrNull()
+                                        }
+                                        match ?: notePreviewSummary(note, firstLineAsTitle = false)
+                                    }
+                                    if (summary.isNotBlank()) {
                                         HighlightedText(
-                                            text = note.summary,
-                                            query = query,
+                                            text = summary,
+                                            query = trimmedQuery,
                                             style = MaterialTheme.typography.bodySmall,
                                             maxLines = 2
                                         )

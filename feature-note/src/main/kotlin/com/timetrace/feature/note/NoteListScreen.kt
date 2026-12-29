@@ -78,6 +78,8 @@ import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.IntOffset
 import com.timetrace.core.ui.components.AccentAssistChip
+import com.timetrace.core.ui.components.AccentTextButton
+import com.timetrace.core.ui.components.accentTextFieldColors
 import com.timetrace.core.ui.components.FloatingSelectedPill
 import com.timetrace.core.ui.components.rememberAppHaptics
 import kotlinx.coroutines.launch
@@ -95,7 +97,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import com.timetrace.core.ui.components.AppSnackbarHost
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -681,16 +682,22 @@ fun NoteListScreen(
             onDismissRequest = { renameTarget = null },
             title = { Text("重命名便签") },
             text = {
-                OutlinedTextField(value = renameText, onValueChange = { renameText = it }, singleLine = true, label = { Text("便签名称") })
+                OutlinedTextField(
+                    value = renameText,
+                    onValueChange = { renameText = it },
+                    singleLine = true,
+                    label = { Text("便签名称") },
+                    colors = accentTextFieldColors()
+                )
             },
             confirmButton = {
-                TextButton(onClick = {
+                AccentTextButton(onClick = {
                     viewModel.renameNote(note.id, renameText)
                     renameTarget = null
                     selectedNoteIds = emptySet()
                 }, enabled = renameText.isNotBlank()) { Text("保存") }
             },
-            dismissButton = { TextButton(onClick = { renameTarget = null }) { Text("取消") } }
+            dismissButton = { AccentTextButton(onClick = { renameTarget = null }) { Text("取消") } }
         )
     }
 
@@ -972,13 +979,14 @@ fun FolderNameDialog(
                 value = value,
                 onValueChange = { value = it },
                 label = { Text("文件夹名") },
+                colors = accentTextFieldColors(),
                 singleLine = true
             )
         },
         confirmButton = {
-            TextButton(onClick = { onConfirm(value); onDismiss() }) { Text("保存") }
+            AccentTextButton(onClick = { onConfirm(value); onDismiss() }) { Text("保存") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } }
+        dismissButton = { AccentTextButton(onClick = onDismiss) { Text("取消") } }
     )
 }
 

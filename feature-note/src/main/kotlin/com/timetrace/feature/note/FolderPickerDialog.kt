@@ -16,12 +16,14 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.timetrace.core.data.model.Folder
+import com.timetrace.core.ui.components.AccentTextButton
+import com.timetrace.core.ui.theme.LocalThemeAccent
 
 /**
  * 「移动到文件夹」picker shared by the memo list and the editor.
@@ -65,7 +67,7 @@ internal fun FolderPickerDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("关闭") }
+            AccentTextButton(onClick = onDismiss) { Text("关闭") }
         }
     )
 }
@@ -80,9 +82,18 @@ private fun FolderOptionRow(label: String, selected: Boolean, onClick: () -> Uni
             .padding(vertical = 12.dp, horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(text = label, modifier = Modifier.weight(1f))
+        Text(
+            text = label,
+            modifier = Modifier.weight(1f),
+            color = if (selected) LocalThemeAccent.current else Color.Unspecified
+        )
         if (selected) {
-            Icon(Icons.Outlined.Check, contentDescription = "当前", modifier = Modifier.size(16.dp))
+            Icon(
+                Icons.Outlined.Check,
+                contentDescription = "当前",
+                modifier = Modifier.size(16.dp),
+                tint = LocalThemeAccent.current
+            )
         }
     }
 }

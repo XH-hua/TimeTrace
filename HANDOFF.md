@@ -3716,3 +3716,18 @@ API 36 的 1.6 倍字号复测显示，仅缩短编辑框仍会因为末尾留�
   - 抽离 `GlassSegmentedSwitch`，统一隐私页（备忘 / 回收站）与搜索页（全部 / 备忘 / 待办）在液态玻璃下的同心滑动玻璃指示器与轻触觉反馈。
 - **二级页面细节对齐**：`ArchiveScreen` 升级为同族圆角卡片；`SearchScreen` 液态标签改为无边框同心丸、搜索历史改为整行可点并接入 `AccentTextButton`；`PrivacyScreen` 创建/解锁/恢复码面板接入 `AccentButton` / `AccentTextButton` / `accentTextFieldColors()`，玻璃栏内搜索框改为轻透底色，隐私安全边界（`SecureWindowEffect`、`paperOnly = true`、`NoteOverflowMenu(secure = true)`）保持不变。
 - **验证与合入**：由 Codex (`gpt-6.3-astra`) 实现并经主控复核，净减少 79 行重复代码；全模块 JVM 单测（166 项）、`:app:compileDebugAndroidTestKotlin`、`:app:lintVitalGlassLab`、`:app:assembleGlassLab` 全绿后并入 `main`。
+
+---
+
+## §85 隐私空便签修复、全线多选与卡片/弹窗视觉收口（`dev`）
+
+日期：2026-12-30
+
+- **隐私编辑器空便签懒落库**：`Routes.privateEditor(noteId: String? = null)` 与 `MainActivity` 路由支持可空 `noteId`；`PrivateEditorViewModel.load(null)` 仅在内存初始化草稿，`emptyDraft()` 守卫确保空便签退出、`onStop`、仅改颜色/置顶或点删除均不落库、不进回收站；输入实际内容后加密写入。新增 `RoutesTest` 2 条与 `EditorModelTest` 5 条单测。
+- **隐私页、普通回收站与归档页长按多选**：
+  - `NoteDao` / `PrivateNoteRepository` 新增 `isPrivate = 1` 限定的 `setPinned` / `setFolder`；`PrivacyScreen` 移除长按旧弹窗，接入与主列表一致的多选模式、顶部 `"已选 N"` + 单选安全玻璃菜单（含取消私密确认）与底部液态玻璃 `SelectionActionBar`，回收站更多菜单新增底部独立玻璃胶囊「清空回收站」。
+  - `NoteTrashScreen` 与 `ArchiveScreen` 同步接入长按多选、顶部 `"已选 N"` 及底部 `SelectionActionBar`（回收站：批量恢复/彻底删除；归档：批量取消归档/移入回收站）。
+- **卡片、搜索与弹窗视觉收口**：
+  - `NoteSharedUi.kt` 抽离 `NotePreviewRow`，让隐私回收站、普通回收站、归档页统一复用 `NoteCard` 的 `panelShape()`、`panelColor(elevated = true)`、微弱强调色底染与细描边、颜色条、`notePreviewTitle` / `notePreviewSummary`（`☐`/`☑`/`•`）及横排克制线型操作按钮。
+  - `SearchScreen` 接入 `LocalThemeAccent` 光标与格式化命中行摘要；`ConfirmDialog`、`FolderPickerDialog`、`FolderNameDialog` 及便签重命名弹窗统一接入 `AccentTextButton`、`accentTextFieldColors()` 与 `LocalThemeAccent`。
+- **验证**：由多路 Codex (`gpt-6.3-astra`) 并行实现、主控复核；5 个模块 197 项 JVM 单测、`:app:compileDebugAndroidTestKotlin`、`:app:lintVitalGlassLab`、`:app:assembleGlassLab` 全绿，底栏与 FAB 冻结红线未触碰。

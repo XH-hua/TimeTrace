@@ -161,6 +161,12 @@ interface NoteDao {
     @Query("SELECT COUNT(*) FROM notes WHERE isPrivate = 1 AND isDeleted = 0")
     fun observePrivateCount(): Flow<Int>
 
+    @Query("UPDATE notes SET isPinned = :pinned, updatedAt = :now, isDirty = 1 WHERE id = :id AND isPrivate = 1")
+    suspend fun setPrivatePinned(id: String, pinned: Boolean, now: Long)
+
+    @Query("UPDATE notes SET folderId = :folderId, updatedAt = :now, isDirty = 1 WHERE id = :id AND isPrivate = 1")
+    suspend fun setPrivateFolder(id: String, folderId: String?, now: Long)
+
     /** Flips a row's private flag; the caller passes already encrypted/plaintext content. */
     @Query("UPDATE notes SET isPrivate = :isPrivate, title = :title, content = :content, updatedAt = :now, isDirty = 1, lastSyncedAt = NULL, remoteEtag = NULL WHERE id = :id AND isPrivate != :isPrivate")
     suspend fun setPrivate(id: String, isPrivate: Boolean, title: String, content: String, now: Long): Int

@@ -45,5 +45,5 @@ object Routes {
         else "$TODO_EDITOR?$ARG_TODO_ID=$todoId&$ARG_DATE=$date"
 
     /** 私密备忘沿用 [ARG_NOTE_ID]: it is the same identity, just a different page. */
-    fun privateEditor(noteId: String) = "$PRIVATE_EDITOR?$ARG_NOTE_ID=$noteId"
+    fun privateEditor(noteId: String? = null) = if (noteId == null) PRIVATE_EDITOR else "$PRIVATE_EDITOR?$ARG_NOTE_ID=$noteId"
 }

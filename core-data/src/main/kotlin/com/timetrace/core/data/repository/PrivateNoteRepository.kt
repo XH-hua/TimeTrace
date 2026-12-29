@@ -126,6 +126,18 @@ class PrivateNoteRepository(
         return { noteDao.upsert(sealedRow) }
     }
 
+    suspend fun setPinned(id: String, pinned: Boolean) {
+        if (vault.state.value.status == VaultStatus.Unlocked) {
+            noteDao.setPrivatePinned(id, pinned, System.currentTimeMillis())
+        }
+    }
+
+    suspend fun setFolder(id: String, folderId: String?) {
+        if (vault.state.value.status == VaultStatus.Unlocked) {
+            noteDao.setPrivateFolder(id, folderId, System.currentTimeMillis())
+        }
+    }
+
     suspend fun moveToTrash(id: String) = noteDao.softDeletePrivate(id, System.currentTimeMillis())
 
     suspend fun restore(id: String) = noteDao.restorePrivate(id, System.currentTimeMillis())

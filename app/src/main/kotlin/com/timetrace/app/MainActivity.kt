@@ -785,16 +785,24 @@ private fun AppShell(
                         settingsRepository = container.settings,
                         folderRepository = container.folders,
                         onOpenNote = { id -> navController.navigate(Routes.privateEditor(id)) },
+                        onCreateNote = { navController.navigate(Routes.privateEditor(null)) },
                         onBack = { navController.popBackStack() }
                     )
                 }
 
-                composable("${Routes.PRIVATE_EDITOR}?${Routes.ARG_NOTE_ID}={${Routes.ARG_NOTE_ID}}") { entry ->
+                composable(
+                    "${Routes.PRIVATE_EDITOR}?${Routes.ARG_NOTE_ID}={${Routes.ARG_NOTE_ID}}",
+                    arguments = listOf(navArgument(Routes.ARG_NOTE_ID) {
+                        type = NavType.StringType
+                        nullable = true
+                        defaultValue = null
+                    })
+                ) { entry ->
                     PrivateEditorScreen(
                         privateNotes = container.privateNotes,
                         folderRepository = container.folders,
                         settingsRepository = container.settings,
-                        noteId = entry.arguments?.getString(Routes.ARG_NOTE_ID).orEmpty(),
+                        noteId = entry.arguments?.getString(Routes.ARG_NOTE_ID),
                         onBack = { navController.popBackStack() }
                     )
                 }

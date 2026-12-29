@@ -2,15 +2,21 @@ package com.timetrace.feature.note
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -29,9 +35,9 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.DeleteForever
 import androidx.compose.material.icons.outlined.RestoreFromTrash
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -44,6 +50,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
@@ -54,9 +61,13 @@ import com.timetrace.core.data.util.TimeUtils
 import com.timetrace.core.ui.components.FloatingSelectedPill
 import com.timetrace.core.ui.components.rememberAppHaptics
 import com.timetrace.core.ui.theme.LocalMotion
+import com.timetrace.core.ui.theme.LocalThemeAccent
 import com.timetrace.core.ui.theme.LocalVisualSpec
 import com.timetrace.core.ui.theme.MotionDurations
+import com.timetrace.core.ui.theme.NoteColorMarks
 import com.timetrace.core.ui.theme.VisualStyle
+import com.timetrace.core.ui.theme.panelColor
+import com.timetrace.core.ui.theme.panelShape
 
 @Composable
 internal fun NoteCollection(
@@ -157,66 +168,99 @@ internal fun NoteTrashRow(
     note: Note,
     onRestore: () -> Unit,
     onDeleteForever: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    firstLineAsTitle: Boolean = false,
+    selected: Boolean = false,
+    selectionMode: Boolean = false,
+    onClick: () -> Unit = {},
+    onLongClick: () -> Unit = {}
 ) {
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        tonalElevation = 0.dp
-    ) {
-        Row(
-            modifier = Modifier.padding(start = 16.dp, end = 10.dp, top = 14.dp, bottom = 14.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = note.displayTitle,
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (note.summary.isNotBlank()) {
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = note.summary,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = note.deletedAt?.let { "删除于 " + TimeUtils.formatRelative(it) } ?: "",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+    NotePreviewRow(
+        note = note,
+        modifier = modifier,
+        timestamp = note.deletedAt?.let { "删除于 " + TimeUtils.formatRelative(it) }.orEmpty(),
+        firstLineAsTitle = firstLineAsTitle,
+        selected = selected,
+        onClick = onClick,
+        onLongClick = onLongClick
+    ) { accent ->
+        if (selectionMode) {
+            if (selected) Icon(Icons.Outlined.CheckCircle, contentDescription = "已选中", tint = accent)
+        } else {
+            IconButton(onClick = onRestore) {
+                Icon(Icons.Outlined.RestoreFromTrash, contentDescription = "恢复", tint = accent)
             }
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                FilledTonalIconButton(
-                    onClick = onRestore,
-                    modifier = Modifier.size(42.dp)
-                ) {
-                    Icon(Icons.Outlined.RestoreFromTrash, contentDescription = "恢复")
-                }
-                Spacer(Modifier.height(4.dp))
-                IconButton(
-                    onClick = onDeleteForever,
-                    modifier = Modifier
-                        .size(42.dp)
-                        .background(MaterialTheme.colorScheme.errorContainer, CircleShape)
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.DeleteForever,
-                        contentDescription = "彻底删除",
-                        tint = MaterialTheme.colorScheme.onErrorContainer
-                    )
-                }
+            IconButton(onClick = onDeleteForever) {
+                Icon(Icons.Outlined.DeleteForever, contentDescription = "彻底删除", tint = MaterialTheme.colorScheme.error)
             }
         }
     }
 }
+
+@Composable
+internal fun NotePreviewRow(
+    note: Note,
+    timestamp: String,
+    modifier: Modifier = Modifier,
+    firstLineAsTitle: Boolean = false,
+    selected: Boolean = false,
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
+    actions: @Composable (Color) -> Unit
+) {
+    val shape = panelShape()
+    val accent = LocalThemeAccent.current
+    val cardBase = panelColor(elevated = true)
+    val cardColor = accent.copy(alpha = if (selected) 0.15f else 0.045f).compositeOver(cardBase)
+    val summary = notePreviewSummary(note, firstLineAsTitle)
+    Surface(
+        modifier = modifier.fillMaxWidth().clip(shape)
+            .border(if (selected) 2.dp else 1.dp, accent.copy(alpha = if (selected) 0.85f else 0.08f), shape)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+        shape = shape,
+        color = cardColor,
+        tonalElevation = 0.dp
+    ) {
+        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                if (note.color.ordinal != 0) {
+                    val mark = NoteColorMarks.getOrElse(note.color.ordinal) { NoteColorMarks.first() }
+                    Box(Modifier.width(28.dp).height(3.dp).clip(RoundedCornerShape(2.dp)).background(mark))
+                    Spacer(Modifier.height(8.dp))
+                }
+                Text(
+                    notePreviewTitle(note),
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (summary.isNotBlank()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        summary,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(timestamp, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            actions(accent)
+        }
+    }
+}
+
+internal fun trashSelectionActions(onRestore: () -> Unit, onDelete: () -> Unit) = listOf(
+    SelectionAction("恢复", Icons.Outlined.RestoreFromTrash, onClick = onRestore),
+    SelectionAction("彻底删除", Icons.Outlined.DeleteForever, destructive = true, onClick = onDelete)
+)
+
+@Composable
+internal fun selectionBarReserve() = 88.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
+internal fun Set<String>.toggleNote(id: String) = if (id in this) this - id else this + id
 
 internal data class SegmentedOption<T>(val value: T, val label: String, val icon: ImageVector? = null)
 

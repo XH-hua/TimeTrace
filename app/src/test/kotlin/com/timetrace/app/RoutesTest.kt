@@ -9,6 +9,16 @@ import org.junit.Test
  * case that used to lose its folder, so pin the URL shapes down here.
  */
 class RoutesTest {
+    @Test
+    fun newPrivateMemoHasNoArguments() {
+        assertEquals("private_editor", Routes.privateEditor(null))
+    }
+
+    @Test
+    fun existingPrivateMemoCarriesItsId() {
+        assertEquals("private_editor?noteId=note-1", Routes.privateEditor("note-1"))
+    }
+
 
     @Test
     fun newMemoUnderAFolderCarriesTheFolderId() {
