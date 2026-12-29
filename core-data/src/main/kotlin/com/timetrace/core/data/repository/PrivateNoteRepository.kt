@@ -107,14 +107,22 @@ class PrivateNoteRepository(
 
     /** Autosave for the private editor. Returns false when locked, so the UI can re-prompt. */
     suspend fun save(note: Note): Boolean {
-        val key = key() ?: return false
-        val existing = noteDao.findById(note.id)
-        val entity = note.copy(updatedAt = System.currentTimeMillis()).toEntity()
-        // Keep the row's sync bookkeeping fields: a private memo never syncs, but a row
-        // that was made private after having synced must still be recognisable as itself.
-        val merged = if (existing != null) entity.copy(remoteEtag = existing.remoteEtag, lastSyncedAt = existing.lastSyncedAt) else entity
-        noteDao.upsert(merged.encrypted(key))
+        val write = prepareSave(note) ?: return false
+        write()
         return true
+    }
+
+    val unlocked: Flow<Boolean> = vault.state.map { it.status == VaultStatus.Unlocked }
+
+    /** Only ciphertext crosses the queue boundary when ON_STOP locks the vault. */
+    fun prepareSave(note: Note): (suspend () -> Unit)? {
+        val key = key() ?: return null
+        val sealedRow = try {
+            note.copy(updatedAt = System.currentTimeMillis()).toEntity().encrypted(key)
+        } finally {
+            key.fill(0)
+        }
+        return { noteDao.upsert(sealedRow) }
     }
 
     suspend fun moveToTrash(id: String) = noteDao.softDelete(id, System.currentTimeMillis())

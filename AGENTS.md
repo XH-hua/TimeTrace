@@ -1,24 +1,24 @@
 # AGENTS.md — 时迹 TimeTrace 接手须知
 
 > **唯一入口**：当前版本、命令、坑、待办、发布流程都只在这里维护。历史与"为什么"去 [HANDOFF.md](HANDOFF.md)（只追加、不重写旧节）；使用者视角看 [README.md](README.md)；原始需求快照在 [docs/时迹-开发文档.md](docs/时迹-开发文档.md)。
-> 最后核对：2026-12-21（v0.9.9.4，修复阶段）。
+> 最后核对：2026-12-29（dev 编辑器试用，正式版仍为 v0.9.9.4）。
 
 ## 1. 项目一句话
 
 「时迹 TimeTrace」：本地优先的个人效率 Android App（备忘录 + 待办 + 专注番茄钟 + 统计热力图 + 坚果云手动同步），Kotlin + Jetpack Compose，8 个 Gradle 模块，minSdk 26 / compileSdk & targetSdk 36。
 
-## 2. 当前状态（核对 2026-12-21）
+## 2. 当前状态（核对 2026-12-29）
 
 | 项 | 值 |
 |---|---|
 | 版本 | **v0.9.9.4**（versionCode 51，修复阶段），产物 `dist/TimeTrace-0.9.9.4-glass-nav.apk`，**2,407,803 B（2.30 MiB）** |
 | 工具链 | Gradle 9.4.1 / AGP 9.2.1 / Kotlin 2.2.10 / KSP 2.2.10-2.0.2 / Compose BOM 2026.02.01 / JDK 25 |
-| 代码规模 | 主源码 116 个 `.kt` / 约 22,000 行；JVM 测试 23 文件 / 约 1,300 行；设备端 7 文件 / 约 700 行；共 8 个模块 |
-| 测试 | **117 个 JVM 单测和 16 条设备端测试**通过。底栏阈值、RTL、越界取消、偏好恢复与专注状态新增回归测试。设备验收见 HANDOFF §69 |
+| 代码规模 | dev 主源码 129 个 Kotlin 文件，JVM 测试 33 文件，设备端测试 8 文件，8 个模块 |
+| 测试 | 编辑器整合验证通过 141 个 JVM 测试（feature-note 47、core-data 79、app 15）。本轮未跑设备测试。正式版验收见 HANDOFF §69 |
 | 签名 | `keystore/timetrace-release.jks`（**必须另行备份**；丢失后无法覆盖安装） |
 | git | `C:\usedata\Git\cmd\git.exe`（不在 PATH）；每个功能一个提交，文档随代码同一提交 |
 
-**编辑器试用（`codex/note-editor`）**　`:app:assembleEditorPreview` 生成调试签名的「时迹·试用」（`.editorpreview`，版本 51），继承 GlassLab 优化。构建、覆盖安装与同设备切页数据见 [普通备忘录试用包](docs/普通备忘录试用包.md) 和 HANDOFF §70。
+**编辑器试用（唯一测试开发分支 `dev`，基线 `795287e`）**　唯一优化测试版为 `:app:assembleGlassLab`（`com.timetrace.app.glasslab`，继承正式版 R8 与资源压缩，debug 签名）。产物 `app/build/outputs/apk/glassLab/app-glassLab.apk`（2,489,740 B，2.37 MiB）。旧编辑器试用包与 GlassLab 包名不同，数据不互通。见 [试用说明](docs/普通备忘录试用包.md) 和 HANDOFF §80。
 
 > **0.9.0 的主题是隐私备忘录**（方案 A：字段级加密 + 口令派生密钥）：`notes.isPrivate`（库 v3）+ vault（口令/恢复码/指纹三层包裹）+ 隐私页与私密编辑器 + 备份 v2 的 `vault` 段。设计稿 `docs/时迹-隐私加密方案.md`（§6 三个决策已拍板、§8 是实现记录）。实现前必须先读它，别在 UI 层做加密。
 
@@ -56,6 +56,9 @@ feature-sync   坚果云 WebDAV 手动同步（SyncRepository + WebDavClient）�
 ## 4. 构建 / 测试 / 安装
 
 ```powershell
+# dev 编辑器单测与唯一优化试用包
+.\tools\build.ps1 -Tasks ':feature-note:testDebugUnitTest',':core-data:testDebugUnitTest',':app:testDebugUnitTest',':app:assembleGlassLab'
+
 # tools\build.ps1 已内置 JAVA_HOME / ANDROID_HOME，并会把 Gradle 退出码传出来
 .\tools\build.ps1 -Tasks ':app:assembleDebug'
 .\tools\build.ps1 -Tasks ':app:assembleRelease'
@@ -216,7 +219,7 @@ HANDOFF 关键节：§5 设计决定｜§6 坑｜§18 设备端测试｜§26/§2
 
 ## 9. 发布流程
 
-**Git 开发流程（用户确认）**：不在主分支直接开发新功能。从已经验证的合适基线建立独立功能分支/工作树，小步提交，代码和相关验收记录同提交；先构建独立试用包并运行对应测试，交给用户验收。只有验收确认后才合并主分支，按版本记录变更、更新文档并酌情打标签。未验收不得合并或覆盖既有正式包、分支和数据。
+**Git 开发流程（用户确认）**：不在主分支直接开发新功能。测试开发统一在 `dev` 分支进行，小步提交，代码和相关验收记录同提交；先构建独立试用包并运行对应测试，交给用户验收。只有验收确认后才合并主分支，按版本记录变更、更新文档并酌情打标签。未验收不得合并或覆盖既有正式包、分支和数据。
 
 
 1. 改 `app/build.gradle.kts` 的 `versionCode` / `versionName`（唯一出处）。
@@ -240,4 +243,4 @@ HANDOFF 关键节：§5 设计决定｜§6 坑｜§18 设备端测试｜§26/§2
 - 不要在 HANDOFF 中间插新节、不要"顺手重写"旧节；勘误用 ⚠️ 行首标注。
 - 不要把测试数/APK 体积同时写进 README 和 HANDOFF；数字只维护在本文件。
 
-- 编辑器第七轮：普通可编辑正文有焦点、IME 可见时才显示键盘工具栏；预览版保留既有优化构建/独立 APK。六位胶囊的格式按钮 Aa、高亮、加粗、删除线为禁用占位，列表和日期/时间为纯文本操作；选区及组合输入仍交给原 TextField/撤销机制，任何格式持久化及转待办均不在本轮新增。清单支持当前项经⋮切换，以及已进入正文编辑、键盘可见时观察短按实际方框字符（不消费指针事件）；真实设备选字、滚动和 IME 待验证。
+- 编辑器阶段 1 + 2（D3–D12）沿用透明顶栏、独立悬浮胶囊与 NoteOverflowMenu。EditorCore 共用正文录制层，液态玻璃底栏双胶囊叠加，水滴工具栏只保留三合一列表与分割线。连续正文、单级列表项和分割线按块编辑，全文仍保存 Markdown。私密编辑器禁止标签、转待办及明文阅读位置和只读偏好，离开前由仓库先加密再排队写入。
