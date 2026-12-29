@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.requiredSize
@@ -37,11 +36,9 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
@@ -90,7 +87,7 @@ fun LiquidGlassBottomBar(
     modifier: Modifier = Modifier
 ) {
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val haptics = LocalHapticFeedback.current
+    val haptics = rememberAppHaptics()
     val motion = LocalMotion.current
     val selectedIndex = items.indexOfFirst { it.selected }.coerceAtLeast(0)
     val count = items.size
@@ -121,6 +118,9 @@ fun LiquidGlassBottomBar(
         motion.tween(MotionDurations.FAST), label = "tabStretch"
     )
     val height = (64f - 12f * compactProgress).dp
+    val labelHeight = with(androidx.compose.ui.platform.LocalDensity.current) {
+        MaterialTheme.typography.labelSmall.lineHeight.toDp().coerceIn(16.dp, 32.dp)
+    }
 
     BoxWithConstraints(modifier.height(height)) {
         val itemWidth = maxWidth / count
@@ -190,7 +190,7 @@ fun LiquidGlassBottomBar(
                                 dragSlot = snapped + (distance * 0.16f).coerceIn(-4.dp.toPx() / stride, 4.dp.toPx() / stride)
                                 val tick = bounded.roundToInt()
                                 if (tick != lastCenter && intensity > 0f && change.uptimeMillis - lastTick >= MotionDurations.FAST) {
-                                    haptics.performHapticFeedback(HapticFeedbackType.SegmentFrequentTick)
+                                    haptics.tick()
                                     lastTick = change.uptimeMillis
                                 }
                                 lastCenter = tick
@@ -239,7 +239,7 @@ fun LiquidGlassBottomBar(
                 ) {
                     Icon(item.icon, contentDescription = item.label, tint = tint, modifier = Modifier.size(24.dp))
                     if (compactProgress < 1f) {
-                        Box(Modifier.height(16.dp * (1f - compactProgress)), contentAlignment = Alignment.Center) {
+                        Box(Modifier.height(labelHeight * (1f - compactProgress)), contentAlignment = Alignment.Center) {
                             Text(item.label, Modifier.alpha(1f - compactProgress), color = tint,
                                 maxLines = 1, style = MaterialTheme.typography.labelSmall)
                         }

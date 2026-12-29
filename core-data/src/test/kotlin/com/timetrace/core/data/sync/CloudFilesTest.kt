@@ -15,7 +15,9 @@ class CloudFilesTest {
         val missing = """{"format":"timetrace-sync","version":1,"kind":"notes"}"""
         val wrongType = empty.replace("[]", "{}")
         val wrongVersion = empty.replace("version\": 1", "version\": 2")
-        for (file in listOf(duplicate, missing, wrongType, wrongVersion)) {
+        val badFlag = CloudFiles.encode("notes", listOf("""{"id":"x","isPrivate":"true"}"""), 0)
+        assertEquals(1, CloudFiles.decode(CloudFiles.encode("notes", listOf(row), 0), "notes").size)
+        for (file in listOf(duplicate, missing, wrongType, wrongVersion, badFlag)) {
             assertThrows(JsonParseException::class.java) { CloudFiles.decode(file, "notes") }
         }
         assertThrows(JsonParseException::class.java) { CloudFiles.decode(empty, "todos") }

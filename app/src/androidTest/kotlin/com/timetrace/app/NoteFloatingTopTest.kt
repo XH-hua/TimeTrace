@@ -35,13 +35,11 @@ class NoteFloatingTopTest {
                 TimeTraceTheme(dynamicColor = false) {
                     NoteEditorScreen(
                         noteRepository = graph.notes,
-                        todoRepository = graph.todos,
                         tagRepository = graph.tags,
                         folderRepository = graph.folders,
                         settingsRepository = graph.settings,
                         noteId = id,
                         onBack = { returned.set(true) },
-                        onTodoCreated = {}
                     )
                 }
             }
@@ -61,6 +59,7 @@ class NoteFloatingTopTest {
             assertTrue(palette.fetchSemanticsNode().boundsInRoot.right < more.fetchSemanticsNode().boundsInRoot.left)
             up.performClick()
             more.performClick()
+            compose.onNodeWithText("转为待办").assertDoesNotExist()
             compose.onNodeWithText("锁定为只读").assertIsDisplayed().performClick()
             more.performClick()
             compose.waitUntil(5_000) {

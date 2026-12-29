@@ -17,9 +17,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.debounce
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -85,7 +86,9 @@ internal class PrivateEditorViewModel(
 
     /** The row as loaded, used as the base for every save so metadata is not invented here. */
     private var note: Note? = null
-    private var baseline = Draft("", "")
+    // Only revisions, never a plaintext draft, may wait in the debounce or write queue.
+    private val revision = MutableStateFlow(0L)
+    private var persistedRevision = 0L
     private var loading = false
     private var clearSaveFeedback: Job? = null
 
@@ -101,7 +104,10 @@ internal class PrivateEditorViewModel(
         _title.value = ""
         _content.value = ""
         note = null
-        baseline = Draft("", "")
+        _folderId.value = null
+        _color.value = NoteColor.NONE
+        _isPinned.value = false
+        _isArchived.value = false
     }
 
     init {
@@ -112,20 +118,8 @@ internal class PrivateEditorViewModel(
             folderList.collect { _folders.value = it }
         }
 
-        // Same 600 ms settle the public editor uses; the baseline keeps the load itself from
-        // counting as an edit (combine() emits as soon as the fields are populated).
         viewModelScope.launch {
-            combine(_title, _content) { title, content -> Draft(title, content) }
-                .distinctUntilChanged()
-                .debounce(600)
-                .collect { draft ->
-                    if (_loadState.value == LoadState.READY &&
-                        !_locked.value &&
-                        draft != baseline
-                    ) {
-                        persistAll()
-                    }
-                }
+            revision.debounce(600).collect { if (canEdit() && it != persistedRevision) persistAll() }
         }
     }
 
@@ -141,10 +135,7 @@ internal class PrivateEditorViewModel(
             if (_locked.value || loaded == null) {
                 _loadState.value = LoadState.UNAVAILABLE
             } else {
-                note = loaded
-                // Baseline before the fields: the debounce then compares against exactly what
-                // was loaded and writes nothing until the user actually edits.
-                baseline = Draft(loaded.title, loaded.content)
+                note = loaded.copy(title = "", content = "", tags = emptyList())
                 _title.value = loaded.title
                 _content.value = loaded.content
                 _isPinned.value = loaded.isPinned
@@ -160,11 +151,17 @@ internal class PrivateEditorViewModel(
     }
 
     override fun onTitleChange(value: String) {
-        if (canEdit()) _title.value = value
+        if (canEdit() && value != _title.value) {
+            _title.value = value
+            revision.value++
+        }
     }
 
     override fun onContentChange(value: String) {
-        if (canEdit()) _content.value = value
+        if (canEdit() && value != _content.value) {
+            _content.value = value
+            revision.value++
+        }
     }
 
     /** 置顶 — an immediate write so closing the editor right after the tap keeps it. */
@@ -218,58 +215,70 @@ internal class PrivateEditorViewModel(
 
     private fun canEdit() = !closed && _loadState.value == LoadState.READY && !_locked.value
 
-    override fun flush(onSaved: () -> Unit) = viewModelScope.launch {
+    override fun flush(onSaved: () -> Unit) = viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
         if (persistAll()) onSaved()
     }
 
-    private fun saveNow() { flush() }
+    /** Called synchronously by the Activity observer before VaultAutoLock clears the key. */
+    fun onStop() {
+        if (canEdit()) flush()
+        clearLockedDraft()
+    }
 
-    private suspend fun persistAll(): Boolean {
-        if (!canEdit()) return false
-        val current = note ?: return false
-        val snapshot = current.copy(
+    private fun saveNow() {
+        revision.value++
+        flush()
+    }
+
+    private fun prepareCurrent(): (suspend () -> Unit)? {
+        val current = note ?: return null
+        return prepare(current.copy(
             title = _title.value, content = _content.value,
             isPinned = _isPinned.value, isArchived = _isArchived.value,
             color = _color.value, folderId = _folderId.value
-        )
-        if (snapshot == current && !saveMutex.isLocked) return true
+        ))
+    }
+
+    private suspend fun persistAll(): Boolean {
+        if (!canEdit()) return false
+        val requested = revision.value
+        if (requested == persistedRevision && !saveMutex.isLocked) return true
         return try {
-            // Seal before waiting for an earlier autosave. ON_STOP also locks the vault.
-            val write = prepare(snapshot) ?: run {
+            val write = prepareCurrent() ?: run {
                 clearLockedDraft()
                 return false
             }
-            saveMutex.withLock {
-                if (closed) return false
-                coroutineScope {
-                    clearSaveFeedback?.cancel()
-                    _saveState.value = SaveState.IDLE
-                    var slow = false
-                    val feedback = launch {
-                        delay(1_000)
-                        slow = true
-                        _saveState.value = SaveState.SAVING
-                    }
-                    try {
-                        write()
-                    } finally {
-                        feedback.cancel()
-                    }
-                    if (slow) {
-                        _saveState.value = SaveState.SAVED
-                        clearSaveFeedback = viewModelScope.launch {
-                            delay(1_300)
-                            if (_saveState.value == SaveState.SAVED) _saveState.value = SaveState.IDLE
+            // Once sealed, let a pending stop write finish even if the screen is disposed.
+            withContext(NonCancellable) {
+                saveMutex.withLock {
+                    if (closed) return@withLock false
+                    if (requested <= persistedRevision) return@withLock true
+                    coroutineScope {
+                        clearSaveFeedback?.cancel()
+                        _saveState.value = SaveState.IDLE
+                        var slow = false
+                        val feedback = launch {
+                            delay(1_000)
+                            slow = true
+                            _saveState.value = SaveState.SAVING
+                        }
+                        try {
+                            write()
+                        } finally {
+                            feedback.cancel()
+                        }
+                        if (slow) {
+                            _saveState.value = SaveState.SAVED
+                            clearSaveFeedback = viewModelScope.launch {
+                                delay(1_300)
+                                if (_saveState.value == SaveState.SAVED) _saveState.value = SaveState.IDLE
+                            }
                         }
                     }
+                    persistedRevision = requested
+                    if (!_locked.value) _updatedAt.value = System.currentTimeMillis()
+                    true
                 }
-                val now = System.currentTimeMillis()
-                if (!_locked.value) {
-                    note = snapshot.copy(updatedAt = now)
-                    baseline = Draft(snapshot.title, snapshot.content)
-                }
-                _updatedAt.value = now
-                true
             }
         } catch (error: kotlinx.coroutines.CancellationException) {
             throw error
@@ -278,6 +287,4 @@ internal class PrivateEditorViewModel(
             false
         }
     }
-
-    private data class Draft(val title: String, val content: String)
 }

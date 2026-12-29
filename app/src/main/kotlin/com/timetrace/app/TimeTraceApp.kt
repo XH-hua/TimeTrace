@@ -29,9 +29,13 @@ class TimeTraceApp : Application() {
         super.onCreate()
         // The data layer owns reminder state; this is the platform half that turns it
         // into real alarms.
-        container = AppContainer(this, ReminderScheduler(this))
+        val reminders = ReminderScheduler(this)
+        container = AppContainer(this, reminders)
+        if (container.restore.needsRecovery) kotlinx.coroutines.runBlocking(Dispatchers.IO) {
+            container.restore.recoverInterrupted()
+        }
         AppGraph.install(container)
-        sync = SyncRepository(container.settings, container.database)
+        sync = SyncRepository(container.settings, container.database, reminders)
 
         // The pomodoro timer lives outside any Activity so it survives configuration
         // changes and screen-off periods.
@@ -43,7 +47,7 @@ class TimeTraceApp : Application() {
         // 开机恢复调度 and 回收站自动清理 run through WorkManager.
         MaintenanceWorker.enqueue(this)
         applicationScope.launch {
-            runCatching { ReminderScheduler(this@TimeTraceApp).rescheduleAll(container.todos) }
+            runCatching { reminders.rescheduleAll(container.todos) }
         }
     }
 

@@ -44,21 +44,21 @@ class PrivateNoteRepository(
 
     fun observeNotes(): Flow<List<Note>> = noteDao.observePrivate().map { rows ->
         val key = key() ?: return@map emptyList()
-        rows.mapNotNull { it.toPrivateDomain(key) }
+        try { rows.mapNotNull { it.toPrivateDomain(key) } } finally { VaultCrypto.wipe(key) }
     }
 
     fun observeTrash(): Flow<List<Note>> = noteDao.observePrivateTrash().map { rows ->
         val key = key() ?: return@map emptyList()
-        rows.mapNotNull { it.toPrivateDomain(key) }
+        try { rows.mapNotNull { it.toPrivateDomain(key) } } finally { VaultCrypto.wipe(key) }
     }
 
     fun observeCount(): Flow<Int> = noteDao.observePrivateCount()
 
     suspend fun getNote(id: String): Note? {
-        val key = key() ?: return null
-        val row = noteDao.findWithTags(id) ?: return null
+        val row = noteDao.findPrivate(id) ?: return null
         if (!row.note.isPrivate) return null
-        return row.toPrivateDomain(key)
+        val key = key() ?: return null
+        return try { row.toPrivateDomain(key) } finally { VaultCrypto.wipe(key) }
     }
 
     /**
@@ -71,11 +71,13 @@ class PrivateNoteRepository(
         if (words.isEmpty()) return flowOf(emptyList())
         return noteDao.observePrivate().map { rows ->
             val key = key() ?: return@map emptyList()
-            rows.asSequence()
-                .mapNotNull { it.toPrivateDomain(key) }
-                .filter { note -> matchesPinyinAware(note, words) }
-                .take(SEARCH_LIMIT)
-                .toList()
+            try {
+                rows.asSequence()
+                    .mapNotNull { it.toPrivateDomain(key) }
+                    .filter { note -> matchesPinyinAware(note, words) }
+                    .take(SEARCH_LIMIT)
+                    .toList()
+            } finally { VaultCrypto.wipe(key) }
         }
     }
 
@@ -87,9 +89,7 @@ class PrivateNoteRepository(
             ) {
                 true
             } else {
-                val entry = pinyin ?: PinyinIndex.of(
-                    note.id, note.updatedAt, note.title, note.content
-                ).also { pinyin = it }
+                val entry = pinyin ?: PinyinIndex.Entry(note.title, note.content).also { pinyin = it }
                 entry.matches(word.lowercase())
             }
         }
@@ -101,7 +101,8 @@ class PrivateNoteRepository(
         val now = System.currentTimeMillis()
         val id = Ids.newId()
         val note = Note(id = id, title = title, content = content, createdAt = now, updatedAt = now, isPrivate = true)
-        noteDao.upsert(note.toEntity().encrypted(key))
+        val row = try { note.toEntity().encrypted(key) } finally { VaultCrypto.wipe(key) }
+        noteDao.upsert(row)
         return id
     }
 
@@ -125,11 +126,11 @@ class PrivateNoteRepository(
         return { noteDao.upsert(sealedRow) }
     }
 
-    suspend fun moveToTrash(id: String) = noteDao.softDelete(id, System.currentTimeMillis())
+    suspend fun moveToTrash(id: String) = noteDao.softDeletePrivate(id, System.currentTimeMillis())
 
-    suspend fun restore(id: String) = noteDao.restore(id, System.currentTimeMillis())
+    suspend fun restore(id: String) = noteDao.restorePrivate(id, System.currentTimeMillis())
 
-    suspend fun deleteForever(id: String) = noteDao.hardDelete(id)
+    suspend fun deleteForever(id: String) = noteDao.hardDeletePrivate(id)
 
     suspend fun emptyTrash() = noteDao.emptyPrivateTrash()
 
@@ -138,36 +139,26 @@ class PrivateNoteRepository(
      * colour, pin) stays as it was — the doc keeps those plaintext on purpose so sorting
      * and the recycle bin still work.
      */
-    suspend fun makePrivate(id: String): Boolean {
-        val key = key() ?: return false
-        val entity = noteDao.findById(id) ?: return false
-        if (entity.isPrivate) return true
-        val now = System.currentTimeMillis()
-        noteDao.setPrivate(
-            id = id,
-            isPrivate = true,
-            title = VaultCrypto.sealText(key, entity.title, aad(id)),
-            content = VaultCrypto.sealText(key, entity.content, aad(id)),
-            now = now
-        )
-        return true
-    }
+    suspend fun convertOnce(id: String, password: CharArray, authenticated: javax.crypto.Cipher?): Boolean =
+        vault.once(password, authenticated) { key ->
+            val row = noteDao.findPublic(id)?.note ?: error("备忘不存在")
+            check(!row.isDeleted)
+            check(noteDao.setPrivate(id, true, VaultCrypto.sealText(key, row.title, aad(id)),
+                VaultCrypto.sealText(key, row.content, aad(id)), System.currentTimeMillis()) == 1)
+            PinyinIndex.forget(id)
+            row.lastSyncedAt != null
+        }
 
-    /** 取消私密: decrypts the row back to plaintext. Returns false when locked. */
+    /** 取消私密 is the only explicit path that publishes a decrypted note. */
     suspend fun makePublic(id: String): Boolean {
+        val entity = noteDao.findPrivate(id)?.note ?: return false
         val key = key() ?: return false
-        val entity = noteDao.findById(id) ?: return false
-        if (!entity.isPrivate) return true
-        val title = VaultCrypto.openText(key, entity.title, aad(id)) ?: return false
-        val content = VaultCrypto.openText(key, entity.content, aad(id)) ?: return false
-        noteDao.setPrivate(
-            id = id,
-            isPrivate = false,
-            title = title,
-            content = content,
-            now = System.currentTimeMillis()
-        )
-        return true
+        return try {
+            val title = VaultCrypto.openText(key, entity.title, aad(id)) ?: return false
+            val content = VaultCrypto.openText(key, entity.content, aad(id)) ?: return false
+            if (vault.state.value.status != VaultStatus.Unlocked) return false
+            noteDao.setPrivate(id, false, title, content, System.currentTimeMillis()) == 1
+        } finally { VaultCrypto.wipe(key) }
     }
 
     // ---- plumbing ------------------------------------------------------------------

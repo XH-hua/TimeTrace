@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.Alignment
-import androidx.compose.runtime.SideEffect
 import com.timetrace.core.ui.components.AppMessageOverlay
 import com.timetrace.core.ui.components.FrostedFab
 import com.timetrace.core.ui.components.LocalShellFab
@@ -16,8 +15,10 @@ import com.timetrace.core.data.settings.BottomGlassClarity
 import com.timetrace.core.data.settings.FloatingBarMode
 import com.timetrace.feature.focus.FocusTimer
 import com.timetrace.feature.focus.prefersCompactNavigation
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.runtime.derivedStateOf
 import android.Manifest
 import android.app.Activity
 import android.content.pm.PackageManager
@@ -284,13 +285,13 @@ class MainActivity : ComponentActivity() {
                             CompositionLocalProvider(
                                 LocalVisualTuning provides visualTuning,
                                 LocalGlassExperiments provides glassExperiments,
-                                // 设置 · 样式 → 悬浮按钮样式. The FAB still falls back on its
+                                // 设置 · 外观 → 悬浮按钮样式. The FAB still falls back on its
                                 // own when the tier or the device cannot supply a backdrop.
                                 LocalLiquidGlassFab provides (settings.fabStyle == FabStyle.LIQUID_GLASS)
                             ) {
                                 Surface(modifier = Modifier.fillMaxSize(), color = Color.Transparent) {
                                     NotificationPermissionRequest()
-                                    AppShell(container, syncRepository, settings.floatingBarMode, settings.bottomGlassClarity)
+                                    AppShell(container, syncRepository, settings.floatingBarMode, settings.bottomGlassClarity, settings.conflicts)
                                 }
                             }
                         }
@@ -395,9 +396,41 @@ private fun AppShell(
     container: AppContainer,
     syncRepository: SyncRepository,
     barMode: FloatingBarMode,
-    glassClarity: BottomGlassClarity
+    glassClarity: BottomGlassClarity,
+    conflicts: Set<String>
 ) {
     val navController = rememberNavController()
+    val shellScope = rememberCoroutineScope()
+    var conversion by remember { mutableStateOf<ConversionRequest?>(null) }
+    var promptConflicts by remember { mutableStateOf(false) }
+    var reviewing by remember { mutableStateOf(false) }
+    LaunchedEffect(syncRepository) {
+        syncRepository.review.collect { promptConflicts = true }
+    }
+    if (promptConflicts && conflicts.isNotEmpty()) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { promptConflicts = false },
+            title = { Text("有 ${conflicts.size} 条冲突待处理") },
+            text = { Text("已保留双方内容。也可以稍后在坚果云同步设置中处理。") },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = { promptConflicts = false; reviewing = true }) { Text("对比处理") }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { promptConflicts = false }) { Text("稍后") }
+            }
+        )
+    }
+    if (reviewing) ConflictReview(syncRepository, conflicts) { reviewing = false }
+    val conversionHost = remember { SnackbarHostState() }
+    conversion?.let { request ->
+        ConvertDialog(container, syncRepository, request, shellScope, dismiss = { conversion = null }) { message ->
+            conversionHost.currentSnackbarData?.dismiss()
+            val result = conversionHost.showSnackbar(message, "去备份到云端", duration = SnackbarDuration.Long)
+            if (result == SnackbarResult.ActionPerformed) {
+                navController.navigate(SettingsSection.SYNC.route) { launchSingleTop = true }
+            }
+        }
+    }
     val motion = LocalMotion.current
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
@@ -434,10 +467,12 @@ private fun AppShell(
 
     val tabChrome = remember { Routes.tabs.associateWith { TabChrome() } }
     val activeChrome = tabChrome[currentRoute]
-    val focusCompactFlow = remember { FocusTimer.state.map { it.prefersCompactNavigation }.distinctUntilChanged() }
-    val focusCompact by focusCompactFlow.collectAsStateWithLifecycle(FocusTimer.state.value.prefersCompactNavigation)
     val focusTab = currentRoute == Routes.FOCUS
-    val wantsCompact = if (focusTab) focusCompact else activeChrome?.compact == true
+    val wantsCompact = if (focusTab) {
+        val timer = FocusTimer.state.collectAsStateWithLifecycle()
+        val compact by remember(timer) { derivedStateOf { timer.value.prefersCompactNavigation } }
+        compact
+    } else activeChrome?.compact == true
     SideEffect {
         tabChrome.forEach { (route, chrome) ->
             chrome.enabled = useLiquidBottomBar && currentRoute == route && route != Routes.FOCUS
@@ -464,11 +499,12 @@ private fun AppShell(
     // Keep the recorded list stable while the floating controls resize. Apply the
     // final padding once at rest, while the overlays follow the live geometry.
     val settled = liquidGeometry(settledProgress)
-    val bottomBarInset = when {
-        useLiquidBottomBar -> settled.barTop
-        showBottomBar -> safeBottom + 80.dp
-        else -> 0.dp
+    val tabBottomBarInset = when {
+        contextualSelection -> 0.dp
+        liquidStyle -> settled.barTop
+        else -> safeBottom + 80.dp
     }
+    val bottomBarInset = if (showBottomBar) tabBottomBarInset else 0.dp
     fun selectTab(route: String, reselect: Boolean) {
         if (currentRoute == route) {
             if (reselect) activeChrome?.scrollToTop()
@@ -637,14 +673,15 @@ private fun AppShell(
                 popExitTransition = { transitionPopExit(motion) }
             ) {
                 composable(Routes.NOTES) {
-                    CompositionLocalProvider(LocalTabChrome provides tabChrome.getValue(Routes.NOTES)) {
+                    CompositionLocalProvider(
+                        LocalTabChrome provides tabChrome.getValue(Routes.NOTES),
+                        LocalBottomBarInset provides tabBottomBarInset
+                    ) {
                         NoteListScreen(
                             noteRepository = container.notes,
-                            todoRepository = container.todos,
                             settingsRepository = container.settings,
                             folderRepository = container.folders,
-                            vault = container.vault,
-                            privateNoteRepository = container.privateNotes,
+                            onConvert = { conversion = ConversionRequest(it) },
                             syncStatusRepository = container.syncStatus,
                             // The sync line in the top chrome runs the same manual sync as
                             // 设置 · 坚果云同步 →「立即同步」. feature-note cannot see
@@ -693,8 +730,13 @@ private fun AppShell(
                 ) { entry ->
                     val noteId = entry.arguments?.getString(Routes.ARG_NOTE_ID)
                     NoteEditorScreen(
+                        onConvert = { id, clear ->
+                            conversion = ConversionRequest(id) {
+                                clear()
+                                if (navController.currentBackStackEntry == entry) navController.popBackStack()
+                            }
+                        },
                         noteRepository = container.notes,
-                        todoRepository = container.todos,
                         tagRepository = container.tags,
                         folderRepository = container.folders,
                         settingsRepository = container.settings,
@@ -704,12 +746,6 @@ private fun AppShell(
                         initialFolderId = entry.arguments?.getString(Routes.ARG_FOLDER_ID),
                         searchBodyOffset = entry.arguments?.getInt(Routes.ARG_BODY_OFFSET)?.takeIf { it >= 0 },
                         onBack = { navController.popBackStack() },
-                        onTodoCreated = {
-                            navController.navigate(Routes.TODOS) {
-                                popUpTo(Routes.NOTES) { saveState = true }
-                                launchSingleTop = true
-                            }
-                        }
                     )
                 }
 
@@ -775,7 +811,10 @@ private fun AppShell(
                 }
 
                 composable(Routes.TODOS) {
-                    CompositionLocalProvider(LocalTabChrome provides tabChrome.getValue(Routes.TODOS)) {
+                    CompositionLocalProvider(
+                        LocalTabChrome provides tabChrome.getValue(Routes.TODOS),
+                        LocalBottomBarInset provides tabBottomBarInset
+                    ) {
                         TodoDayScreen(
                             todoRepository = container.todos,
                             onAddTodo = { date -> navController.navigate(Routes.todoEditor(null, date)) },
@@ -814,7 +853,10 @@ private fun AppShell(
                 }
 
                 composable(Routes.FOCUS) {
-                    CompositionLocalProvider(LocalTabChrome provides tabChrome.getValue(Routes.FOCUS)) {
+                    CompositionLocalProvider(
+                        LocalTabChrome provides tabChrome.getValue(Routes.FOCUS),
+                        LocalBottomBarInset provides tabBottomBarInset
+                    ) {
                         FocusScreen(
                             todoRepository = container.todos,
                             focusRepository = container.focus,
@@ -831,7 +873,10 @@ private fun AppShell(
                 }
 
                 composable(Routes.STATS) {
-                    CompositionLocalProvider(LocalTabChrome provides tabChrome.getValue(Routes.STATS)) {
+                    CompositionLocalProvider(
+                        LocalTabChrome provides tabChrome.getValue(Routes.STATS),
+                        LocalBottomBarInset provides tabBottomBarInset
+                    ) {
                         StatsScreen(
                             todoRepository = container.todos,
                             focusRepository = container.focus,
@@ -861,7 +906,8 @@ private fun AppShell(
                 }
             }
         }
-        activeChrome?.messages?.let { host ->
+        val messages = if (conversionHost.currentSnackbarData != null) conversionHost else activeChrome?.messages
+        messages?.let { host ->
             TabMessageOverlay(
                 host, Modifier.align(Alignment.BottomCenter),
                 bottomBarInset, safeBottom, useLiquidBottomBar, fab != null,

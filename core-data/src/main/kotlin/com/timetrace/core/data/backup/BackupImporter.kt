@@ -7,7 +7,33 @@ import com.timetrace.core.data.local.entity.TodoTagCrossRef
 import com.timetrace.core.data.local.entity.toDomain
 import com.timetrace.core.data.repository.TodoReminderScheduler
 import com.timetrace.core.data.security.VaultMeta
-import com.timetrace.core.data.security.VaultRepository
+import com.timetrace.core.data.security.BackupVault
+import com.timetrace.core.data.settings.SettingsRepository
+import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+
+/** Serialize library replacement with sync, conversion and connection changes. */
+val dataOperations = Mutex()
+
+internal data class ParsedBackup(val root: JsonValue.Obj, val meta: VaultMeta?, val summary: ImportSummary)
+
+internal fun parseBackup(json: String): ParsedBackup {
+    val root = JsonReader.parse(json).objOrNull() ?: error("备份格式错误")
+    require(root.str("format") == BACKUP_FORMAT && root.num("version") in listOf(1.0, 2.0)) { "备份格式或版本不受支持" }
+    val version = root.int("version")!!
+    val meta = root.fields["vault"]?.let {
+        require(version == 2)
+        parseVaultMeta(it.requireObject("vault")).also { m -> m.validate() }
+    }
+    return ParsedBackup(root, meta, validateRows(root, version, meta))
+}
 
 /** What a restore actually put back, for the confirmation message. */
 data class ImportSummary(
@@ -17,68 +43,145 @@ data class ImportSummary(
     val tags: Int,
     val folders: Int,
     /** Subset of [notes] that came back as 隐私备忘录 (ciphertext, needs the same passphrase). */
-    val privateNotes: Int = 0
-)
+    val privateNotes: Int = 0,
+    val exportedAt: Long = 0,
+    val reminderWarning: Boolean = false
+) {
+    val total: Int get() = notes + todos + focusSessions + tags + folders
+}
 
-/**
- * Restores a document written by [BackupExporter].
- *
- * This is a **replace**, not a merge: every table is cleared and the file's rows are
- * inserted. A merge would need per-row conflict rules, and a restore that silently kept
- * a stale local row would be worse than no restore at all. The caller warns first.
- *
- * The whole swap happens inside one transaction, so a malformed file throws before
- * anything is deleted instead of leaving the database half-wiped. Private memos are
- * written back exactly as they were stored — ciphertext — and the vault block replaces
- * the local vault **after** the database swap succeeded, so a failed import cannot leave
- * a vault that does not match the rows.
- *
- * Row bodies are parsed by [EntityJson] — the same code the 坚果云 sync uses — so a
- * restored row and a synced row can never diverge. Restored rows come back marked dirty
- * with no remote etag: whatever returns is local-only state the next sync must upload.
- */
+/** A durable marker keeps the old archive authoritative until both stores commit. */
 class BackupImporter(
     private val database: TimeTraceDatabase,
-    private val vault: VaultRepository? = null,
-    private val todoReminders: TodoReminderScheduler? = null
+    directory: File,
+    private val vault: BackupVault? = null,
+    private val todoReminders: TodoReminderScheduler? = null,
+    private val settings: SettingsRepository? = null
 ) {
+    private val exporter = BackupExporter(database, vault)
+    private val snapshot = File(directory, "before-restore.zip")
+    private val staging = File(directory, "before-restore.tmp")
+    private val pending = File(directory, "restore.pending")
+    val snapshotSize get() = snapshot.length()
+    val interrupted get() = pending.exists()
+    val needsRecovery get() = interrupted || staging.exists()
 
-    suspend fun import(json: String): ImportSummary {
-        val root = JsonReader.parse(json).objOrNull()
-            ?: throw JsonParseException("备份文件不是一个 JSON 对象")
-
-        val format = root.str("format")
-            ?: throw JsonParseException("备份文件缺少 format 字段")
-        if (format != BACKUP_FORMAT) {
-            throw JsonParseException("这不是时迹的备份文件（format=" + format + "）")
-        }
-        val version = root.int("version") ?: 0
-        if (version > BACKUP_VERSION) {
-            throw JsonParseException("备份来自更新的版本（" + version + "），请先升级应用")
-        }
-
-        // Absent in version-1 files and in version-2 files written without 隐私备忘录.
-        val vaultMeta = (root.fields["vault"] as? JsonValue.Obj)?.let { parseVaultMeta(it) }
-
-        // Alarms live outside Room, so replacing the table does not remove them. Keep the
-        // ids that existed before the swap, then reconcile them only after the database
-        // transaction succeeded. A failed import therefore leaves the live alarms intact.
-        val oldReminderIds = database.todoDao().pendingReminders().map { it.id }
-        val summary = database.withTransaction { replaceEverything(root) }
-
-        // Only once the rows are in place: the vault that wraps them has to describe the
-        // same key material, otherwise every private memo in the restore is unreadable.
-        if (vaultMeta != null) vault?.adoptFromBackup(vaultMeta)
-        todoReminders?.let { scheduler ->
-            oldReminderIds.forEach(scheduler::cancel)
-            database.todoDao().pendingReminders()
-                .map { it.toDomain() }
-                .forEach(scheduler::schedule)
-        }
-        return summary
+    suspend fun clearSnapshot() = dataOperations.withLock {
+        check(!interrupted && snapshot.delete()) { "无法清理快照" }
     }
 
-    private suspend fun replaceEverything(root: JsonValue.Obj): ImportSummary {
+    fun preview(bytes: ByteArray) = parseBackup(BackupArchive.decode(bytes)).summary
+
+    suspend fun import(json: String) = restore(json.toByteArray())
+
+    suspend fun restore(bytes: ByteArray, secret: String = "") = dataOperations.withLock {
+        val target = parseBackup(BackupArchive.decode(bytes))
+        if (target.summary.privateNotes > 0) verifyPrivate(target.root, requireNotNull(target.meta), secret)
+        applyRestore(target)
+    }
+
+    /** Only the app-owned, pre-restore snapshot is eligible for one-tap rollback. */
+    suspend fun rollback() = dataOperations.withLock { applyRestore(previous()) }
+
+    private fun previous(): ParsedBackup {
+        val bytes = snapshot.inputStream().use(BackupArchive::read)
+        return parseBackup(BackupArchive.decode(bytes))
+    }
+
+    private fun stage(bytes: ByteArray) {
+        try {
+            staging.outputStream().use {
+                it.write(bytes)
+                it.fd.sync()
+            }
+            check(staging.inputStream().use(BackupArchive::read).contentEquals(bytes)) { "留底快照校验失败" }
+            Files.move(staging.toPath(), snapshot.toPath(),
+                StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            pending.outputStream().use { it.write(1); it.fd.sync() }
+        } finally {
+            staging.delete()
+        }
+    }
+
+    private suspend fun install(meta: VaultMeta?) {
+        check(meta == null || vault != null) { "设备未提供隐私密钥存储" }
+        vault?.replaceFromBackup(meta)
+    }
+
+    /** Run before exposing repositories to the UI or background workers. Idempotent across restarts. */
+    suspend fun recoverInterrupted() = dataOperations.withLock {
+        staging.delete()
+        if (interrupted) recoverPrevious()
+    }
+
+    private suspend fun recoverPrevious() {
+        val old = previous()
+        database.withTransaction {
+            replaceEverything(old.root)
+            if (vault?.exportMeta() != old.meta) install(old.meta)
+        }
+        settings?.resetSyncState()
+        check(pending.delete()) { "无法完成恢复前回滚" }
+    }
+
+    private suspend fun applyRestore(target: ParsedBackup): ImportSummary {
+        check(!interrupted) { "请重启以恢复上次操作" }
+        check(vault != null || target.meta == null) { "设备未提供隐私密钥存储" }
+        val caller = currentCoroutineContext()
+        caller.ensureActive()
+        var reminderWarning = false
+        withContext(NonCancellable) {
+            var committed = false
+            var before: VaultMeta? = null
+            val oldReminderIds = try {
+                val ids = database.withTransaction {
+                    // All reads and replacements see one database revision, including trash and reminders.
+                    val old = exporter.archive("snapshot")
+                    before = old.meta
+                    caller.ensureActive()
+                    stage(old.bytes)
+                    val alarms = database.todoDao().pendingReminders().map { it.id }
+                    replaceEverything(target.root)
+                    caller.ensureActive()
+                    install(target.meta)
+                    caller.ensureActive()
+                    settings?.resetSyncState()
+                    caller.ensureActive()
+                    alarms
+                }
+                committed = true
+                caller.ensureActive()
+                check(pending.delete()) { "无法提交恢复" }
+                ids
+            } catch (failure: Throwable) {
+                // Room rolled itself back unless its transaction already returned. Do not
+                // reinsert old rows in that case: local sync stamps must survive a failed attempt.
+                if (interrupted) {
+                    if (committed) recoverPrevious()
+                    else {
+                        if (vault?.exportMeta() != before) install(before)
+                        check(pending.delete()) { "请重启以完成回滚" }
+                    }
+                }
+                throw failure
+            }
+            todoReminders?.let { scheduler ->
+                // From here the new database and vault are authoritative. A platform
+                // alarm failure must not invite a repeat import that overwrites the snapshot.
+                oldReminderIds.forEach { id ->
+                    runCatching { scheduler.cancel(id) }.onFailure { reminderWarning = true }
+                }
+                runCatching { database.todoDao().pendingReminders() }
+                    .onFailure { reminderWarning = true }.getOrDefault(emptyList()).forEach { todo ->
+                        runCatching { scheduler.schedule(todo.toDomain()) }.onFailure { reminderWarning = true }
+                    }
+            }
+        }
+        caller.ensureActive()
+        return target.summary.copy(reminderWarning = reminderWarning)
+    }
+
+    private suspend fun replaceEverything(root: JsonValue.Obj) {
         val tags = root.arr("tags").map { element ->
             EntityJson.tagFromObj(element.requireObject("tags"))
         }
@@ -127,38 +230,28 @@ class BackupImporter(
         if (noteLinks.isNotEmpty()) tagDao.insertNoteTags(noteLinks)
         if (todoLinks.isNotEmpty()) tagDao.insertTodoTags(todoLinks)
         if (folders.isNotEmpty()) database.folderDao().insertAll(folders)
-
-        return ImportSummary(
-            notes = notes.size,
-            todos = todos.size,
-            focusSessions = sessions.size,
-            tags = tags.size,
-            folders = folders.size,
-            privateNotes = notes.count { it.isPrivate }
-        )
     }
 }
 
 private fun JsonValue.requireObject(where: String): JsonValue.Obj =
     objOrNull() ?: throw JsonParseException(where + " 里有非对象元素")
 
-/**
- * Reads the `vault` block. Missing recovery material is tolerated (a hand-trimmed file),
- * in which case the restore still unlocks with the passphrase but offers no recovery code.
- */
+/** Both password and recovery wrappings must be intact in a v2 vault. */
 private fun parseVaultMeta(o: JsonValue.Obj): VaultMeta {
     val kdf = (o.fields["kdf"] as? JsonValue.Obj)
         ?: throw JsonParseException("备份里的 vault 缺少 kdf")
-    val recovery = o.fields["recovery"] as? JsonValue.Obj
-    val recoveryKdf = recovery?.fields?.get("kdf") as? JsonValue.Obj
+    require(o.num("version") == 1.0 && kdf.str("algo") == "PBKDF2-HMAC-SHA256")
+    val recovery = o.fields["recovery"] as? JsonValue.Obj ?: error("缺少恢复码信息")
+    val recoveryKdf = recovery.fields["kdf"] as? JsonValue.Obj ?: error("缺少恢复码参数")
+    for (params in listOf(kdf, recoveryKdf)) require(params.num("iterations") == params.int("iterations")?.toDouble())
     val iterations = kdf.int("iterations") ?: throw JsonParseException("vault.kdf 缺少 iterations")
     val salt = kdf.str("salt") ?: throw JsonParseException("vault.kdf 缺少 salt")
     return VaultMeta(
         iterations = iterations,
         saltB64 = salt,
         wrappedKey = o.str("wrappedKey") ?: throw JsonParseException("vault 缺少 wrappedKey"),
-        recoveryIterations = recoveryKdf?.int("iterations") ?: iterations,
-        recoverySaltB64 = recoveryKdf?.str("salt") ?: salt,
-        wrappedKeyRecovery = recovery?.str("wrappedKey").orEmpty()
+        recoveryIterations = requireNotNull(recoveryKdf.int("iterations")),
+        recoverySaltB64 = requireNotNull(recoveryKdf.str("salt")),
+        wrappedKeyRecovery = requireNotNull(recovery.str("wrappedKey"))
     )
 }

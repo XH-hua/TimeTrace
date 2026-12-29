@@ -51,7 +51,7 @@ class NoteRepository(
         }
 
     suspend fun getNote(id: String): Note? {
-        val row = noteDao.findWithTags(id) ?: return null
+        val row = noteDao.findPublic(id) ?: return null
         return row.note.toDomain(row.tags.map { it.toDomain() })
     }
 
@@ -119,7 +119,7 @@ class NoteRepository(
 
     /** Autosave entry point: called on every debounce tick of the editor. */
     suspend fun save(note: Note) {
-        noteDao.upsert(note.copy(updatedAt = System.currentTimeMillis()).toEntity())
+        noteDao.savePublic(note.copy(updatedAt = System.currentTimeMillis()).toEntity())
         setTags(note.id, note.tags.map { it.name })
     }
 
@@ -129,22 +129,22 @@ class NoteRepository(
     }
 
     suspend fun rename(id: String, title: String) {
-        val row = noteDao.findWithTags(id) ?: return
-        noteDao.upsert(row.note.copy(title = title.trim(), updatedAt = System.currentTimeMillis(), isDirty = true))
+        val row = noteDao.findPublic(id) ?: return
+        noteDao.savePublic(row.note.copy(title = title.trim(), updatedAt = System.currentTimeMillis(), isDirty = true))
     }
 
     suspend fun setColor(id: String, color: NoteColor) {
-        val current = noteDao.findById(id) ?: return
-        noteDao.upsert(current.copy(color = color.ordinal, updatedAt = System.currentTimeMillis(), isDirty = true))
+        val current = noteDao.findPublicEntity(id) ?: return
+        noteDao.savePublic(current.copy(color = color.ordinal, updatedAt = System.currentTimeMillis(), isDirty = true))
     }
 
     suspend fun togglePin(id: String) {
-        val current = noteDao.findById(id) ?: return
+        val current = noteDao.findPublicEntity(id) ?: return
         noteDao.setPinned(id, !current.isPinned, System.currentTimeMillis())
     }
 
     suspend fun setPinned(id: String, pinned: Boolean) {
-        val current = noteDao.findById(id) ?: return
+        val current = noteDao.findPublicEntity(id) ?: return
         if (current.isPinned != pinned) noteDao.setPinned(id, pinned, System.currentTimeMillis())
     }
 

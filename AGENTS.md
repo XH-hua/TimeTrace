@@ -1,7 +1,7 @@
 # AGENTS.md — 时迹 TimeTrace 接手须知
 
 > **唯一入口**：当前版本、命令、坑、待办、发布流程都只在这里维护。历史与"为什么"去 [HANDOFF.md](HANDOFF.md)（只追加、不重写旧节）；使用者视角看 [README.md](README.md)；原始需求快照在 [docs/时迹-开发文档.md](docs/时迹-开发文档.md)。
-> 最后核对：2026-12-29（dev 编辑器试用，正式版仍为 v0.9.9.4）。
+> 最后核对：2026-12-29（正式版 **v0.9.10** 已构建并合入 `main`）。
 
 ## 1. 项目一句话
 
@@ -11,14 +11,14 @@
 
 | 项 | 值 |
 |---|---|
-| 版本 | **v0.9.9.4**（versionCode 51，修复阶段），产物 `dist/TimeTrace-0.9.9.4-glass-nav.apk`，**2,407,803 B（2.30 MiB）** |
+| 版本 | **v0.9.10**（versionCode 52），产物 `dist/TimeTrace-0.9.10-notes-backup.apk`，**2,538,872 B（2.42 MiB）**，SHA-256 `4D542718451C7D7810D830B13C009F22551C5E91E43A7DD4B9EAAE838DCC08D9` |
 | 工具链 | Gradle 9.4.1 / AGP 9.2.1 / Kotlin 2.2.10 / KSP 2.2.10-2.0.2 / Compose BOM 2026.02.01 / JDK 25 |
-| 代码规模 | dev 主源码 129 个 Kotlin 文件，JVM 测试 33 文件，设备端测试 8 文件，8 个模块 |
-| 测试 | 编辑器整合验证通过 141 个 JVM 测试（feature-note 47、core-data 79、app 15）。本轮未跑设备测试。正式版验收见 HANDOFF §69 |
+| 代码规模 | 主源码 138 个 Kotlin 文件，JVM 测试 36 文件，设备端测试 10 文件，8 个模块 |
+| 测试 | v0.9.10 构建验证通过 185 个 JVM 测试（app 15、core-data 82、core-ui 13、feature-note 51、feature-sync 24）、`:app:compileDebugAndroidTestKotlin`、`:app:lintVitalRelease`、`aapt2` 与 `apksigner` 核验；本轮未跑设备端仪器套件，真机已由用户验证 GlassLab 预览。见 HANDOFF §81 |
 | 签名 | `keystore/timetrace-release.jks`（**必须另行备份**；丢失后无法覆盖安装） |
 | git | `C:\usedata\Git\cmd\git.exe`（不在 PATH）；每个功能一个提交，文档随代码同一提交 |
 
-**编辑器试用（唯一测试开发分支 `dev`，基线 `795287e`）**　唯一优化测试版为 `:app:assembleGlassLab`（`com.timetrace.app.glasslab`，继承正式版 R8 与资源压缩，debug 签名）。产物 `app/build/outputs/apk/glassLab/app-glassLab.apk`（2,489,740 B，2.37 MiB）。旧编辑器试用包与 GlassLab 包名不同，数据不互通。见 [试用说明](docs/普通备忘录试用包.md) 和 HANDOFF §80。
+**优化试用包（`dev` 测试开发用）**　唯一优化测试版为 `:app:assembleGlassLab`（`com.timetrace.app.glasslab`，继承正式版 R8 与资源压缩，debug 签名）。与正式版包名不同，数据不互通。见 [试用说明](docs/普通备忘录试用包.md) 和 HANDOFF §80–§81。
 
 > **0.9.0 的主题是隐私备忘录**（方案 A：字段级加密 + 口令派生密钥）：`notes.isPrivate`（库 v3）+ vault（口令/恢复码/指纹三层包裹）+ 隐私页与私密编辑器 + 备份 v2 的 `vault` 段。设计稿 `docs/时迹-隐私加密方案.md`（§6 三个决策已拍板、§8 是实现记录）。实现前必须先读它，别在 UI 层做加密。
 
@@ -186,6 +186,7 @@ HANDOFF 关键节：§5 设计决定｜§6 坑｜§18 设备端测试｜§26/§2
 
 ## 8. 待办 / 暂缓（别当欠账去补）
 
+- **v0.9.10 已于 2026-12-29 构建发布**：合并公私共享混合块编辑器（1 级勾选清单 / 无序 / 有序列表与分割线、水滴悬浮工具栏、编辑器底部简洁文件夹名与列表卡片清单符号预览）、列表多选批量移动与返回键退出多选、WebDAV `.zip` 整库备份/还原/清理建议/恢复前口令验通与自动留底快照、同步冲突对比手选、WebDAV 配置生物识别/锁屏认证、就地转私密（自动拉起指纹 + 可选清理云端公开副本）、全局液态玻璃 `FloatingTopBar`、设置「外观 / 备忘录」去重重构、移除「转为待办」与死字段 `dailyReviewReminder`，并修复进出便签转场闪屏。详见 [decisions-editor-audit.md](docs/decisions-editor-audit.md)、[decisions-privacy-backup-history.md](docs/decisions-privacy-backup-history.md)、[decisions-visual-settings-cleanup.md](docs/decisions-visual-settings-cleanup.md) 与 HANDOFF §81。
 - **v0.9.9.4** 的 Debug、全模块 JVM、Release、lintVitalRelease 与 APK 签名校验通过。SHA-256 `F788CE3DF788BC25C44935D33F2B337D3226AFA4DF7D7B6BCA2B76036E0196EC`。实施与验证见 [本版方案](docs/时迹-液态玻璃底栏与消息提示（0.9.9.4）.md) 和 HANDOFF §69，小米 14 真机待验。
 - **v0.9.9.3**：2026-12-21 Debug、全模块 JVM、Release 与 lintVitalRelease 通过。SHA-256 `B8A7C6DDBEA3075283098BE884DF3E39527C5A924330319181872EECE4FEF4A4`。实现与验收范围见 HANDOFF §68 和 `docs/时迹-视觉与交互更新计划（0.9.9.3）.md`。
 - **下一版开发清单（0.9.5 起）**：见 `docs/时迹-待开发清单（0.9.5）.md`。**0.9.5 已完成**：同步线搬进顶栏（配置坚果云后常显、**可点击立即同步**）、下拉提示改为**到一半（170dp 行程）才出现并弹落**。**0.9.6 已完成**：设置 · 样式 → **悬浮按钮（FAB）液态玻璃样式**（`backdrop:1.0.6`，默认 / 液态玻璃，两个 FAB 都跟随）。**0.9.9 已完成**：文件夹管理页与置顶。

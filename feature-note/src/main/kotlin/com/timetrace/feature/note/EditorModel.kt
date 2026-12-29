@@ -29,6 +29,3 @@ internal sealed interface EditorModel {
     fun flush(onSaved: () -> Unit = {}): Job
     fun delete(onDeleted: () -> Unit): Job
 }
-
-internal fun todoTitle(title: String, body: String, firstLine: Boolean) =
-    title.ifBlank { if (firstLine) body.substringBefore('\n').trim() else "" }.ifBlank { "无标题" }

@@ -28,10 +28,13 @@ import com.timetrace.core.ui.theme.LocalDynamicAccent
  * chips. The chrome is measured rather than assumed, so every list below it follows this
  * number without knowing it exists.
  */
-internal val SyncStatusRowHeight = 32.dp
+internal val SyncStatusRowHeight: androidx.compose.ui.unit.Dp
+    @Composable get() = with(androidx.compose.ui.platform.LocalDensity.current) {
+        maxOf(32.dp, MaterialTheme.typography.bodyMedium.lineHeight.toDp() + 10.dp)
+    }
 
 /**
- * "N 项未同步" / "全部已同步", plus the manual-sync action.
+ * "N 项未同步" / "没有待同步的更改", plus the manual-sync action.
  *
  * It used to be a shelf that opened on a pull-down, which is why tapping it did nothing:
  * the row was a status *label*, not a control. Now that it is part of the top chrome it
@@ -53,7 +56,7 @@ internal fun SyncStatusRow(
     val text = when {
         syncing -> "正在同步…"
         unsynced > 0 -> "$unsynced 项未同步"
-        else -> "全部已同步"
+        else -> "没有待同步的更改"
     }
     val color = when {
         syncing -> MaterialTheme.colorScheme.onSurfaceVariant

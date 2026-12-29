@@ -1,9 +1,10 @@
 package com.timetrace.feature.note
 
+import com.timetrace.core.ui.components.FloatingTopBar
+import com.timetrace.core.ui.components.FloatingScaffold
 import com.timetrace.core.ui.components.appTopBarColors
 
 import androidx.compose.animation.Crossfade
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -24,12 +25,9 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import com.timetrace.core.ui.components.AppSnackbarHost
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -65,22 +63,20 @@ fun NoteTrashScreen(
 
     LaunchedEffect(Unit) { viewModel.messages.collect { snackbarHostState.showSnackbar(it) } }
 
-    Scaffold(
+    FloatingScaffold(
         topBar = {
-            TopAppBar(
+            FloatingTopBar(
                 title = { Text("回收站") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回")
                     }
                 },
-                actions = {
-                    if (notes.isNotEmpty()) {
-                        IconButton(onClick = { confirmEmpty = true }) {
-                            Icon(Icons.Outlined.DeleteSweep, contentDescription = "清空回收站")
-                        }
+                actions = if (notes.isEmpty()) null else ({
+                    IconButton(onClick = { confirmEmpty = true }) {
+                        Icon(Icons.Outlined.DeleteSweep, contentDescription = "清空回收站")
                     }
-                },
+                }),
                 colors = appTopBarColors()
             )
         },
@@ -91,20 +87,20 @@ fun NoteTrashScreen(
         Crossfade(
             targetState = notes.isEmpty(),
             animationSpec = motion.tween(MotionDurations.BASE),
-            modifier = Modifier.fillMaxSize().padding(padding),
+            modifier = Modifier.fillMaxSize(),
             label = "trashBody"
         ) { empty ->
             if (empty) {
                 Box(
-                    modifier = Modifier.fillMaxSize().padding(padding),
+                    modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center
                 ) {
                     EmptyState(icon = Icons.Outlined.Delete, title = "回收站是空的")
                 }
             } else {
                 LazyColumn(
-                    modifier = Modifier.fillMaxSize().padding(padding),
-                    contentPadding = PaddingValues(vertical = 8.dp)
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(top = padding.calculateTopPadding() + 8.dp, bottom = 8.dp)
                 ) {
                     items(notes, key = { it.id }) { note ->
                         Row(

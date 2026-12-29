@@ -54,13 +54,14 @@ internal object JsonReader {
             while (!atEnd() && text[position].isWhitespace()) position++
         }
 
-        fun readValue(): JsonValue {
+        fun readValue(depth: Int = 0): JsonValue {
+            if (depth > 48) throw JsonParseException("JSON 嵌套过深")
             skipWhitespace()
             if (atEnd()) throw JsonParseException("内容意外结束")
             val c = text[position]
             return when {
-                c == '{' -> readObject()
-                c == '[' -> readArray()
+                c == '{' -> readObject(depth)
+                c == '[' -> readArray(depth)
                 c == '"' -> JsonValue.Str(readString())
                 c == 't' -> { expectLiteral("true"); JsonValue.Bool(true) }
                 c == 'f' -> { expectLiteral("false"); JsonValue.Bool(false) }
@@ -70,7 +71,7 @@ internal object JsonReader {
             }
         }
 
-        private fun readObject(): JsonValue.Obj {
+        private fun readObject(depth: Int): JsonValue.Obj {
             position++ // consume '{'
             val fields = LinkedHashMap<String, JsonValue>()
             skipWhitespace()
@@ -86,7 +87,8 @@ internal object JsonReader {
                     throw JsonParseException("位置 " + position + " 字段 '" + key + "' 后缺少冒号")
                 }
                 position++
-                fields[key] = readValue()
+                if (fields.containsKey(key)) throw JsonParseException("重复字段")
+                fields[key] = readValue(depth + 1)
                 skipWhitespace()
                 if (atEnd()) throw JsonParseException("对象没有闭合")
                 val next = text[position]
@@ -96,13 +98,13 @@ internal object JsonReader {
             }
         }
 
-        private fun readArray(): JsonValue.Arr {
+        private fun readArray(depth: Int): JsonValue.Arr {
             position++ // consume '['
             val items = ArrayList<JsonValue>()
             skipWhitespace()
             if (!atEnd() && text[position] == ']') { position++; return JsonValue.Arr(items) }
             while (true) {
-                items.add(readValue())
+                items.add(readValue(depth + 1))
                 skipWhitespace()
                 if (atEnd()) throw JsonParseException("数组没有闭合")
                 val next = text[position]
@@ -120,6 +122,7 @@ internal object JsonReader {
                 val c = text[position++]
                 when {
                     c == '"' -> return out.toString()
+                    c < ' ' -> throw JsonParseException("字符串含未转义控制字符")
                     c != '\\' -> out.append(c)
                     else -> {
                         if (atEnd()) throw JsonParseException("转义序列不完整")
@@ -152,20 +155,25 @@ internal object JsonReader {
         private fun readNumber(): JsonValue.Num {
             val start = position
             if (!atEnd() && text[position] == '-') position++
-            while (!atEnd() && (text[position] in '0'..'9')) position++
+            if (!atEnd() && text[position] == '0') position++ else digits()
             if (!atEnd() && text[position] == '.') {
                 position++
-                while (!atEnd() && text[position] in '0'..'9') position++
+                digits()
             }
             if (!atEnd() && (text[position] == 'e' || text[position] == 'E')) {
                 position++
                 if (!atEnd() && (text[position] == '+' || text[position] == '-')) position++
-                while (!atEnd() && text[position] in '0'..'9') position++
+                digits()
             }
             val raw = text.substring(start, position)
-            val value = raw.toDoubleOrNull()
-                ?: throw JsonParseException("无效的数字：" + raw)
+            val value = raw.toDoubleOrNull()?.takeIf { it.isFinite() }
+                ?: throw JsonParseException("无效的数字")
             return JsonValue.Num(value)
+        }
+
+        private fun digits() {
+            if (atEnd() || text[position] !in '0'..'9') throw JsonParseException("缺少数字")
+            while (!atEnd() && text[position] in '0'..'9') position++
         }
 
         private fun expectLiteral(literal: String) {

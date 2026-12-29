@@ -30,6 +30,10 @@ object TodoNotifications {
 
     /** Shows the reminder, with 完成 and 稍后提醒 actions as the design doc requires. */
     fun showReminder(context: Context, todoId: String, title: String, note: String, notificationId: Int) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) return
         ensureChannel(context)
         val completeIntent = ReminderReceiver.completeIntent(context, todoId)
         val snoozeIntent = ReminderReceiver.snoozeIntent(context, todoId)
@@ -48,8 +52,10 @@ object TodoNotifications {
             .addAction(0, context.getString(R.string.action_snooze), snoozeIntent)
             .build()
 
-        runCatching {
+        try {
             NotificationManagerCompat.from(context).notify(notificationId, notification)
+        } catch (_: SecurityException) {
+            // Permission can be revoked after the reminder was scheduled.
         }
     }
 

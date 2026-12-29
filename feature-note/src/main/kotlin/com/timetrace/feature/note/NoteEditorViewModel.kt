@@ -9,7 +9,6 @@ import com.timetrace.core.data.model.Tag
 import com.timetrace.core.data.repository.FolderRepository
 import com.timetrace.core.data.repository.NoteRepository
 import com.timetrace.core.data.repository.TagRepository
-import com.timetrace.core.data.repository.TodoRepository
 import com.timetrace.core.data.util.Ids
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -17,13 +16,11 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -31,7 +28,6 @@ import kotlinx.coroutines.sync.withLock
 @OptIn(FlowPreview::class)
 internal class NoteEditorViewModel(
     private val noteRepository: NoteRepository,
-    private val todoRepository: TodoRepository,
     private val tagRepository: TagRepository,
     folderRepository: FolderRepository,
     noteId: String?,
@@ -48,7 +44,7 @@ internal class NoteEditorViewModel(
      * A brand new memo gets an id straight away but is only written to the database on
      * the first non-empty autosave, so leaving the editor without typing leaves no junk.
      */
-    private val id: String = noteId ?: Ids.newId()
+    val id: String = noteId ?: Ids.newId()
     override val preferenceId = noteId
     private val isNew: Boolean = noteId == null
 
@@ -179,6 +175,18 @@ internal class NoteEditorViewModel(
         _tags.value = _tags.value.filterNot { it.name == name }
     }
 
+    var converted = false
+        private set
+
+    fun onConverted() {
+        converted = true
+        _ready.value = false
+        baseline = Draft("", "", NoteColor.NONE, emptyList(), null)
+        _title.value = ""
+        _content.value = ""
+        _tags.value = emptyList()
+    }
+
     override fun flush(onSaved: () -> Unit) = viewModelScope.launch {
         if (saveAttempt { ensurePersisted() }) onSaved()
     }
@@ -191,17 +199,6 @@ internal class NoteEditorViewModel(
                 deleted = true
             }
         }) onDeleted()
-    }
-
-    /** 一键转为待办 from the memo screen. */
-    fun convertToTodo(firstLine: Boolean, onCreated: (String) -> Unit) = viewModelScope.launch {
-        if (!saveAttempt { ensurePersisted() }) return@launch
-        val todoId = todoRepository.create(
-            title = todoTitle(_title.value, _content.value, firstLine),
-            date = com.timetrace.core.data.util.TimeUtils.today(),
-            note = _content.value
-        )
-        onCreated(todoId)
     }
 
     private suspend fun saveAttempt(action: suspend () -> Unit): Boolean = try {

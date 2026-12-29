@@ -1,6 +1,7 @@
 package com.timetrace.feature.note
 
-import androidx.compose.material3.Scaffold
+import com.timetrace.core.ui.components.FloatingTopBar
+import com.timetrace.core.ui.components.FloatingScaffold
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.collectAsState
 
@@ -17,7 +18,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
@@ -52,8 +52,8 @@ fun PrivateEditorScreen(
         EditorCore(viewModel, settingsRepository, ready = true, onBack = onBack)
         return
     }
-    Scaffold(topBar = {
-        TopAppBar(
+    FloatingScaffold(topBar = {
+        FloatingTopBar(
             title = { Text("私密备忘") },
             navigationIcon = {
                 IconButton(onClick = onBack) {
