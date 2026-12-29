@@ -3770,3 +3770,14 @@ API 36 的 1.6 倍字号复测显示，仅缩短编辑框仍会因为末尾留�
 - **正式版 v0.9.11（`versionCode = 53`）发布**：
   - 升级 `app/build.gradle.kts` 至 `0.9.11` / `53`；通过全 8 模块 JVM 单测、`:app:compileDebugAndroidTestKotlin`、`:app:lintVitalRelease`、`:app:assembleRelease`、`aapt2 dump badging` 与 `apksigner verify`（v2 签名通过），正式包归档至 `dist/TimeTrace-0.9.11-liquid-glass.apk`（体积、SHA-256 与测试数统一记录在 `AGENTS.md` §2）。
   - 提交 `dev`，通过 `--no-ff` 合入 `main` 并打标签 `v0.9.11`。
+
+
+---
+
+## §88 首个正式版 v1.0.0 发布与 Git 历史大日志清理（`dev` 合入 `main`）
+
+日期：2026-12-30
+
+- **开源协议合入**：从原 `origin/main` 检出 `LICENSE`（GPL-3.0-only）、`THIRD_PARTY_NOTICES.md` 与 `licenses/` 目录并纳入正式版仓库。
+- **正式版 v1.0.0（`versionCode = 54`）**：经用户明确确认正式升至 `1.0.0`，通过全 8 模块 JVM 单测、`:app:compileDebugAndroidTestKotlin`、`:app:lintVitalRelease`、`:app:assembleRelease`、`aapt2 dump badging` 与 `apksigner verify`（v2 签名通过），正式产物归档于 `dist/TimeTrace-1.0.0-release.apk`（体积、SHA-256 与测试数记录在 `AGENTS.md` §2）。
+- **仓库大文件历史清理与推送**：按用户确认采用方案 B，从本地 Git 历史中彻底移除早期误追踪的 `tools/logs/`（含 `emulator-install.log` 与 `sdk-packages.log`），清理悬空对象后将 `main`、`dev` 与标签 `v1.0.0` 强推同步至 GitHub 远端。
