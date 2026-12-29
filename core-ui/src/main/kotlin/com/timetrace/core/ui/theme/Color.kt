@@ -1,6 +1,10 @@
 package com.timetrace.core.ui.theme
 
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 
 // ---- Brand palette -----------------------------------------------------------
 // Calm teal, because the app is about steady accumulation rather than urgency.
@@ -62,15 +66,57 @@ val DarkOnErrorContainer = Color(0xFFFFDAD6)
 // ---- Semantic colours used by feature modules --------------------------------
 
 /** Memo colour marks (index matches NoteColor in core-data). */
-val NoteColorMarks = listOf(
-    Color(0x00000000), // NONE
-    Color(0xFFE05252), // RED
-    Color(0xFFE8843C), // ORANGE
-    Color(0xFFE5B93C), // YELLOW
-    Color(0xFF3FA46A), // GREEN
-    Color(0xFF3D7BD9), // BLUE
-    Color(0xFF8B5CD6)  // PURPLE
+val NoteColorMarksLight = listOf(
+    Color(0x00000000),
+    Color(0xFFC96868),
+    Color(0xFFD48858),
+    Color(0xFFC9A64B),
+    Color(0xFF5D9E7A),
+    Color(0xFF5E88B8),
+    Color(0xFF8B73B8)
 )
+
+val NoteColorMarksDark = listOf(
+    Color(0x00000000),
+    Color(0xFFE89898),
+    Color(0xFFF0B082),
+    Color(0xFFE8CC7A),
+    Color(0xFF8AC9A4),
+    Color(0xFF8FB8E3),
+    Color(0xFFBBA4E6)
+)
+
+val NoteColorMarks = NoteColorMarksLight
+
+val NoteColorCustomSwatches: List<Int> = listOf(
+    0xFFCA849D.toInt(), // 蔷薇粉
+    0xFFAD725E.toInt(), // 陶土棕
+    0xFFC7AA86.toInt(), // 奶茶米
+    0xFF92985F.toInt(), // 橄榄青
+    0xFF8EBEAD.toInt(), // 薄荷雾
+    0xFF509B9E.toInt(), // 湖水青
+    0xFF637FAE.toInt(), // 钴雾蓝
+    0xFF686B99.toInt(), // 暮云靛
+    0xFF985F86.toInt(), // 梅子紫
+    0xFF998DA6.toInt(), // 烟灰紫
+    0xFF746B66.toInt(), // 暖炭灰
+    0xFF426568.toInt()  // 墨青
+)
+
+@Composable
+fun resolveNoteColorPreset(index: Int): Color {
+    if (index !in 1..6) return Color.Transparent
+    val dark = MaterialTheme.colorScheme.surface.luminance() < 0.35f
+    val base = if (dark) NoteColorMarksDark[index] else NoteColorMarksLight[index]
+    return lerp(base, LocalThemeAccent.current, 0.06f)
+}
+
+@Composable
+fun resolveNoteColorMark(raw: Int): Color = when {
+    raw in 1..6 -> resolveNoteColorPreset(raw)
+    ((raw ushr 24) and 0xFF) == 0xFF -> Color(raw)
+    else -> Color.Transparent
+}
 
 /** Todo importance: normal / important / urgent. */
 val PriorityNormal = Color(0xFF7C8785)

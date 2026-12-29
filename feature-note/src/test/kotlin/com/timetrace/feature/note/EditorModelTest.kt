@@ -4,6 +4,7 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.lifecycle.viewModelScope
 import com.timetrace.core.data.model.Note
+import com.timetrace.core.data.model.NoteColor
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -20,6 +21,93 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class EditorModelTest {
+    private fun withNewPrivateDraft(checkDraft: (PrivateEditorViewModel, MutableList<Note>) -> Unit) = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        val writes = mutableListOf<Note>()
+        var prepared = 0
+        val model = PrivateEditorViewModel(
+            MutableStateFlow(true), flowOf(emptyList()),
+            { error("New draft must not fetch") },
+            { draft ->
+                prepared++
+                suspend { writes.add(draft); Unit }
+            },
+            { error("Unexpected trash") }, { error("Unexpected publish") }
+        )
+        try {
+            model.load(null)
+            assertEquals(PrivateEditorViewModel.LoadState.READY, model.loadState.value)
+            checkDraft(model, writes)
+            assertEquals(writes.size, prepared)
+        } finally {
+            model.viewModelScope.cancel()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun customColorReachesPrivatePrepareSaveUnchanged() = withNewPrivateDraft { model, writes ->
+        val color = NoteColor.custom(0x6688AA)
+        model.onContentChange("正文")
+        model.setColor(color)
+        assertEquals(color, model.color.value)
+        model.flush()
+        assertEquals(color, writes.single().color)
+    }
+
+    @Test
+    fun blankPrivateDraftSkipsFlushAndStop() = withNewPrivateDraft { model, writes ->
+        var flushed = false
+        model.flush { flushed = true }
+        assertTrue(flushed)
+        model.onStop()
+        assertTrue(model.locked.value)
+        assertTrue(writes.isEmpty())
+    }
+
+    @Test
+    fun privateMetadataAloneDoesNotCreateARow() = withNewPrivateDraft { model, writes ->
+        model.togglePin()
+        model.setColor(NoteColor.entries[1])
+        model.setFolder("folder")
+        model.onContentChange("  ")
+        model.flush()
+        model.onStop()
+        assertTrue(writes.isEmpty())
+    }
+
+    @Test
+    fun newPrivateDraftUsesSealedWriteAndKeepsIdentityAfterClearing() = withNewPrivateDraft { model, writes ->
+        model.togglePin()
+        model.onContentChange("正文")
+        model.flush()
+        val first = writes.single()
+        assertTrue(first.isPrivate && first.isPinned && first.id.isNotBlank())
+        assertEquals("正文", first.content)
+        model.onContentChange("")
+        model.flush()
+        assertEquals(2, writes.size)
+        assertEquals(first.id, writes.last().id)
+        assertEquals("", writes.last().content)
+    }
+
+    @Test
+    fun stoppingNewPrivateDraftSealsBeforeClearing() = withNewPrivateDraft { model, writes ->
+        model.onTitleChange("标题")
+        model.onStop()
+        assertEquals("标题", writes.single().title)
+        assertEquals("", model.title.value)
+    }
+
+    @Test
+    fun emptyPrivateDraftCannotPublishAndDeletesWithoutTrash() = withNewPrivateDraft { model, writes ->
+        model.makePublic { fail("Empty draft published") }
+        var deleted = false
+        model.delete { deleted = true }
+        assertTrue(deleted)
+        assertTrue(writes.isEmpty())
+    }
+
     @Test
     fun finishingCompositionKeepsLatestTextAsOneUndoStep() {
         val history = NoteEditHistory("", "早")

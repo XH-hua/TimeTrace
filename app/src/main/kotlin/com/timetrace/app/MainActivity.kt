@@ -413,15 +413,15 @@ private fun AppShell(
         syncRepository.review.collect { promptConflicts = true }
     }
     if (promptConflicts && conflicts.isNotEmpty()) {
-        androidx.compose.material3.AlertDialog(
+        com.timetrace.core.ui.components.AppAlertDialog(
             onDismissRequest = { promptConflicts = false },
             title = { Text("有 ${conflicts.size} 条冲突待处理") },
             text = { Text("已保留双方内容。也可以稍后在坚果云同步设置中处理。") },
             confirmButton = {
-                androidx.compose.material3.TextButton(onClick = { promptConflicts = false; reviewing = true }) { Text("对比处理") }
+                com.timetrace.core.ui.components.AccentTextButton(onClick = { promptConflicts = false; reviewing = true }) { Text("对比处理") }
             },
             dismissButton = {
-                androidx.compose.material3.TextButton(onClick = { promptConflicts = false }) { Text("稍后") }
+                com.timetrace.core.ui.components.AccentTextButton(onClick = { promptConflicts = false }) { Text("稍后") }
             }
         )
     }
@@ -751,7 +751,6 @@ private fun AppShell(
                     SearchScreen(
                         noteRepository = container.notes,
                         todoRepository = container.todos,
-                        tagRepository = container.tags,
                         settingsRepository = container.settings,
                         onOpenNote = { id, offset -> navController.navigate(Routes.noteEditor(id, bodyOffset = offset)) },
                         onOpenTodo = { id -> navController.navigate(Routes.todoEditor(id, TimeUtils.today())) },
@@ -785,16 +784,24 @@ private fun AppShell(
                         settingsRepository = container.settings,
                         folderRepository = container.folders,
                         onOpenNote = { id -> navController.navigate(Routes.privateEditor(id)) },
+                        onCreateNote = { navController.navigate(Routes.privateEditor(null)) },
                         onBack = { navController.popBackStack() }
                     )
                 }
 
-                composable("${Routes.PRIVATE_EDITOR}?${Routes.ARG_NOTE_ID}={${Routes.ARG_NOTE_ID}}") { entry ->
+                composable(
+                    "${Routes.PRIVATE_EDITOR}?${Routes.ARG_NOTE_ID}={${Routes.ARG_NOTE_ID}}",
+                    arguments = listOf(navArgument(Routes.ARG_NOTE_ID) {
+                        type = NavType.StringType
+                        nullable = true
+                        defaultValue = null
+                    })
+                ) { entry ->
                     PrivateEditorScreen(
                         privateNotes = container.privateNotes,
                         folderRepository = container.folders,
                         settingsRepository = container.settings,
-                        noteId = entry.arguments?.getString(Routes.ARG_NOTE_ID).orEmpty(),
+                        noteId = entry.arguments?.getString(Routes.ARG_NOTE_ID),
                         onBack = { navController.popBackStack() }
                     )
                 }

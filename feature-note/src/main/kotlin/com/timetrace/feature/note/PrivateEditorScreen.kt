@@ -36,12 +36,12 @@ fun PrivateEditorScreen(
     privateNotes: PrivateNoteRepository,
     folderRepository: FolderRepository,
     settingsRepository: SettingsRepository,
-    noteId: String,
+    noteId: String?,
     onBack: () -> Unit
 ) {
     SecureWindowEffect()
 
-    val viewModel = rememberViewModel(key = noteId) {
+    val viewModel = rememberViewModel(key = noteId ?: "new_private_note") {
         PrivateEditorViewModel(privateNotes, folderRepository)
     }
     val loadState by viewModel.loadState.collectAsStateWithLifecycle()
@@ -52,7 +52,7 @@ fun PrivateEditorScreen(
         EditorCore(viewModel, settingsRepository, ready = true, onBack = onBack)
         return
     }
-    FloatingScaffold(topBar = {
+    FloatingScaffold(paperOnly = true, topBar = {
         FloatingTopBar(
             title = { Text("私密备忘") },
             navigationIcon = {

@@ -5,10 +5,8 @@ import androidx.lifecycle.viewModelScope
 import com.timetrace.core.data.model.Folder
 import com.timetrace.core.data.model.Note
 import com.timetrace.core.data.model.NoteColor
-import com.timetrace.core.data.model.Tag
 import com.timetrace.core.data.repository.FolderRepository
 import com.timetrace.core.data.repository.NoteRepository
-import com.timetrace.core.data.repository.TagRepository
 import com.timetrace.core.data.util.Ids
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -28,7 +26,6 @@ import kotlinx.coroutines.sync.withLock
 @OptIn(FlowPreview::class)
 internal class NoteEditorViewModel(
     private val noteRepository: NoteRepository,
-    private val tagRepository: TagRepository,
     folderRepository: FolderRepository,
     noteId: String?,
     /**
@@ -53,7 +50,6 @@ internal class NoteEditorViewModel(
     private val _isPinned = MutableStateFlow(false)
     private val _isArchived = MutableStateFlow(false)
     private val _color = MutableStateFlow(NoteColor.NONE)
-    private val _tags = MutableStateFlow<List<Tag>>(emptyList())
     private var clearSaveFeedback: Job? = null
     private val _saveState = MutableStateFlow(SaveState.IDLE)
 
@@ -66,7 +62,6 @@ internal class NoteEditorViewModel(
     override val isPinned: StateFlow<Boolean> = _isPinned.asStateFlow()
     override val isArchived: StateFlow<Boolean> = _isArchived.asStateFlow()
     override val color: StateFlow<NoteColor> = _color.asStateFlow()
-    val tags: StateFlow<List<Tag>> = _tags.asStateFlow()
     override val saveState: StateFlow<SaveState> = _saveState.asStateFlow()
     override val createdAt: StateFlow<Long> = _createdAt.asStateFlow()
     override val updatedAt: StateFlow<Long> = _updatedAt.asStateFlow()
@@ -93,7 +88,7 @@ internal class NoteEditorViewModel(
      * fresh edit: every memo got rewritten (and its updatedAt bumped) about 600ms after
      * being opened, which also shuffled the 按更新时间 list for no reason.
      */
-    private var baseline: Draft = Draft("", "", NoteColor.NONE, emptyList(), initialFolderId)
+    private var baseline: Draft = Draft("", "", NoteColor.NONE, initialFolderId)
 
     init {
         viewModelScope.launch {
@@ -113,8 +108,7 @@ internal class NoteEditorViewModel(
                     _isArchived.value = note.isArchived
                     _color.value = note.color
                     _folderId.value = note.folderId
-                    _tags.value = note.tags
-                    baseline = Draft(note.title, note.content, note.color, note.tags, note.folderId)
+                    baseline = Draft(note.title, note.content, note.color, note.folderId)
                 }
                 _ready.value = true
             }
@@ -125,8 +119,8 @@ internal class NoteEditorViewModel(
         // database and then rebuilt the row from a Draft that did not carry folderId, so
         // the very next autosave put the memo back into 未分类.
         viewModelScope.launch {
-            combine(_title, _content, _color, _tags, _folderId) { t, c, col, tg, folder ->
-                Draft(t, c, col, tg, folder)
+            combine(_title, _content, _color, _folderId) { t, c, col, folder ->
+                Draft(t, c, col, folder)
             }
                 .distinctUntilChanged()
                 .debounce(600)
@@ -165,26 +159,15 @@ internal class NoteEditorViewModel(
         viewModelScope.launch { noteRepository.setArchived(id, archived) }
     }
 
-    fun addTag(name: String) {
-        val trimmed = name.trim()
-        if (trimmed.isEmpty() || _tags.value.any { it.name.equals(trimmed, ignoreCase = true) }) return
-        _tags.value = _tags.value + Tag(id = Ids.newId(), name = trimmed)
-    }
-
-    fun removeTag(name: String) {
-        _tags.value = _tags.value.filterNot { it.name == name }
-    }
-
     var converted = false
         private set
 
     fun onConverted() {
         converted = true
         _ready.value = false
-        baseline = Draft("", "", NoteColor.NONE, emptyList(), null)
+        baseline = Draft("", "", NoteColor.NONE, null)
         _title.value = ""
         _content.value = ""
-        _tags.value = emptyList()
     }
 
     override fun flush(onSaved: () -> Unit) = viewModelScope.launch {
@@ -215,7 +198,7 @@ internal class NoteEditorViewModel(
 
     private suspend fun persistCurrentDraft() {
         if (!_ready.value || deleted || (!isNew && !hasStoredNote)) return
-        val draft = Draft(_title.value, _content.value, _color.value, _tags.value, _folderId.value)
+        val draft = Draft(_title.value, _content.value, _color.value, _folderId.value)
         if (draft == baseline) return
         if (!hasStoredNote && draft.title.isBlank() && draft.content.isBlank()) return
         persist(draft)
@@ -259,7 +242,7 @@ internal class NoteEditorViewModel(
                 isArchived = _isArchived.value,
                 color = draft.color,
                 folderId = draft.folderId,
-                tags = draft.tags
+                tags = existing?.tags.orEmpty()
             )
         )
         _createdAt.value = existing?.createdAt ?: initialCreatedAt
@@ -271,7 +254,6 @@ internal class NoteEditorViewModel(
         val title: String,
         val content: String,
         val color: NoteColor,
-        val tags: List<Tag>,
         /** Part of the draft so a folder move is saved by the same autosave as the text. */
         val folderId: String?
     )

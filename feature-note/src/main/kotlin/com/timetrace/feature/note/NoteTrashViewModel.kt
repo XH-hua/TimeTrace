@@ -19,13 +19,17 @@ class NoteTrashViewModel(private val noteRepository: NoteRepository) : ViewModel
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val messages: SharedFlow<String> = _messages
 
-    fun restore(id: String) = viewModelScope.launch {
-        noteRepository.restore(id)
+    fun restore(id: String) = restore(setOf(id))
+
+    fun restore(ids: Set<String>) = viewModelScope.launch {
+        ids.forEach { noteRepository.restore(it) }
         _messages.tryEmit("已恢复")
     }
 
-    fun deleteForever(id: String) = viewModelScope.launch {
-        noteRepository.deleteForever(id)
+    fun deleteForever(id: String) = deleteForever(setOf(id))
+
+    fun deleteForever(ids: Set<String>) = viewModelScope.launch {
+        ids.forEach { noteRepository.deleteForever(it) }
         _messages.tryEmit("已永久删除")
     }
 

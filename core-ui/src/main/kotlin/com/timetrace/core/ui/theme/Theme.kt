@@ -25,6 +25,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -72,9 +74,9 @@ val LocalBottomBarInset = compositionLocalOf { 0.dp }
 @Composable
 fun TimeTraceTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
-    dynamicColor: Boolean = true,
-    visualStyle: VisualStyle = VisualStyle.MINIMAL,
-    brandPalette: String = "TEAL",
+    dynamicColor: Boolean = false,
+    visualStyle: VisualStyle = VisualStyle.LIQUID_GLASS,
+    brandPalette: String = "LAVENDER",
     brandAccent: String = "AUTO",
     sakuraBackground: Boolean = false,
     content: @Composable () -> Unit
@@ -120,13 +122,15 @@ fun TimeTraceTheme(
     // background: every tier then owns its own "paper", including the flat ones.
     val painted = paperModifier(spec, base)
 
+    val pageBackdropHost = remember { PageBackdropHost() }
     CompositionLocalProvider(
         LocalVisualSpec provides spec,
         LocalVisualCapabilities provides capabilities,
         LocalBaseColorScheme provides base,
         LocalDynamicAccent provides dynamicAccent,
         LocalFlowers provides if (sakuraBackground) selectedAccent.copy(alpha = if (darkTheme) 0.15f else 0.12f) else Color.Unspecified,
-        LocalThemeAccent provides selectedAccent
+        LocalThemeAccent provides selectedAccent,
+        LocalPageBackdropHost provides pageBackdropHost
     ) {
         // The shape of this composition must NOT depend on the style.
         //
@@ -243,9 +247,9 @@ private fun applyBrandPalette(base: ColorScheme, name: String, dark: Boolean): C
         surfaceBright = if (dark) Color(0xFF393039) else Color(0xFFFFFBFC),
         surfaceDim = if (dark) Color(0xFF151015) else Color(0xFFE8DDE1),
         surfaceContainerLowest = if (dark) Color(0xFF100B0F) else Color.White,
-        surfaceContainerLow = if (dark) Color(0xFF21181D) else surface.copy(alpha = 0.72f),
-        surfaceContainer = if (dark) Color(0xFF261D22) else r.surfaceVariant.copy(alpha = 0.45f),
-        surfaceContainerHigh = if (dark) Color(0xFF30262C) else r.surfaceVariant.copy(alpha = 0.68f),
+        surfaceContainerLow = if (dark) Color(0xFF21181D) else surface.copy(alpha = 0.72f).compositeOver(r.background),
+        surfaceContainer = if (dark) Color(0xFF261D22) else r.surfaceVariant.copy(alpha = 0.45f).compositeOver(r.background),
+        surfaceContainerHigh = if (dark) Color(0xFF30262C) else r.surfaceVariant.copy(alpha = 0.68f).compositeOver(r.background),
         surfaceContainerHighest = if (dark) Color(0xFF3A3036) else r.surfaceVariant
     )
     if (card == null) return palette
@@ -258,6 +262,22 @@ private fun applyBrandPalette(base: ColorScheme, name: String, dark: Boolean): C
         surfaceContainer = card, surfaceContainerHigh = tone(0.06f), surfaceContainerHighest = tone(0.12f)
     )
 }
+
+/** Opaque Apple-style elevated dialog surface (always alpha = 1f, never muddy translucent). */
+@Composable
+fun dialogContainerColor(): Color {
+    val scheme = MaterialTheme.colorScheme
+    val dark = scheme.onSurface.luminance() > 0.5f
+    val base = scheme.surfaceContainerHigh.copy(alpha = 1f)
+    return if (dark) {
+        lerp(Color(0xFF1E1F24), base, 0.35f)
+    } else {
+        lerp(Color.White, base, 0.16f)
+    }
+}
+
+/** Standard crisp rounded shape for all app dialogs and pickers. */
+fun dialogShape(): RoundedCornerShape = RoundedCornerShape(28.dp)
 
 private val LocalFlowers = staticCompositionLocalOf { Color.Unspecified }
 

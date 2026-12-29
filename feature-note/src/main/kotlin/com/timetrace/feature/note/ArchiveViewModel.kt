@@ -28,8 +28,17 @@ class ArchiveViewModel(private val noteRepository: NoteRepository) : ViewModel()
      * Unarchiving removes the row from this page, which on its own looks like a failed tap.
      * The message is what tells the user the memo went back to the main list instead.
      */
-    fun unarchive(id: String) = viewModelScope.launch {
-        noteRepository.setArchived(id, false)
-        _messages.tryEmit("已取消归档")
+    fun unarchive(id: String) = unarchive(setOf(id))
+
+    fun unarchive(ids: Set<String>) = viewModelScope.launch {
+        if (ids.isEmpty()) return@launch
+        ids.forEach { noteRepository.setArchived(it, false) }
+        _messages.tryEmit(if (ids.size == 1) "已取消归档" else "已取消归档 ${ids.size} 条备忘")
+    }
+
+    fun moveToTrash(ids: Set<String>) = viewModelScope.launch {
+        if (ids.isEmpty()) return@launch
+        ids.forEach { noteRepository.moveToTrash(it) }
+        _messages.tryEmit(if (ids.size == 1) "已移入回收站" else "已将 ${ids.size} 条备忘移入回收站")
     }
 }

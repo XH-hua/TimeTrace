@@ -9,7 +9,6 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.CheckCircle
@@ -35,6 +34,9 @@ import com.timetrace.core.ui.components.FrostedFab
 import com.timetrace.core.ui.components.appTopBarColors
 import com.timetrace.core.ui.theme.LocalBottomBarInset
 import com.timetrace.core.ui.theme.LocalThemeAccent
+import com.timetrace.core.ui.theme.panelBorderColor
+import com.timetrace.core.ui.theme.panelColor
+import com.timetrace.core.ui.theme.panelShape
 import com.timetrace.core.ui.theme.backdropSource
 import com.timetrace.core.ui.theme.rememberBackdropState
 import com.timetrace.core.ui.theme.tierPaper
@@ -168,15 +170,20 @@ private fun FolderManagerRow(
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
-    val shape = RoundedCornerShape(18.dp)
-    val surface = MaterialTheme.colorScheme.surfaceContainerHigh
+    val shape = panelShape(16.dp)
+    val base = panelColor(elevated = true)
+    val borderColor = if (selected) accent.copy(alpha = 0.75f) else panelBorderColor()
     Surface(
         shape = shape,
-        color = accent.copy(alpha = if (selected) 0.18f else 0.055f).compositeOver(surface),
-        tonalElevation = 2.dp,
+        color = if (selected) accent.copy(alpha = 0.14f).compositeOver(base) else base,
+        tonalElevation = 0.dp,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
             .clip(shape)
-            .border(if (selected) 2.dp else 1.dp, accent.copy(alpha = if (selected) 0.75f else 0.35f), shape)
+            .then(
+                if (borderColor != Color.Transparent) {
+                    Modifier.border(if (selected) 2.dp else 1.dp, borderColor, shape)
+                } else Modifier
+            )
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
     ) {
         Row(Modifier.heightIn(min = 64.dp).padding(start = 16.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {

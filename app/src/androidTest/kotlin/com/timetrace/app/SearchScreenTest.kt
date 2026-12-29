@@ -38,7 +38,6 @@ class SearchScreenTest {
                 SearchScreen(
                     noteRepository = graph.notes,
                     todoRepository = graph.todos,
-                    tagRepository = graph.tags,
                     settingsRepository = graph.settings,
                     onOpenNote = { _, _ -> },
                     onOpenTodo = {},
@@ -69,7 +68,6 @@ class SearchScreenTest {
                 SearchScreen(
                     noteRepository = graph.notes,
                     todoRepository = graph.todos,
-                    tagRepository = graph.tags,
                     settingsRepository = graph.settings,
                     onOpenNote = { _, _ -> },
                     onOpenTodo = {},
@@ -102,7 +100,6 @@ class SearchScreenTest {
                 SearchScreen(
                     noteRepository = graph.notes,
                     todoRepository = graph.todos,
-                    tagRepository = graph.tags,
                     settingsRepository = graph.settings,
                     onOpenNote = { _, _ -> },
                     onOpenTodo = {},

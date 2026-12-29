@@ -124,8 +124,11 @@ internal fun validateRows(root: JsonValue.Obj, version: Int, meta: VaultMeta?): 
                     "priority" -> v.isOrdinal(Priority.entries.size)
                     "kind" -> v.isOrdinal(FocusKind.entries.size)
                     "repeatRule" -> v.isOrdinal(RepeatRule.entries.size)
-                    "color" -> if (kind == "notes") v.isOrdinal(NoteColor.entries.size)
-                        else v is JsonValue.Num && v.value == v.value.toInt().toDouble()
+                    "color" -> if (kind == "notes") {
+                        v is JsonValue.Num && v.value % 1.0 == 0.0 &&
+                            v.value >= Int.MIN_VALUE.toDouble() && v.value <= Int.MAX_VALUE.toDouble() &&
+                            NoteColor.isValidRaw(v.value.toInt())
+                    } else v is JsonValue.Num && v.value == v.value.toInt().toDouble()
                     "isDeleted","isPrivate","isArchived","isPinned","isDone","completed","reminderEnabled" -> v is JsonValue.Bool
                     else -> (v == JsonValue.Null && k in listOf("deletedAt","reminderAt","endAt","doneAt")) ||
                         (v is JsonValue.Num && v.value % 1.0 == 0.0 &&
@@ -143,7 +146,8 @@ internal fun validateRows(root: JsonValue.Obj, version: Int, meta: VaultMeta?): 
         require(counts.num("privateNotes") == privateCount.toDouble()) { "私密备忘数量不符" }
     }
     return ImportSummary(root.arr("notes").size, root.arr("todos").size, root.arr("focusSessions").size,
-        root.arr("tags").size, root.arr("folders").size, privateCount, exportedAt = time.toLong())
+        root.arr("tags").size, root.arr("folders").size, privateCount, exportedAt = time.toLong(),
+        hasVault = meta != null)
 }
 
 internal fun verifyPrivate(root: JsonValue.Obj, meta: VaultMeta, secret: String) {

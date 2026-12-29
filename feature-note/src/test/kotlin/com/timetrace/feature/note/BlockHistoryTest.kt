@@ -8,6 +8,23 @@ import org.junit.Test
 class BlockHistoryTest {
     private fun atEnd(text: String) = TextFieldValue(text, TextRange(text.length))
 
+    @Test fun batchToolsEachUndoInOneStepIncludingReversedSelection() {
+        val text = "前\n甲\n乙\n后"
+        for (action in listOf<BlockDoc.() -> BlockDoc>(
+            { uncheckAll() }, { clearCheckedItems() }, { insertText("12:30") },
+            { toggleList(ListKind.ORDERED) }, { toggleHeading() }, { toggleQuote() }
+        )) {
+            val history = NoteEditHistory("题", "$text\n- [x] a\n- [x] b")
+            history.updateBody(TextFieldValue(text, TextRange(6, 2)))
+            val before = history.fields
+            history.transform(action)
+            assertNotEquals(before.source, history.fields.source)
+            history.undo()
+            assertEquals(before, history.fields)
+            assertFalse(history.canUndo)
+        }
+    }
+
     @Test fun structuralEditsRestoreExactBlocksAndCursor() {
         val history = NoteEditHistory("", "1. a\n2. b\n3. c")
         history.selectBlock(1)

@@ -27,7 +27,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -39,11 +41,14 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Fingerprint
+import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.LockOpen
+import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -78,8 +83,8 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.timetrace.core.ui.components.AppAlertDialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.timetrace.core.data.model.Note
 import com.timetrace.core.data.repository.FolderRepository
@@ -113,6 +118,8 @@ import kotlinx.coroutines.launch
 /** Matches the design doc: anything shorter is not worth a 200k-iteration PBKDF2 derivation. */
 private const val MIN_PASSPHRASE_LENGTH = 8
 
+private enum class PrivacyAction { MOVE, PUBLISH, TRASH, DELETE, EMPTY }
+
 /**
  * The privacy page. Renders strictly from [VaultStatus]:
  *
@@ -133,6 +140,7 @@ fun PrivacyScreen(
     settingsRepository: SettingsRepository,
     folderRepository: FolderRepository,
     onOpenNote: (String) -> Unit,
+    onCreateNote: () -> Unit,
     onBack: () -> Unit
 ) {
     SecureWindowEffect()
@@ -148,7 +156,7 @@ fun PrivacyScreen(
     val recoveryCode by viewModel.recoveryCode.collectAsStateWithLifecycle()
     // The private list follows the same 设置 · 样式 knobs as 备忘录, so the two lists read as
     // one app instead of two different screens.
-    val notePreferences by settingsRepository.settings.collectAsStateWithLifecycle(initialValue = null)
+    val firstLineAsTitle by viewModel.firstLineAsTitle.collectAsStateWithLifecycle()
     val layout by viewModel.layout.collectAsStateWithLifecycle()
     val listTime by viewModel.listTime.collectAsStateWithLifecycle()
     val folderNames by viewModel.folderNames.collectAsStateWithLifecycle()
@@ -169,7 +177,22 @@ fun PrivacyScreen(
         searchOpen = false
         viewModel.onQueryChange("")
     }
-    BackHandler(unlocked && searchOpen, onBack = closeSearch)
+    val folders by viewModel.folders.collectAsStateWithLifecycle()
+    var selectedNoteIds by remember(unlocked, filter) { mutableStateOf(emptySet<String>()) }
+    val selectionMode = selectedNoteIds.isNotEmpty()
+    val selectedNotes = notes.filter { it.id in selectedNoteIds }
+    val shouldPin = !selectedNotes.all { it.isPinned }
+    var pendingAction by remember(unlocked, filter, selectedNoteIds) { mutableStateOf<PrivacyAction?>(null) }
+    val clearSelection = { selectedNoteIds = emptySet<String>() }
+    val pinSelection = {
+        viewModel.setPinned(selectedNoteIds, shouldPin)
+        clearSelection()
+    }
+    BackHandler(unlocked && searchOpen && !selectionMode, onBack = closeSearch)
+    BackHandler(enabled = selectionMode, onBack = clearSelection)
+    LaunchedEffect(notes) {
+        selectedNoteIds = selectedNoteIds intersect notes.mapTo(mutableSetOf()) { it.id }
+    }
     LaunchedEffect(unlocked) {
         if (!unlocked) {
             searchOpen = false
@@ -239,11 +262,38 @@ fun PrivacyScreen(
                 FloatingTopBar(
                     title = { Text("隐私备忘录") },
                     navigationIcon = {
-                        IconButton(onClick = if (searchOpen) closeSearch else onBack) {
+                        IconButton(onClick = if (selectionMode) clearSelection else if (searchOpen) closeSearch else onBack) {
                             Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回")
                         }
                     },
-                    actions = if (!unlocked) null else ({
+                    actions = if (!unlocked) null else if (selectionMode) ({
+                        Text(
+                            "已选 ${selectedNoteIds.size}",
+                            style = MaterialTheme.typography.labelMedium,
+                            modifier = Modifier.padding(start = 16.dp, end = 4.dp)
+                        )
+                        if (filter == PrivacyFilter.NOTES && selectedNoteIds.size == 1) {
+                            NoteOverflowMenu(
+                                secure = true,
+                                description = "更多便签操作",
+                                items = listOf(
+                                    NoteMenuItem(if (shouldPin) "置顶" else "取消置顶", Icons.Outlined.PushPin, onClick = pinSelection),
+                                    NoteMenuItem("取消私密", Icons.Outlined.LockOpen) {
+                                        pendingAction = PrivacyAction.PUBLISH
+                                    },
+                                    NoteMenuItem("移动到文件夹", Icons.Outlined.Folder) {
+                                        pendingAction = PrivacyAction.MOVE
+                                    },
+                                    NoteMenuItem("移入回收站", Icons.Outlined.Delete, destructive = true) {
+                                        pendingAction = PrivacyAction.TRASH
+                                    }
+                                )
+                            )
+                        }
+                        IconButton(onClick = clearSelection) {
+                            Icon(Icons.Outlined.Close, contentDescription = "退出多选")
+                        }
+                    }) else ({
                         if (filter == PrivacyFilter.NOTES) {
                             IconButton(onClick = { if (searchOpen) closeSearch() else searchOpen = true }) {
                                 if (searchOpen) Icon(Icons.Outlined.Close, contentDescription = "关闭搜索")
@@ -261,6 +311,11 @@ fun PrivacyScreen(
                                     ) {
                                         if (vaultState.biometricEnabled) viewModel.disableBiometric()
                                         else startBiometricEnrollment()
+                                    })
+                                }
+                                if (filter == PrivacyFilter.TRASH && notes.isNotEmpty()) {
+                                    add(NoteMenuItem("清空回收站", Icons.Outlined.DeleteSweep, destructive = true) {
+                                        pendingAction = PrivacyAction.EMPTY
                                     })
                                 }
                             }
@@ -291,10 +346,10 @@ fun PrivacyScreen(
         floatingActionButton = {
             // Creating a memo only makes sense in the notes view; in the trash the FAB would
             // be a second way to do the same thing the empty state already explains.
-            if (vaultState.status == VaultStatus.Unlocked && filter == PrivacyFilter.NOTES) {
+            if (unlocked && !selectionMode && filter == PrivacyFilter.NOTES) {
                 FrostedFab(
                     state = backdrop,
-                    onClick = { viewModel.create { id -> onOpenNote(id) } },
+                    onClick = onCreateNote,
                     modifier = Modifier.padding(bottom = LocalBottomBarInset.current)
                         .semantics { contentDescription = "新建私密备忘" }
                 ) { Icon(Icons.Outlined.Add, contentDescription = "新建私密备忘") }
@@ -320,21 +375,93 @@ fun PrivacyScreen(
                 )
 
                 VaultStatus.Unlocked -> UnlockedBody(
+                    waterfallState = viewModel.waterfallState,
+                    listState = viewModel.listState,
+                    compactState = viewModel.compactState,
                     topInset = padding.calculateTopPadding(),
                     notes = notes,
                     filter = filter,
                     query = query,
                     layout = layout,
-                    firstLineAsTitle = notePreferences?.firstLineAsTitle == true,
+                    firstLineAsTitle = firstLineAsTitle,
                     listTime = listTime,
                     folderNames = folderNames,
                     onOpenNote = onOpenNote,
-                    onMoveToTrash = { id -> viewModel.moveToTrash(id) },
+                    selectedIds = selectedNoteIds,
+                    onSelect = { selectedNoteIds = selectedNoteIds + it },
+                    onToggle = { selectedNoteIds = selectedNoteIds.toggleNote(it) },
                     onRestore = { id -> viewModel.restore(id) },
                     onDeleteForever = { id -> viewModel.deleteForever(id) }
                 )
             }
+            if (unlocked && selectionMode) {
+                SelectionActionBar(
+                    backdrop = backdrop,
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                    actions = if (filter == PrivacyFilter.TRASH) {
+                        trashSelectionActions(
+                            onRestore = { viewModel.restore(selectedNoteIds); clearSelection() },
+                            onDelete = { pendingAction = PrivacyAction.DELETE }
+                        )
+                    } else listOf(
+                        SelectionAction(if (shouldPin) "置顶" else "取消置顶", Icons.Outlined.PushPin, onClick = pinSelection),
+                        SelectionAction("移动", Icons.Outlined.Folder) { pendingAction = PrivacyAction.MOVE },
+                        SelectionAction("删除", Icons.Outlined.Delete, destructive = true) {
+                            pendingAction = PrivacyAction.TRASH
+                        }
+                    )
+                )
+            }
         }
+    }
+
+    val dismiss = { pendingAction = null }
+    if (unlocked) when (pendingAction) {
+        PrivacyAction.MOVE -> FolderPickerDialog(
+            secure = true,
+            folders = folders,
+            currentFolderId = selectedNotes.map { it.folderId }.distinct().singleOrNull(),
+            onPick = { folderId ->
+                viewModel.moveToFolder(selectedNoteIds, folderId)
+                clearSelection()
+            },
+            onDismiss = dismiss
+        )
+        PrivacyAction.PUBLISH -> selectedNotes.singleOrNull()?.let { note ->
+            ConfirmDialog(
+                secure = true,
+                title = "取消私密",
+                message = "这条备忘将移到普通备忘录，不再加密，并可参与同步。确认取消私密？",
+                confirmLabel = "取消私密",
+                onConfirm = { viewModel.makePublic(note.id); clearSelection() },
+                onDismiss = dismiss
+            )
+        }
+        PrivacyAction.TRASH -> ConfirmDialog(
+            secure = true,
+            title = "移入回收站",
+            message = "将所选 ${selectedNoteIds.size} 条私密备忘移入回收站？之后可以恢复。",
+            confirmLabel = "移入回收站",
+            onConfirm = { viewModel.moveToTrash(selectedNoteIds); clearSelection() },
+            onDismiss = dismiss
+        )
+        PrivacyAction.DELETE -> ConfirmDialog(
+            secure = true,
+            title = "彻底删除",
+            message = "所选 ${selectedNoteIds.size} 条私密备忘将被永久删除，无法恢复。",
+            confirmLabel = "彻底删除",
+            onConfirm = { viewModel.deleteForever(selectedNoteIds); clearSelection() },
+            onDismiss = dismiss
+        )
+        PrivacyAction.EMPTY -> ConfirmDialog(
+            secure = true,
+            title = "清空回收站",
+            message = "隐私回收站中的 ${notes.size} 条备忘将被永久删除，无法恢复。",
+            confirmLabel = "清空回收站",
+            onConfirm = { viewModel.emptyTrash(); dismiss() },
+            onDismiss = dismiss
+        )
+        null -> Unit
     }
 
     if (recoveryUnlockOpen) {
@@ -572,6 +699,9 @@ private fun PrivacyHeroIcon(icon: ImageVector) {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun UnlockedBody(
+    waterfallState: LazyStaggeredGridState,
+    listState: LazyListState,
+    compactState: LazyListState,
     topInset: androidx.compose.ui.unit.Dp,
     notes: List<Note>,
     filter: PrivacyFilter,
@@ -581,16 +711,17 @@ private fun UnlockedBody(
     listTime: NoteListTime,
     folderNames: Map<String, String>,
     onOpenNote: (String) -> Unit,
-    onMoveToTrash: (String) -> Unit,
+    selectedIds: Set<String>,
+    onSelect: (String) -> Unit,
+    onToggle: (String) -> Unit,
     onRestore: (String) -> Unit,
     onDeleteForever: (String) -> Unit
 ) {
     val motion = LocalMotion.current
     val bottomInset = LocalBottomBarInset.current
-    var pendingDelete by remember { mutableStateOf<Note?>(null) }
-    // Long-pressing a card is how 备忘录 reaches 设为私密 / 归档 / 删除; the same gesture moves a
-    // private memo to the recycle bin here, so a card needs no second hit target of its own.
-    var pendingTrash by remember { mutableStateOf<Note?>(null) }
+    val selectionMode = selectedIds.isNotEmpty()
+    val bottomPadding = if (selectionMode) selectionBarReserve() + 12.dp else 96.dp + bottomInset
+    var pendingDelete by remember(filter) { mutableStateOf<String?>(null) }
 
     /** 设置 · 列表显示时间 picks which timestamp a card prints. */
     fun shownTime(note: Note): Long =
@@ -624,7 +755,7 @@ private fun UnlockedBody(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(
                         top = topInset + 4.dp,
-                        bottom = 96.dp + bottomInset
+                        bottom = bottomPadding
                     ),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
@@ -632,7 +763,12 @@ private fun UnlockedBody(
                         NoteTrashRow(
                             note = note,
                             onRestore = { onRestore(note.id) },
-                            onDeleteForever = { pendingDelete = note },
+                            onDeleteForever = { pendingDelete = note.id },
+                            firstLineAsTitle = firstLineAsTitle,
+                            selected = note.id in selectedIds,
+                            selectionMode = selectionMode,
+                            onClick = { if (selectionMode) onToggle(note.id) },
+                            onLongClick = { onSelect(note.id) },
                             modifier = Modifier.animateItem(
                                 fadeInSpec = motion.tween(MotionDurations.BASE),
                                 placementSpec = motion.itemPlacement,
@@ -645,45 +781,25 @@ private fun UnlockedBody(
                 NoteCollection(
                     notes = notes,
                     layout = layout,
-                    contentPadding = PaddingValues(top = topInset + 12.dp, bottom = 96.dp + bottomInset),
+                    waterfallState = waterfallState,
+                    listState = listState,
+                    compactState = compactState,
+                    contentPadding = PaddingValues(top = topInset + 12.dp, bottom = bottomPadding),
                     firstLineAsTitle = firstLineAsTitle,
                     folderNameFor = { note -> note.folderId?.let { folderNames[it] } },
                     timeFor = ::shownTime,
                     query = query.trim(),
-                    onClick = { onOpenNote(it.id) },
-                    onLongClick = { pendingTrash = it }
+                    selectedIds = selectedIds,
+                    onClick = { if (selectionMode) onToggle(it.id) else onOpenNote(it.id) },
+                    onLongClick = { onSelect(it.id) }
                 )
             }
         }
     }
 
-    pendingTrash?.let { note ->
-        AlertDialog(
-            onDismissRequest = { pendingTrash = null },
-            title = { Text(note.displayTitle, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            text = {
-                Text(
-                    "私密备忘删除后先进回收站，之后可以恢复。",
-                    style = MaterialTheme.typography.bodyMedium
-                )
-            },
-            confirmButton = {
-                AccentTextButton(onClick = {
-                    onMoveToTrash(note.id)
-                    pendingTrash = null
-                }) {
-                    Icon(Icons.Outlined.Delete, contentDescription = null)
-                    Text(text = "移到回收站", modifier = Modifier.padding(start = 8.dp))
-                }
-            },
-            dismissButton = {
-                AccentTextButton(onClick = { pendingTrash = null }) { Text("取消") }
-            }
-        )
-    }
-
-    pendingDelete?.let { note ->
+    notes.firstOrNull { it.id == pendingDelete }?.let { note ->
         ConfirmDialog(
+            secure = true,
             title = "彻底删除",
             message = "「${note.displayTitle}」将被永久删除，无法恢复。",
             confirmLabel = "永久删除",
@@ -752,7 +868,8 @@ private fun RecoveryUnlockDialog(
     val matches = passphrase == confirmation
     val canConfirm = code.isNotBlank() && longEnough && matches && !busy
 
-    AlertDialog(
+    AppAlertDialog(
+        secure = true,
         onDismissRequest = onDismiss,
         title = { Text("用恢复码解锁") },
         text = {
@@ -833,7 +950,8 @@ private fun RecoveryCodeDialog(code: String, onConfirm: () -> Unit) {
     val clipboard = LocalClipboardManager.current
     var copied by remember { mutableStateOf(false) }
 
-    AlertDialog(
+    AppAlertDialog(
+        secure = true,
         onDismissRequest = { /* acknowledged only by 我已抄下 */ },
         title = { Text("你的恢复码") },
         text = {
@@ -843,25 +961,30 @@ private fun RecoveryCodeDialog(code: String, onConfirm: () -> Unit) {
                     style = MaterialTheme.typography.bodyMedium
                 )
                 Spacer(Modifier.height(16.dp))
-                SelectionContainer {
-                    Text(
-                        text = code,
-                        fontFamily = FontFamily.Monospace,
-                        style = MaterialTheme.typography.titleMedium
-                    )
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f)
+                ) {
+                    SelectionContainer(Modifier.fillMaxWidth().padding(14.dp)) {
+                        Text(
+                            text = code,
+                            fontFamily = FontFamily.Monospace,
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                    }
                 }
             }
         },
-        confirmButton = {
-            Row {
-                AccentTextButton(onClick = {
-                    clipboard.setText(AnnotatedString(code))
-                    copied = true
-                }) {
-                    Text(if (copied) "已复制" else "复制")
-                }
-                AccentTextButton(onClick = onConfirm) { Text("我已抄下") }
+        dismissButton = {
+            AccentTextButton(onClick = {
+                clipboard.setText(AnnotatedString(code))
+                copied = true
+            }) {
+                Text(if (copied) "已复制" else "复制")
             }
+        },
+        confirmButton = {
+            AccentTextButton(onClick = onConfirm) { Text("我已抄下") }
         }
     )
 }

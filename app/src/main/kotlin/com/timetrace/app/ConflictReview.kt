@@ -1,7 +1,9 @@
 package com.timetrace.app
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -12,6 +14,9 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
+import com.timetrace.core.ui.components.AccentTextButton
+import com.timetrace.core.ui.components.AppAlertDialog
+import com.timetrace.core.ui.theme.LocalThemeAccent
 import com.timetrace.feature.sync.Comparison
 import com.timetrace.feature.sync.Resolution
 import com.timetrace.feature.sync.SyncRepository
@@ -57,7 +62,8 @@ internal fun ConflictReview(
             }
         }
     }
-    AlertDialog(
+    AppAlertDialog(
+        secure = true,
         properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
         onDismissRequest = { if (!saving) dismiss() },
         title = { Text("有 ${entries.size} 条冲突待处理") },
@@ -75,38 +81,45 @@ internal fun ConflictReview(
                     }
                 }
                 if (loaded && error == null) {
+                    val accent = LocalThemeAccent.current
                     if (versions == null) {
-                        TextButton(enabled = !saving, onClick = { select(Resolution.BOTH) }) { Text("移除此提示") }
+                        AccentTextButton(enabled = !saving, onClick = { select(Resolution.BOTH) }) { Text("移除此提示") }
                     } else Resolution.entries.forEach { choice ->
                         OutlinedButton(
-                            onClick = { select(choice) }, enabled = !saving,
-                            modifier = Modifier.fillMaxWidth()
+                            onClick = { select(choice) },
+                            enabled = !saving,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = CircleShape,
+                            border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = accent)
                         ) { Text(choice.label) }
                     }
                 }
             }
         },
         confirmButton = {
-            if (entries.size > 1) TextButton(enabled = !saving, onClick = { index = (index + 1) % entries.size }) {
+            if (entries.size > 1) AccentTextButton(enabled = !saving, onClick = { index = (index + 1) % entries.size }) {
                 Text("下一条")
             }
         },
-        dismissButton = { TextButton(enabled = !saving, onClick = dismiss) { Text("稍后处理") } }
+        dismissButton = { AccentTextButton(enabled = !saving, onClick = dismiss) { Text("稍后处理") } }
     )
 }
 
 @Composable
 private fun VersionText(label: String, text: String, other: String) {
-    val accent = MaterialTheme.colorScheme.secondaryContainer
-    val ink = MaterialTheme.colorScheme.onSecondaryContainer
-    Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+    val accent = LocalThemeAccent.current
+    val ink = MaterialTheme.colorScheme.onSurface
+    Text(label, style = MaterialTheme.typography.labelLarge, color = accent)
     val marked = remember(text, other, accent, ink) {
         val lines = other.lines()
         buildAnnotatedString {
             text.lineSequence().forEachIndexed { i, line ->
                 if (i > 0) append('\n')
                 if (line == lines.getOrNull(i)) append(line)
-                else withStyle(SpanStyle(color = ink, background = accent)) { append(line.ifEmpty { " " }) }
+                else withStyle(SpanStyle(color = ink, background = accent.copy(alpha = 0.16f))) {
+                    append(line.ifEmpty { " " })
+                }
             }
         }
     }

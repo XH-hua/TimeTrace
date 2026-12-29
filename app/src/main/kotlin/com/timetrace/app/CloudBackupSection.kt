@@ -1,14 +1,17 @@
 package com.timetrace.app
 
 import android.text.format.Formatter
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.timetrace.core.data.backup.BackupExporter
@@ -22,22 +25,59 @@ import com.timetrace.core.ui.components.SectionHeader
 import com.timetrace.core.ui.components.SettingsCard
 import com.timetrace.core.ui.components.SettingsCardDivider
 import com.timetrace.core.ui.components.SettingsRow
+import com.timetrace.core.ui.components.AppAlertDialog
 import com.timetrace.feature.sync.SyncRepository
 import com.timetrace.feature.sync.cleanupCandidates
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private const val BACKUP_REMINDER_DAYS = 14L
+
+internal fun latestBackupAt(settings: AppSettings): Long? =
+    listOfNotNull(settings.lastBackupExportAt, settings.cloudBackupAt).maxOrNull()
+
+internal fun formatRelativeDays(timestampMs: Long, nowMs: Long = System.currentTimeMillis()): String =
+    when (val days = TimeUtils.daysBetween(timestampMs, nowMs).coerceAtLeast(0L)) {
+        0L -> "今天"
+        1L -> "昨天"
+        else -> "$days 天前"
+    }
+
+internal fun formatBackupTimestamp(timestampMs: Long?, nowMs: Long = System.currentTimeMillis()): String =
+    if (timestampMs == null) "暂无记录"
+    else "${TimeUtils.formatDateTime(timestampMs)}（${formatRelativeDays(timestampMs, nowMs)}）"
+
+private fun needsBackup(latest: Long?, nowMs: Long): Boolean =
+    latest == null || TimeUtils.daysBetween(latest, nowMs) >= BACKUP_REMINDER_DAYS
+
+internal fun backupRecencySummary(settings: AppSettings, nowMs: Long = System.currentTimeMillis()): String =
+    if (latestBackupAt(settings) == null) "尚未备份" else backupRecencyHint(settings, nowMs)
+
+internal fun backupRecencyHint(settings: AppSettings, nowMs: Long = System.currentTimeMillis()): String {
+    val latest = latestBackupAt(settings) ?: return "尚未备份，建议定期导出"
+    val reminder = if (needsBackup(latest, nowMs)) "（建议重新备份）" else ""
+    return "上次备份：${formatRelativeDays(latest, nowMs)}$reminder"
+}
+
 @Composable
 internal fun BackupTimes(settings: AppSettings) {
-    fun time(value: Long?) = value?.let(TimeUtils::formatDateTime) ?: "暂无记录"
+    val nowMs = System.currentTimeMillis()
     SectionHeader("最近记录")
     SettingsCard {
-        SettingsRow("本机导出时间", subtitle = time(settings.lastBackupExportAt))
+        SettingsRow("本机导出时间", subtitle = formatBackupTimestamp(settings.lastBackupExportAt, nowMs))
         SettingsCardDivider()
-        SettingsRow("云端整库备份时间", subtitle = time(settings.cloudBackupAt))
+        SettingsRow("云端整库备份时间", subtitle = formatBackupTimestamp(settings.cloudBackupAt, nowMs))
         SettingsCardDivider()
-        SettingsRow("公开双向同步时间", subtitle = time(settings.lastSyncAt))
+        SettingsRow("公开双向同步时间", subtitle = formatBackupTimestamp(settings.lastSyncAt, nowMs))
+    }
+    if (needsBackup(latestBackupAt(settings), nowMs)) {
+        Text(
+            backupRecencyHint(settings, nowMs),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
+        )
     }
 }
 
@@ -121,7 +161,7 @@ internal fun CloudBackupSection(
     listing?.let { list ->
         val deletions = remember(list) { cleanupCandidates(list.items) }
         val removing = remember(deletions) { deletions.toSet() }
-        AlertDialog(
+        AppAlertDialog(
             onDismissRequest = { if (progress == null) listing = null },
             title = { Text(if (organize) "整理旧云端备份" else "选择云端快照") },
             text = {
@@ -130,7 +170,10 @@ internal fun CloudBackupSection(
                     if (list.items.isEmpty()) Text("当前目录还没有备份")
                     progress?.let { Text(it) }
                     LazyColumn(Modifier.weight(1f, fill = false)) {
-                        items(list.items, key = { it.name }) { item ->
+                        itemsIndexed(list.items, key = { _, item -> item.name }) { index, item ->
+                            if (index > 0) {
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                            }
                             val mark = when {
                                 !organize -> ""
                                 item in removing -> "删除 · "
@@ -138,28 +181,36 @@ internal fun CloudBackupSection(
                             }
                             val size = if (item.size > 0) Formatter.formatFileSize(context, item.size) else "大小未知"
                             val suffix = item.name.removeSuffix(".zip").takeLast(6)
-                            SettingsRow(
-                                mark + TimeUtils.formatDateTime(item.time),
-                                subtitle = "$size · ${item.count} 条 · $suffix",
-                                onClick = if (organize) null else ({
-                                    runTask("下载并检查快照…") {
-                                        val selected = withContext(Dispatchers.IO) {
-                                            val bytes = repository.download(list, item)
-                                            bytes to importer.preview(bytes)
+                            Column(
+                                Modifier.fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .then(if (organize) Modifier else Modifier.clickable {
+                                        runTask("下载并检查快照…") {
+                                            val selected = withContext(Dispatchers.IO) {
+                                                val bytes = repository.download(list, item)
+                                                bytes to importer.preview(bytes)
+                                            }
+                                            listing = null
+                                            preview(selected)
+                                            null
                                         }
-                                        listing = null
-                                        preview(selected)
-                                        null
-                                    }
-                                })
-                            )
+                                    })
+                                    .padding(horizontal = 6.dp, vertical = 10.dp)
+                            ) {
+                                Text(mark + TimeUtils.formatDateTime(item.time), style = MaterialTheme.typography.bodyLarge)
+                                Text(
+                                    "$size · ${item.count} 条 · $suffix",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                     }
                 }
             },
             confirmButton = {
                 if (organize && deletions.isNotEmpty()) {
-                    TextButton(
+                    AccentTextButton(
                         enabled = progress == null,
                         onClick = {
                             runTask("正在整理…") {

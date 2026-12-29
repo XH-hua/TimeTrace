@@ -6,6 +6,193 @@ import org.junit.Test
 class BlockDocTest {
     private fun doc(text: String) = BlockDoc.parse(text)
 
+    @Test fun headingsNormalizeAndQuotesRequireSpaces() {
+        val plain = "#标签\n#1\n####### 过长\n>原文"
+        assertEquals(Paragraph(0, plain), doc(plain).blocks.single())
+        for (level in 1..6) {
+            val body = doc("#".repeat(level) + " 主题\n> 甲2")
+            assertEquals(listOf(HeadingItem(0, "主题"), QuoteItem(1, "甲2")), body.blocks)
+            assertEquals("## 主题\n> 甲2", body.markdown())
+            assertEquals(4, body.visibleCharCount(""))
+        }
+    }
+
+    @Test fun headingAndQuotePrefixesConvertOnCommittedSpaceOnly() {
+        for (prefix in listOf("# ", "## ", "> ")) {
+            val marker = if (prefix == "> ") "> " else "## "
+            val before = doc("前\n后").focus(0, 2)
+            val partial = before.input("前\n" + prefix.dropLast(1) + "后", 1 + prefix.length)
+            val text = "前\n" + prefix + "后"
+            val caret = 2 + prefix.length
+            assertTrue(partial.input(text, caret, composing = true).current is Paragraph)
+            val body = partial.input(text, caret)
+            assertEquals("前\n" + marker + "后", body.markdown())
+            assertEquals(body.focus(1, 0), body)
+            assertEquals("后", body.current.text)
+            assertEquals(marker, doc("").input(prefix, prefix.length).markdown())
+        }
+    }
+
+    @Test fun headingEnterKeepsNewLineBeforeExistingProseAndFocusAtItsStart() {
+        val middle = doc("## 甲乙\n正文").focus(0, 1).enter()
+        assertEquals(listOf(HeadingItem(0, "甲"), Paragraph(2, "乙\n正文")), middle.blocks)
+        assertEquals(middle.focus(1, 0), middle)
+        val end = doc("## 甲\n正文").focus(0, 1).input("甲\n", 2)
+        assertEquals("## 甲\n\n正文", end.markdown())
+        assertEquals(Paragraph(2, "\n正文"), end.current)
+        assertEquals(end.focus(1, 0), end)
+        assertEquals("## 甲\n新\n正文", end.insertText("新").markdown())
+        val last = doc("## 甲").focus(0, 1).enter()
+        assertEquals(Paragraph(1, ""), last.current)
+        assertEquals(last.focus(1, 0), last)
+    }
+
+    @Test fun quoteEnterContinuesAndEmptyPrefixedLinesExitIntoProse() {
+        val split = doc("> 甲乙").focus(0, 1).enter()
+        assertEquals(listOf(QuoteItem(0, "甲"), QuoteItem(1, "乙")), split.blocks)
+        assertEquals(split.focus(1, 0), split)
+        assertEquals("> 甲\n> ", doc("> 甲").focus(0, 1).enter().markdown())
+        for (marker in listOf("## ", "> ")) {
+            val exited = doc("前\n" + marker + "\n后").focus(1, 0).enter()
+            assertEquals("前\n\n后", exited.blocks.single().text)
+            assertEquals(exited.focus(0, 2), exited)
+        }
+    }
+
+    @Test fun headingAndQuoteBackspaceStripBeforeJoining() {
+        for (marker in listOf("## ", "> ")) {
+            val stripped = doc("前\n" + marker + "后").focus(1, 0).backspace()
+            assertEquals(listOf(Paragraph(0, "前"), Paragraph(1, "后")), stripped.blocks)
+            assertEquals(stripped.focus(1, 0), stripped)
+            assertEquals(doc("前后").focus(0, 1), stripped.backspace())
+        }
+    }
+
+    @Test fun switchingHeadingQuoteAndListKeepsInlineCaret() {
+        val plain = doc("前\n甲乙\n后").focus(0, 3)
+        val heading = plain.toggleHeading()
+        val quote = heading.toggleQuote()
+        assertEquals("前\n## 甲乙\n后", heading.markdown())
+        assertEquals("前\n> 甲乙\n后", quote.markdown())
+        assertEquals(heading, quote.toggleHeading())
+        for (body in listOf(heading, quote)) {
+            assertEquals(body.focus(1, 1), body)
+            val list = body.toggleList(ListKind.CHECK)
+            assertEquals("前\n- [ ] 甲乙\n后", list.markdown())
+            assertEquals(list.focus(1, 1), list)
+            assertEquals(heading, list.toggleHeading())
+            assertEquals(quote, list.toggleQuote())
+        }
+        for (restored in listOf(heading.toggleHeading(), quote.toggleQuote())) {
+            assertEquals(plain.markdown(), restored.blocks.single().text)
+            assertEquals(restored.focus(0, 3), restored)
+        }
+        assertEquals("---\n## ", doc("---").toggleHeading().markdown())
+        assertEquals("---\n> 后", doc("---\n后").toggleQuote().markdown())
+    }
+
+    @Test fun multilineHeadingAndQuoteSelectionSkipsEmptyLines() {
+        val selected = doc("前\n甲乙\n\n丙丁\n后").focus(0, 9, 3)
+        val heading = selected.toggleHeading()
+        val quote = selected.toggleQuote()
+        assertEquals("前\n## 甲乙\n\n## 丙丁\n后", heading.markdown())
+        assertEquals("前\n> 甲乙\n\n> 丙丁\n后", quote.markdown())
+        for (body in listOf(heading, quote)) {
+            assertEquals(body.focus(3, 2), body)
+            assertEquals("丙丁", body.current.text)
+        }
+    }
+
+    @Test fun multilinePasteKeepsFirstStyleAndParsesFollowingBlocks() {
+        for (marker in listOf("## ", "> ")) {
+            val text = "甲\n# 乙\n> 丙"
+            val pasted = doc(marker + "甲").focus(0, 1).input(text, text.length)
+            assertEquals(marker + "甲\n## 乙\n> 丙", pasted.markdown())
+            assertEquals(pasted.focus(2, 1), pasted)
+        }
+    }
+
+    @Test fun headingAndQuoteOffsetsUseOriginalPrefixWidths() {
+        val raw = "前\r\n  ###### 标题\r\n\t> 引文\r\n# 末"
+        val body = doc(raw)
+        for ((i, text) in listOf("前", "标题", "引文", "末").withIndex()) {
+            for (local in 0..text.length) {
+                val offset = raw.indexOf(text) + local
+                val focused = body.focus(i, local)
+                assertEquals(offset, focused.sourceOffset(raw))
+                assertEquals(focused, body.atSource(raw, offset))
+            }
+        }
+        assertEquals(body.focus(1, 0), body.atSource(raw, raw.indexOf('#')))
+    }
+
+    @Test fun multilineSelectionUsesWholeLinesAndKeepsBlankRuns() {
+        val text = "前\n甲乙\n丙\n\n\n丁戊\n后"
+        for ((kind, marker) in listOf(ListKind.CHECK to "- [ ] ", ListKind.BULLET to "- ", ListKind.ORDERED to "1. ")) {
+            val second = if (kind == ListKind.ORDERED) "2. " else marker
+            val body = doc(text).focus(0, text.indexOf('戊'), text.indexOf('乙')).toggleList(kind)
+            assertEquals("前\n${marker}甲乙\n${second}丙\n\n\n${marker}丁戊\n后", body.markdown())
+            assertEquals("\n", (body.blocks[3] as Paragraph).text)
+            assertEquals(body.blocks.size, body.blocks.distinctBy { it.id }.size)
+            assertEquals("丁戊", body.current.text)
+            assertEquals(body.focus(4, 2), body)
+        }
+    }
+
+    @Test fun exclusiveSelectionEndDoesNotIncludeFollowingLine() {
+        val body = doc("甲\n乙\n丙")
+        assertEquals("1. 甲\n2. 乙\n丙", body.focus(0, 0, 4).toggleList(ListKind.ORDERED).markdown())
+        assertEquals("- 甲\n乙\n丙", body.focus(0, 0, 2).toggleList(ListKind.BULLET).markdown())
+        val blank = doc("\n\n末").focus(0, 0, 2)
+        assertSame(blank, blank.toggleList(ListKind.CHECK))
+        val leading = doc("\n甲\n\n末").focus(0, 0, 4).toggleList(ListKind.BULLET)
+        assertEquals("\n- 甲\n\n末", leading.markdown())
+        assertEquals(leading.focus(1, 1), leading)
+    }
+
+    @Test fun insertTextReplacesSelectionLiterallyAndKeepsListState() {
+        val plain = doc("前后").focus(0, 1).insertText("12:30")
+        assertEquals("前12:30后", plain.markdown())
+        assertEquals(plain.focus(0, 6), plain)
+        assertEquals("前今后", plain.focus(0, 6, 1).insertText("今").markdown())
+        assertTrue(doc("").insertText("1. ").current is Paragraph)
+        val item = doc("- [x] ab").focus(0, 1).insertText("日期")
+        assertEquals("- [x] a日期b", item.markdown())
+        assertEquals(item.focus(0, 3), item)
+        val divider = doc("---")
+        assertSame(divider, divider.insertText(""))
+        assertEquals("---\n今", divider.insertText("今").markdown())
+        assertEquals("---\n今后", doc("---\n后").insertText("今").markdown())
+    }
+
+    @Test fun uncheckPreservesIdsAndSelectionAndSkipsNoOps() {
+        val body = doc("- [x] a\n- [ ] bc\n- [x] d").focus(1, 2, 1)
+        assertTrue(body.hasCheckedItems())
+        val reset = body.uncheckAll()
+        assertEquals(body.toggleCheck(0).toggleCheck(2), reset)
+        assertTrue(reset.hasCheckItems())
+        assertFalse(reset.hasCheckedItems())
+        assertSame(reset, reset.uncheckAll())
+        assertSame(reset, reset.clearCheckedItems())
+    }
+
+    @Test fun clearingCheckedJoinsProsePreservesSelectionAndRenumbers() {
+        val body = doc("前\n- [x] a\n后段\n1. 甲\n- [x] b\n1. 乙\n- [ ] c")
+        val cleared = body.focus(2, 2, 1).clearCheckedItems()
+        assertEquals("前\n后段\n1. 甲\n2. 乙\n- [ ] c", cleared.markdown())
+        assertEquals(cleared.focus(0, 4, 3), cleared)
+        assertEquals(4, cleared.blocks.size)
+        val removed = doc("- 未删\n- [x] 删除").focus(1, 2).clearCheckedItems()
+        assertEquals(removed.focus(0, 0), removed)
+        val empty = doc("- [x] a\n- [x] b").clearCheckedItems()
+        assertEquals(BlockDoc(listOf(Paragraph(2, ""))), empty)
+        assertFalse(empty.hasCheckItems())
+    }
+
+    @Test fun visibleCountOnlyIncludesLettersAndDigitsFromTitleAndText() {
+        assertEquals(6, doc("- [x] 甲\n1. A2\n---\n- 乙！").visibleCharCount("题 3。"))
+    }
+
     @Test fun emptyAndPlainLinesRemainOneField() {
         for (text in listOf("", "\n", "\n首\n\n末\n", "-x\n*字\n1.x\n---x\n- [xx]")) {
             val body = doc(text)

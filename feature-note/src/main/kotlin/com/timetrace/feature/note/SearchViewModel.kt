@@ -3,10 +3,8 @@ package com.timetrace.feature.note
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.timetrace.core.data.model.Note
-import com.timetrace.core.data.model.Tag
 import com.timetrace.core.data.model.Todo
 import com.timetrace.core.data.repository.NoteRepository
-import com.timetrace.core.data.repository.TagRepository
 import com.timetrace.core.data.repository.TodoRepository
 import com.timetrace.core.data.settings.SettingsRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -36,9 +34,6 @@ enum class SearchFilter { ALL, NOTES, TODOS }
  */
 data class SearchResults(
     val query: String = "",
-    /** Tag the hits were filtered by, or null for 全部. Part of the identity for the
-     *  same reason as [query]: a stale list must never be shown as the current one. */
-    val tag: String? = null,
     val notes: List<Note> = emptyList(),
     val todos: List<Todo> = emptyList()
 ) {
@@ -50,7 +45,6 @@ data class SearchResults(
 class SearchViewModel(
     noteRepository: NoteRepository,
     todoRepository: TodoRepository,
-    tagRepository: TagRepository,
     private val settingsRepository: SettingsRepository
 ) : ViewModel() {
 
@@ -63,37 +57,30 @@ class SearchViewModel(
     val history: StateFlow<List<String>> = settingsRepository.searchHistory
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
-    /** Tag the results are narrowed to; null means every tag. */
-    private val _tag = MutableStateFlow<String?>(null)
-    val tag: StateFlow<String?> = _tag.asStateFlow()
-
-    val tags: StateFlow<List<Tag>> = tagRepository.observeAll()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-
     /**
      * One query per keystroke, each cancelling the last. Deliberately not debounced:
      * the database is local and small, and holding hits back for a fixed delay is
      * exactly what used to leave a stale list sitting under freshly typed text.
      */
-    val results: StateFlow<SearchResults> = combine(_query, _filter, _tag) { q, f, t ->
-        Triple(q.trim(), f, t)
+    val results: StateFlow<SearchResults> = combine(_query, _filter) { q, f ->
+        q.trim() to f
     }
-        .flatMapLatest { (q, f, tag) ->
+        .flatMapLatest { (q, f) ->
             if (q.isEmpty()) {
                 // Never hand the repository an empty query: it reads that as "everything".
-                flowOf(SearchResults(query = q, tag = tag))
+                flowOf(SearchResults(query = q))
             } else {
                 val notes: Flow<List<Note>> = if (f == SearchFilter.TODOS) {
                     flowOf(emptyList())
                 } else {
-                    noteRepository.search(q, tag)
+                    noteRepository.search(q, null)
                 }
                 val todos: Flow<List<Todo>> = if (f == SearchFilter.NOTES) {
                     flowOf(emptyList())
                 } else {
-                    todoRepository.search(q, tag)
+                    todoRepository.search(q, null)
                 }
-                combine(notes, todos) { n, t -> SearchResults(query = q, tag = tag, notes = n, todos = t) }
+                combine(notes, todos) { n, t -> SearchResults(query = q, notes = n, todos = t) }
             }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SearchResults())
@@ -101,8 +88,6 @@ class SearchViewModel(
     fun onQueryChange(value: String) { _query.value = value }
 
     fun onFilterChange(filter: SearchFilter) { _filter.value = filter }
-
-    fun onTagChange(tag: String?) { _tag.value = tag }
 
     /**
      * Records a term once the user acts on it — submits the field or opens a hit —

@@ -196,12 +196,12 @@ internal fun NoteOverflowMenu(
                 }
             }
             Popup(position, onDismissRequest = ::closeMenu, properties = properties) {
-                val reveal = remember { Animatable(if (motion.reduced) 1f else 0.90f) }
+                val reveal = remember { Animatable(if (motion.reduced) 1f else 0f) }
                 LaunchedEffect(Unit) {
                     if (!motion.reduced) {
                         reveal.animateTo(
                             1f,
-                            spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow)
+                            spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = 460f)
                         )
                     }
                 }
@@ -217,10 +217,14 @@ internal fun NoteOverflowMenu(
                     } else maxMenuHeight
                     val originX = if (isRtl) 0f else 1f
                     val originY = if (aboveAnchor) 1f else 0f
-                    val scaleModifier = if (!motion.reduced && reveal.value < 0.999f) {
+                    val p = reveal.value.coerceIn(0f, 1f)
+                    val menuAlpha = (p / 0.55f).coerceIn(0f, 1f)
+                    val menuScale = 0.88f + 0.12f * p
+                    val scaleModifier = if (!motion.reduced && p < 0.999f) {
                         Modifier.graphicsLayer {
-                            scaleX = reveal.value
-                            scaleY = reveal.value
+                            alpha = menuAlpha
+                            scaleX = menuScale
+                            scaleY = menuScale
                             transformOrigin = TransformOrigin(originX, originY)
                         }
                     } else {

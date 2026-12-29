@@ -1,5 +1,7 @@
 package com.timetrace.feature.note
 
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.timetrace.core.data.model.Folder
@@ -57,6 +59,11 @@ class PrivacyViewModel(
     private val folderRepository: FolderRepository
 ) : ViewModel() {
 
+    // Keep the grid's lane assignments across navigation, not just the scroll position.
+    val waterfallState = LazyStaggeredGridState()
+    val listState = LazyListState()
+    val compactState = LazyListState()
+
     val vaultState: StateFlow<VaultState> = vault.state
 
     private val preferences: StateFlow<AppSettings> = settingsRepository.settings
@@ -83,7 +90,12 @@ class PrivacyViewModel(
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val messages: SharedFlow<String> = _messages
 
-    /** Same three presentation settings the public list reads under 设置 · 样式. */
+    /** Keep card presentation consistent with the public list across editor visits. */
+    val firstLineAsTitle: StateFlow<Boolean> = preferences
+        .map { it.firstLineAsTitle }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
     val layout: StateFlow<NoteLayout> = preferences
         .map { it.noteLayout }
         .distinctUntilChanged()
@@ -245,19 +257,38 @@ class PrivacyViewModel(
         if (id == null) _messages.tryEmit("隐私已上锁，无法新建") else onCreated(id)
     }
 
-    fun moveToTrash(id: String) = viewModelScope.launch {
-        privateNotes.moveToTrash(id)
-        _messages.tryEmit("已移到回收站")
+    private fun applyToNotes(ids: Set<String>, message: String, action: suspend (String) -> Unit) =
+        viewModelScope.launch {
+            for (id in ids) {
+                if (vaultState.value.status != VaultStatus.Unlocked) return@launch
+                action(id)
+            }
+            _messages.tryEmit(message)
+        }
+
+    fun setPinned(ids: Set<String>, pinned: Boolean) =
+        applyToNotes(ids, if (pinned) "已置顶" else "已取消置顶") { privateNotes.setPinned(it, pinned) }
+
+    fun moveToFolder(ids: Set<String>, folderId: String?) =
+        applyToNotes(ids, "已移动") { privateNotes.setFolder(it, folderId) }
+
+    fun moveToTrash(id: String) = moveToTrash(setOf(id))
+    fun moveToTrash(ids: Set<String>) = applyToNotes(ids, "已移到回收站", privateNotes::moveToTrash)
+
+    fun restore(id: String) = restore(setOf(id))
+    fun restore(ids: Set<String>) = applyToNotes(ids, "已恢复", privateNotes::restore)
+
+    fun deleteForever(id: String) = deleteForever(setOf(id))
+    fun deleteForever(ids: Set<String>) = applyToNotes(ids, "已永久删除", privateNotes::deleteForever)
+
+    fun emptyTrash() = viewModelScope.launch {
+        if (vaultState.value.status != VaultStatus.Unlocked) return@launch
+        privateNotes.emptyTrash()
+        _messages.tryEmit("隐私回收站已清空")
     }
 
-    fun restore(id: String) = viewModelScope.launch {
-        privateNotes.restore(id)
-        _messages.tryEmit("已恢复")
-    }
-
-    fun deleteForever(id: String) = viewModelScope.launch {
-        privateNotes.deleteForever(id)
-        _messages.tryEmit("已永久删除")
+    fun makePublic(id: String) = viewModelScope.launch {
+        _messages.tryEmit(if (privateNotes.makePublic(id)) "已取消私密" else "取消私密失败")
     }
 
     // ---- biometric --------------------------------------------------------------------

@@ -60,7 +60,7 @@ fun NoteEntity.toDomain(tags: List<Tag> = emptyList()): Note = Note(
     isDeleted = isDeleted,
     deletedAt = deletedAt,
     reminderAt = reminderAt,
-    color = NoteColor.entries.getOrElse(color) { NoteColor.NONE },
+    color = NoteColor.fromRaw(color),
     folderId = folderId,
     isPrivate = isPrivate,
     tags = tags
@@ -77,7 +77,7 @@ fun Note.toEntity(): NoteEntity = NoteEntity(
     isDeleted = isDeleted,
     deletedAt = deletedAt,
     reminderAt = reminderAt,
-    color = color.ordinal,
+    color = color.raw,
     folderId = folderId,
     isPrivate = isPrivate,
     remoteEtag = null,

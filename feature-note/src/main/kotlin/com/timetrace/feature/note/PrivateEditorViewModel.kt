@@ -7,6 +7,7 @@ import com.timetrace.core.data.model.Note
 import com.timetrace.core.data.model.NoteColor
 import com.timetrace.core.data.repository.FolderRepository
 import com.timetrace.core.data.repository.PrivateNoteRepository
+import com.timetrace.core.data.util.Ids
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.coroutineScope
@@ -90,6 +91,7 @@ internal class PrivateEditorViewModel(
     private val revision = MutableStateFlow(0L)
     private var persistedRevision = 0L
     private var loading = false
+    private var hasStoredNote = false
     private var clearSaveFeedback: Job? = null
 
     /**
@@ -127,14 +129,28 @@ internal class PrivateEditorViewModel(
      * Loads the memo once. Called from `LaunchedEffect(noteId)`; replaying it is harmless
      * because [loading] and the READY state make the second call a no-op.
      */
-    fun load(noteId: String) {
+    fun load(noteId: String?) {
         if (loading || _loadState.value != LoadState.LOADING) return
+        if (noteId.isNullOrBlank()) {
+            if (_locked.value) {
+                _loadState.value = LoadState.UNAVAILABLE
+                return
+            }
+            val now = System.currentTimeMillis()
+            note = Note(id = Ids.newId(), title = "", content = "", createdAt = now, updatedAt = now, isPrivate = true)
+            hasStoredNote = false
+            _createdAt.value = now
+            _updatedAt.value = now
+            _loadState.value = LoadState.READY
+            return
+        }
         loading = true
         viewModelScope.launch {
             val loaded = fetch(noteId)
             if (_locked.value || loaded == null) {
                 _loadState.value = LoadState.UNAVAILABLE
             } else {
+                hasStoredNote = true
                 note = loaded.copy(title = "", content = "", tags = emptyList())
                 _title.value = loaded.title
                 _content.value = loaded.content
@@ -192,11 +208,29 @@ internal class PrivateEditorViewModel(
 
     private var closed = false
 
-    override fun delete(onDeleted: () -> Unit) = finish({ trash(it); true }, onDeleted)
+    // A first write in flight can still commit, so subsequent edits must queue behind it.
+    private fun emptyDraft() = !hasStoredNote && !saveMutex.isLocked &&
+        _title.value.isBlank() && _content.value.isBlank()
+
+    override fun delete(onDeleted: () -> Unit) = finish({ trash(it); true }, onDeleted, deleting = true)
 
     fun makePublic(onDone: () -> Unit) = finish(publish, onDone)
 
-    private fun finish(action: suspend (String) -> Boolean, onDone: () -> Unit) = viewModelScope.launch {
+    private fun finish(
+        action: suspend (String) -> Boolean,
+        onDone: () -> Unit,
+        deleting: Boolean = false
+    ) = viewModelScope.launch {
+        if (!canEdit()) return@launch
+        if (emptyDraft()) {
+            if (deleting) {
+                closed = true
+                onDone()
+            } else {
+                _messages.tryEmit("请先输入内容")
+            }
+            return@launch
+        }
         if (!persistAll() || !canEdit()) return@launch
         closed = true
         try {
@@ -242,6 +276,10 @@ internal class PrivateEditorViewModel(
     private suspend fun persistAll(): Boolean {
         if (!canEdit()) return false
         val requested = revision.value
+        if (emptyDraft()) {
+            persistedRevision = requested
+            return true
+        }
         if (requested == persistedRevision && !saveMutex.isLocked) return true
         return try {
             val write = prepareCurrent() ?: run {
@@ -264,6 +302,7 @@ internal class PrivateEditorViewModel(
                         }
                         try {
                             write()
+                            hasStoredNote = true
                         } finally {
                             feedback.cancel()
                         }

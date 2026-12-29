@@ -3716,3 +3716,57 @@ API 36 的 1.6 倍字号复测显示，仅缩短编辑框仍会因为末尾留�
   - 抽离 `GlassSegmentedSwitch`，统一隐私页（备忘 / 回收站）与搜索页（全部 / 备忘 / 待办）在液态玻璃下的同心滑动玻璃指示器与轻触觉反馈。
 - **二级页面细节对齐**：`ArchiveScreen` 升级为同族圆角卡片；`SearchScreen` 液态标签改为无边框同心丸、搜索历史改为整行可点并接入 `AccentTextButton`；`PrivacyScreen` 创建/解锁/恢复码面板接入 `AccentButton` / `AccentTextButton` / `accentTextFieldColors()`，玻璃栏内搜索框改为轻透底色，隐私安全边界（`SecureWindowEffect`、`paperOnly = true`、`NoteOverflowMenu(secure = true)`）保持不变。
 - **验证与合入**：由 Codex (`gpt-6.3-astra`) 实现并经主控复核，净减少 79 行重复代码；全模块 JVM 单测（166 项）、`:app:compileDebugAndroidTestKotlin`、`:app:lintVitalGlassLab`、`:app:assembleGlassLab` 全绿后并入 `main`。
+
+---
+
+## §85 隐私空便签修复、全线多选与卡片/弹窗视觉收口（`dev`）
+
+日期：2026-12-30
+
+- **隐私编辑器空便签懒落库**：`Routes.privateEditor(noteId: String? = null)` 与 `MainActivity` 路由支持可空 `noteId`；`PrivateEditorViewModel.load(null)` 仅在内存初始化草稿，`emptyDraft()` 守卫确保空便签退出、`onStop`、仅改颜色/置顶或点删除均不落库、不进回收站；输入实际内容后加密写入。新增 `RoutesTest` 2 条与 `EditorModelTest` 5 条单测。
+- **隐私页、普通回收站与归档页长按多选**：
+  - `NoteDao` / `PrivateNoteRepository` 新增 `isPrivate = 1` 限定的 `setPinned` / `setFolder`；`PrivacyScreen` 移除长按旧弹窗，接入与主列表一致的多选模式、顶部 `"已选 N"` + 单选安全玻璃菜单（含取消私密确认）与底部液态玻璃 `SelectionActionBar`，回收站更多菜单新增底部独立玻璃胶囊「清空回收站」。
+  - `NoteTrashScreen` 与 `ArchiveScreen` 同步接入长按多选、顶部 `"已选 N"` 及底部 `SelectionActionBar`（回收站：批量恢复/彻底删除；归档：批量取消归档/移入回收站）。
+- **卡片、搜索与弹窗视觉收口**：
+  - `NoteSharedUi.kt` 抽离 `NotePreviewRow`，让隐私回收站、普通回收站、归档页统一复用 `NoteCard` 的 `panelShape()`、`panelColor(elevated = true)`、微弱强调色底染与细描边、颜色条、`notePreviewTitle` / `notePreviewSummary`（`☐`/`☑`/`•`）及横排克制线型操作按钮。
+  - `SearchScreen` 接入 `LocalThemeAccent` 光标与格式化命中行摘要；`ConfirmDialog`、`FolderPickerDialog`、`FolderNameDialog` 及便签重命名弹窗统一接入 `AccentTextButton`、`accentTextFieldColors()` 与 `LocalThemeAccent`。
+- **验证**：由多路 Codex (`gpt-6.3-astra`) 并行实现、主控复核；5 个模块 197 项 JVM 单测、`:app:compileDebugAndroidTestKotlin`、`:app:lintVitalGlassLab`、`:app:assembleGlassLab` 全绿，底栏与 FAB 冻结红线未触碰。
+
+
+---
+
+## §86 液态玻璃弹窗与状态栏、A+B 同步胶囊、多 Tab 视觉统一及正式版前收口（`dev`）
+
+日期：2026-12-30
+
+- **真实液态玻璃弹窗、丝滑单段入场与透明状态栏（`AppDialog.kt` / `NoteOverflowMenu.kt`）**：
+  - 全应用弹窗统一切至 `AppDialogSurface` / `AppAlertDialog`：液态玻璃风格下基于根壳 `PageBackdropHost` 一次性快照走 `vibrancy → blur(18dp) → lens(12dp, 24dp)` + 柔霜底、无整圈高光环；非液态主题与 `secure = true` 隐私弹窗回退 100% 不透明苹果风容器。
+  - 修复两段式弹出：快照采集移出 `Dialog(...)` 窗口挂载之前，首帧即用最终材质；一次性禁用系统 `windowAnimations` 与 `FLAG_DIM_BEHIND`，单条 `Animatable` 弹簧同步驱动遮罩、卡片透明度与缩放；卡片本体加 `.pointerInput(Unit) {}` 防止空白处点穿；`NoteOverflowMenu` 同步补齐锚点透明度与缩放绽放。
+  - 修复打开弹窗时系统状态栏发黑：显式配置 `FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS`、透明状态栏/导航栏、禁用系统对比度强制加暗、刘海屏延展模式，并随深浅色同步 `WindowInsetsControllerCompat` 图标亮暗。
+- **备忘录返回防位移、文件夹平滑收起与 A+B 同步胶囊（`NoteListScreen.kt` / `NoteListViewModel.kt` / `PrivacyViewModel.kt` / `SyncStatusRow.kt`）**：
+  - 列表滚动状态托管至 ViewModel 并缓存静息顶栏高度、设置流改 `SharingStarted.Eagerly`，修复查看便签或进出设置返回后瀑布流短暂位移。
+  - 文件夹栏收起改为单一 `collapseProgress` 驱动的连续缩小并上移入顶栏中段动画；新增 A+B 组合液态玻璃同步提示（A：独立居中下拉玻璃同步胶囊 + 顶栏设置图标未同步强调色小点；B：顶栏中段紧凑未同步胶囊，下滑收起文件夹时平滑淡出交接）。
+- **待办、专注、统计、默认外观与设置反馈统一**：
+  - 新增 `TodoDateTimeDialogs.kt` 替换原生 `DatePickerDialog` / `TimePickerDialog`；统一待办日视图/编辑器/回收站、专注页/记录页/圆环与统计页/热力图视觉样式；移除 `NoteEditorScreen` 最后一处原生 `SnackbarHost` 与原生「添加标题」`TextButton`，补齐隐私确认弹窗 `secure = true` 与颜色选板/文件夹管理行/备份冲突对比等全量遗漏弹窗。
+  - 默认视觉风格切换为**液态玻璃 + 薰衣草主题色**；设置 · 关于新增「问题反馈与建议」入口（`xietao898022@outlook.com` + 模板）；设置 · 数据与备份及最近记录补充相对天数与 14 天定期备份提醒。
+- **正式版前安全、清理与 8 模块全覆盖测试**：
+  - `AndroidManifest.xml` 将 `android:allowBackup` 改为 `false`（本地优先且 Keystore 密钥无法随系统自动备份迁移）；删除残留空目录 `app/src/editorPreview`；清理设置页液态玻璃/FAB 旧描述中的内部库名与已移除的「高光环」字样；同步更新 `README.md` 与 `AGENTS.md`。
+  - 补齐 `feature-todo`（10 项）、`feature-focus`（7 项）、`feature-stats`（6 项，并修正 `heatmapLevelOf` 在 `maxValue <= 0` 时返回 0）及 `app` `BackupRecencyTest`（5 项）JVM 单测。
+- **验证**：全 8 个模块共 **253 项 JVM 单测全部通过**（app 22、core-data 86、core-ui 13、feature-note 85、feature-todo 10、feature-focus 7、feature-stats 6、feature-sync 24，0 失败 0 跳过）、`:app:compileDebugAndroidTestKotlin`、`:app:lintVitalRelease`、`:app:lintVitalGlassLab` 与 `:app:assembleGlassLab`（2,589,004 B）全绿；底栏与 FAB 冻结红线未触碰。
+
+
+---
+
+## §87 备份边界加固与正式版 v0.9.11 发布（`dev` 合入 `main`）
+
+日期：2026-12-30
+
+- **备份与恢复边界加固**：
+  - `ImportSummary` 新增 `hasVault` 标记，`BackupImporter.restore` 改为只要备份携带 `vault`（即便 `privateNotes == 0`）就强制验证口令或恢复码，防止未验证的空 vault 意外覆盖本机隐私密钥；同步在 `SettingsScreen` 恢复预览弹窗补齐对应密码框触发条件与「恢复后再次同步会与云端公开数据合并」提示。
+  - `BackupImporter.recoverPrevious` 与 `applyRestore` 共用 `reconcileReminders`，确保恢复中途被杀并在冷启动自动回滚后同样重建待办提醒。
+  - `SettingsScreen` 本机导出改为通过 `dataOperations.withLock` 与恢复/同步/转私密串行化，写入失败时通过 `DocumentsContract.deleteDocument` 清理 SAF 半成品文件。
+  - `BackupArchiveTest` 新增空私密含 `vault` 校验与提醒重建容错单测。
+- **细节统一**：`NoteKeyboardToolbar` 选中态底色与图标/文字改为跟随 `LocalThemeAccent`。
+- **正式版 v0.9.11（`versionCode = 53`）发布**：
+  - 升级 `app/build.gradle.kts` 至 `0.9.11` / `53`；通过全 8 模块 JVM 单测、`:app:compileDebugAndroidTestKotlin`、`:app:lintVitalRelease`、`:app:assembleRelease`、`aapt2 dump badging` 与 `apksigner verify`（v2 签名通过），正式包归档至 `dist/TimeTrace-0.9.11-liquid-glass.apk`（体积、SHA-256 与测试数统一记录在 `AGENTS.md` §2）。
+  - 提交 `dev`，通过 `--no-ff` 合入 `main` 并打标签 `v0.9.11`。
