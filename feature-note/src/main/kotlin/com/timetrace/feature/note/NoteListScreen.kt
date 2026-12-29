@@ -44,10 +44,6 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
-import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
-import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
@@ -91,7 +87,6 @@ import com.timetrace.core.ui.components.AccentFilterChip as FilterChip
 import com.timetrace.core.ui.theme.LocalThemeAccent
 import com.timetrace.core.ui.theme.LocalVisualSpec
 import com.timetrace.core.ui.theme.VisualStyle
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -597,126 +592,29 @@ fun NoteListScreen(
                             }
                         }
                     } else {
-                        when (layout) {
-                            NoteLayout.WATERFALL -> LazyVerticalStaggeredGrid(
-                                columns = StaggeredGridCells.Fixed(2),
-                                state = waterfallState,
-                                modifier = Modifier.fillMaxSize().then(trackScroll),
-                                contentPadding = PaddingValues(
-                                    start = 12.dp,
-                                    // The first card starts below the chrome; every card after it
-                                    // scrolls under the frost.
-                                    top = listTopPadding,
-                                    end = 12.dp,
-                                    bottom = 12.dp + bottomInset + selectionBarReserve
-                                ),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                verticalItemSpacing = 10.dp
-                            ) {
-                                items(notes, key = { it.id }) { note ->
-                                    NoteCard(
-                                        // Pinning a memo moves it to the top of the list, and
-                                        // deleting one closes the gap: both used to be a jump
-                                        // cut. Placement is the spring; appearing and leaving
-                                        // are fades, because a card that grows in from nothing
-                                        // draws more attention than the edit deserves.
-                                        modifier = Modifier.animateItem(
-                                            fadeInSpec = motion.tween(MotionDurations.BASE),
-                                            placementSpec = motion.itemPlacement,
-                                            fadeOutSpec = motion.tween(MotionDurations.FAST)
-                                        ),
-                                        note = note,
-                                        firstLineAsTitle = notePreferences?.firstLineAsTitle == true,
-                                        folderName = if (showFolderBadge) {
-                                            note.folderId?.let { folderNames[it] }
-                                        } else {
-                                            null
-                                        },
-                                        time = shownTime(note),
-                                        selected = note.id in selectedNoteIds,
-                                        onClick = {
-                                            if (selectionMode) selectedNoteIds = selectedNoteIds.toggle(note.id)
-                                            else onOpenNote(note.id)
-                                        },
-                                        onLongClick = { selectedNoteIds = selectedNoteIds + note.id }
-                                    )
-                                }
-                            }
-
-                            NoteLayout.LIST -> LazyColumn(
-                                state = listState,
-                                modifier = Modifier.fillMaxSize().then(trackScroll),
-                                contentPadding = PaddingValues(
-                                    start = 12.dp,
-                                    top = listTopPadding,
-                                    end = 12.dp,
-                                    bottom = 12.dp + bottomInset + selectionBarReserve
-                                ),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                items(notes, key = { it.id }) { note ->
-                                    NoteCard(
-                                        // Pinning a memo moves it to the top of the list, and
-                                        // deleting one closes the gap: both used to be a jump
-                                        // cut. Placement is the spring; appearing and leaving
-                                        // are fades, because a card that grows in from nothing
-                                        // draws more attention than the edit deserves.
-                                        modifier = Modifier.animateItem(
-                                            fadeInSpec = motion.tween(MotionDurations.BASE),
-                                            placementSpec = motion.itemPlacement,
-                                            fadeOutSpec = motion.tween(MotionDurations.FAST)
-                                        ),
-                                        note = note,
-                                        firstLineAsTitle = notePreferences?.firstLineAsTitle == true,
-                                        folderName = if (showFolderBadge) {
-                                            note.folderId?.let { folderNames[it] }
-                                        } else {
-                                            null
-                                        },
-                                        time = shownTime(note),
-                                        selected = note.id in selectedNoteIds,
-                                        onClick = {
-                                            if (selectionMode) selectedNoteIds = selectedNoteIds.toggle(note.id)
-                                            else onOpenNote(note.id)
-                                        },
-                                        onLongClick = { selectedNoteIds = selectedNoteIds + note.id }
-                                    )
-                                }
-                            }
-
-                            NoteLayout.COMPACT -> LazyColumn(
-                                state = compactState,
-                                modifier = Modifier.fillMaxSize().then(trackScroll),
-                                contentPadding = PaddingValues(
-                                    top = listTopPadding,
-                                    bottom = 12.dp + bottomInset + selectionBarReserve
-                                )
-                            ) {
-                                items(notes, key = { it.id }) { note ->
-                                    NoteCompactRow(
-                                        modifier = Modifier.animateItem(
-                                            fadeInSpec = motion.tween(MotionDurations.BASE),
-                                            placementSpec = motion.itemPlacement,
-                                            fadeOutSpec = motion.tween(MotionDurations.FAST)
-                                        ),
-                                        note = note,
-                                        folderName = if (showFolderBadge) {
-                                            note.folderId?.let { folderNames[it] }
-                                        } else {
-                                            null
-                                        },
-                                        time = shownTime(note),
-                                        selected = note.id in selectedNoteIds,
-                                        onClick = {
-                                            if (selectionMode) selectedNoteIds = selectedNoteIds.toggle(note.id)
-                                            else onOpenNote(note.id)
-                                        },
-                                        onLongClick = { selectedNoteIds = selectedNoteIds + note.id }
-                                    )
-                                    HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                                }
-                            }
-                        }
+                        NoteCollection(
+                            notes = notes,
+                            layout = layout,
+                            contentPadding = PaddingValues(
+                                top = listTopPadding,
+                                bottom = 12.dp + bottomInset + selectionBarReserve
+                            ),
+                            firstLineAsTitle = notePreferences?.firstLineAsTitle == true,
+                            folderNameFor = { note ->
+                                if (showFolderBadge) note.folderId?.let { folderNames[it] } else null
+                            },
+                            timeFor = ::shownTime,
+                            selectedIds = selectedNoteIds,
+                            waterfallState = waterfallState,
+                            listState = listState,
+                            compactState = compactState,
+                            listModifier = trackScroll,
+                            onClick = { note ->
+                                if (selectionMode) selectedNoteIds = selectedNoteIds.toggle(note.id)
+                                else onOpenNote(note.id)
+                            },
+                            onLongClick = { selectedNoteIds = selectedNoteIds + it.id }
+                        )
                     }
                 }
                 }

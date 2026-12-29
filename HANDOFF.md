@@ -3703,3 +3703,16 @@ API 36 的 1.6 倍字号复测显示，仅缩短编辑框仍会因为末尾留�
   - 使用 `MutableTransitionState` 驱动第二行显隐，仅在完全展开且静止（`isIdle && currentState`）且无同步抽屉时刷新 `expandedChromeHeight`，消除点击展开时 `listTopPadding` 跳变导致的列表下移。
   - `AppSettings` / `SettingsRepository` 新增 `folderBarAutoCollapse: Boolean = true`（`folder_bar_auto_collapse`），并在「设置 → 外观 → 悬浮栏与玻璃」新增 **文件夹栏自动收起** 开关；开启时复用底栏阈值规则（`FolderBarCollapse.kt`：下滑 64dp 收起，智能收缩回滚 32dp 或回顶展开，沉浸模式仅回顶自动展开，且两种模式始终保留点击中间胶囊展开并清零累计距离）。
 - **验证与协作**：本轮后半段（展开 0px 位移修复与自动收起设置）经 `team` 流程派由 Codex (`gpt-6.3-astra`) 实现并由主控复核；新增 `FolderBarCollapseTest` 5 条单测，`core-data`（82）、`core-ui`（13）、`feature-note`（56）、`app`（15）共 166 项 JVM 测试、`:app:compileDebugAndroidTestKotlin`、`:app:lintVitalGlassLab`、`:app:assembleGlassLab` 全绿，真机验收通过。底栏与 FAB 冻结红线全程未触碰。
+
+---
+
+## §84 隐私与普通备忘 UI 复用及二级页面对齐（`dev` 并入 `main`）
+
+日期：2026-12-30
+
+- **共享组件收口（`feature-note/NoteSharedUi.kt`）**：
+  - 抽离 `NoteCollection`，统一 `NoteListScreen` 与 `PrivacyScreen` 的瀑布流 / 列表 / 紧凑三布局渲染，使隐私备忘一致遵循「首行作为标题」设置，保留主列表原有滚动状态、多选与文件夹栏折叠逻辑。
+  - 抽离 `NoteTrashRow`，统一普通回收站（`NoteTrashScreen`）与隐私回收站的圆角卡片与恢复/彻底删除按钮。
+  - 抽离 `GlassSegmentedSwitch`，统一隐私页（备忘 / 回收站）与搜索页（全部 / 备忘 / 待办）在液态玻璃下的同心滑动玻璃指示器与轻触觉反馈。
+- **二级页面细节对齐**：`ArchiveScreen` 升级为同族圆角卡片；`SearchScreen` 液态标签改为无边框同心丸、搜索历史改为整行可点并接入 `AccentTextButton`；`PrivacyScreen` 创建/解锁/恢复码面板接入 `AccentButton` / `AccentTextButton` / `accentTextFieldColors()`，玻璃栏内搜索框改为轻透底色，隐私安全边界（`SecureWindowEffect`、`paperOnly = true`、`NoteOverflowMenu(secure = true)`）保持不变。
+- **验证与合入**：由 Codex (`gpt-6.3-astra`) 实现并经主控复核，净减少 79 行重复代码；全模块 JVM 单测（166 项）、`:app:compileDebugAndroidTestKotlin`、`:app:lintVitalGlassLab`、`:app:assembleGlassLab` 全绿后并入 `main`。

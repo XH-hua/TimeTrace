@@ -1,10 +1,5 @@
 package com.timetrace.feature.note
 
-import com.timetrace.core.ui.components.FloatingBarGroup
-import com.timetrace.core.ui.components.FloatingTopBar
-import com.timetrace.core.ui.components.FloatingScaffold
-import com.timetrace.core.ui.components.appTopBarColors
-
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -21,6 +16,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -29,13 +26,11 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
-import com.timetrace.core.ui.components.AccentFilterChip as FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
@@ -44,6 +39,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -55,10 +51,19 @@ import com.timetrace.core.data.repository.TagRepository
 import com.timetrace.core.data.repository.TodoRepository
 import com.timetrace.core.data.settings.SettingsRepository
 import com.timetrace.core.data.util.TimeUtils
+import com.timetrace.core.ui.components.AccentFilterChip
+import com.timetrace.core.ui.components.AccentTextButton
 import com.timetrace.core.ui.components.EmptyState
+import com.timetrace.core.ui.components.FloatingBarGroup
+import com.timetrace.core.ui.components.FloatingScaffold
+import com.timetrace.core.ui.components.FloatingSelectedPill
+import com.timetrace.core.ui.components.FloatingTopBar
 import com.timetrace.core.ui.components.HighlightedText
 import com.timetrace.core.ui.components.SectionHeader
 import com.timetrace.core.ui.components.TagChip
+import com.timetrace.core.ui.components.appTopBarColors
+import com.timetrace.core.ui.theme.LocalVisualSpec
+import com.timetrace.core.ui.theme.VisualStyle
 import com.timetrace.core.ui.util.rememberViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -125,48 +130,39 @@ fun SearchScreen(
                     colors = appTopBarColors()
                 )
                 FloatingBarGroup {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        FilterChip(
-                            selected = filter == SearchFilter.ALL,
-                            onClick = { viewModel.onFilterChange(SearchFilter.ALL) },
-                            label = { Text("全部") }
-                        )
-                        FilterChip(
-                            selected = filter == SearchFilter.NOTES,
-                            onClick = { viewModel.onFilterChange(SearchFilter.NOTES) },
-                            label = { Text("备忘") }
-                        )
-                        FilterChip(
-                            selected = filter == SearchFilter.TODOS,
-                            onClick = { viewModel.onFilterChange(SearchFilter.TODOS) },
-                            label = { Text("待办") }
-                        )
-                    }
-
+                    GlassSegmentedSwitch(
+                        options = listOf(
+                            SegmentedOption(SearchFilter.ALL, "全部"),
+                            SegmentedOption(SearchFilter.NOTES, "备忘"),
+                            SegmentedOption(SearchFilter.TODOS, "待办")
+                        ),
+                        selected = filter,
+                        onSelect = viewModel::onFilterChange
+                    )
                     if (tags.isNotEmpty()) {
+                        val liquid = LocalVisualSpec.current.style == VisualStyle.LIQUID_GLASS
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .horizontalScroll(rememberScrollState())
-                                .padding(horizontal = 16.dp, vertical = 4.dp),
+                                .padding(
+                                    horizontal = if (liquid) 8.dp else 16.dp,
+                                    vertical = if (liquid) 6.dp else 4.dp
+                                ),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            FilterChip(
+                            SearchTag(
                                 selected = tagFilter == null,
                                 onClick = { viewModel.onTagChange(null) },
-                                label = { Text("全部标签") }
+                                label = "全部标签"
                             )
                             tags.forEach { entry ->
-                                FilterChip(
+                                SearchTag(
                                     selected = tagFilter == entry.name,
                                     onClick = {
                                         viewModel.onTagChange(if (tagFilter == entry.name) null else entry.name)
                                     },
-                                    label = { Text(entry.name) }
+                                    label = entry.name
                                 )
                             }
                         }
@@ -193,7 +189,7 @@ fun SearchScreen(
                                 SectionHeader(
                                     title = "搜索历史",
                                     action = {
-                                        TextButton(onClick = viewModel::clearHistory) { Text("清空") }
+                                        AccentTextButton(onClick = viewModel::clearHistory) { Text("清空") }
                                     }
                                 )
                             }
@@ -201,6 +197,7 @@ fun SearchScreen(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .clickable { viewModel.useHistory(term) }
                                         .padding(horizontal = 16.dp, vertical = 12.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
@@ -210,12 +207,7 @@ fun SearchScreen(
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     Spacer(Modifier.width(12.dp))
-                                    TextButton(
-                                        onClick = { viewModel.useHistory(term) },
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Text(term, modifier = Modifier.fillMaxWidth())
-                                    }
+                                    Text(term, style = MaterialTheme.typography.bodyLarge)
                                 }
                             }
                         }
@@ -330,5 +322,26 @@ fun SearchScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SearchTag(label: String, selected: Boolean, onClick: () -> Unit) {
+    if (LocalVisualSpec.current.style != VisualStyle.LIQUID_GLASS) {
+        AccentFilterChip(selected = selected, onClick = onClick, label = { Text(label) })
+        return
+    }
+    Box(
+        modifier = Modifier.height(32.dp).clip(CircleShape)
+            .selectable(selected = selected, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        if (selected) FloatingSelectedPill(Modifier.matchParentSize(), shape = CircleShape) {}
+        Text(
+            label,
+            modifier = Modifier.padding(horizontal = 12.dp),
+            style = MaterialTheme.typography.labelLarge,
+            color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }

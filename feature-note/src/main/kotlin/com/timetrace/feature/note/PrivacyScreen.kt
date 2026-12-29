@@ -1,18 +1,5 @@
 package com.timetrace.feature.note
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.offset
-import com.timetrace.core.ui.components.FloatingSelectedPill
-import com.timetrace.core.ui.components.rememberAppHaptics
-import com.timetrace.core.ui.components.FloatingTopBar
-import androidx.activity.compose.BackHandler
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import com.timetrace.core.ui.theme.LocalVisualSpec
-import com.timetrace.core.ui.theme.VisualStyle
-import com.timetrace.core.ui.components.appTopBarColors
-
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -23,6 +10,7 @@ import android.os.Build
 import android.os.CancellationSignal
 import android.view.Window
 import android.view.WindowManager
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -40,12 +28,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
-import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
-import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -56,26 +39,20 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.DeleteForever
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.RestoreFromTrash
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
@@ -88,7 +65,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -102,7 +80,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.semantics.Role
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.timetrace.core.data.model.Note
 import com.timetrace.core.data.repository.FolderRepository
@@ -112,15 +89,23 @@ import com.timetrace.core.data.security.VaultStatus
 import com.timetrace.core.data.settings.NoteLayout
 import com.timetrace.core.data.settings.NoteListTime
 import com.timetrace.core.data.settings.SettingsRepository
-import com.timetrace.core.data.util.TimeUtils
+import com.timetrace.core.ui.components.AccentButton
+import com.timetrace.core.ui.components.AccentTextButton
 import com.timetrace.core.ui.components.AppSnackbarHost
-import com.timetrace.core.ui.components.FrostedFab
 import com.timetrace.core.ui.components.ConfirmDialog
 import com.timetrace.core.ui.components.EmptyState
+import com.timetrace.core.ui.components.FloatingBarGroup
+import com.timetrace.core.ui.components.FloatingTopBar
+import com.timetrace.core.ui.components.FrostedFab
+import com.timetrace.core.ui.components.accentTextFieldColors
+import com.timetrace.core.ui.components.appTopBarColors
 import com.timetrace.core.ui.theme.LocalBottomBarInset
-import com.timetrace.core.ui.theme.rememberBackdropState
 import com.timetrace.core.ui.theme.LocalMotion
+import com.timetrace.core.ui.theme.LocalThemeAccent
+import com.timetrace.core.ui.theme.LocalVisualSpec
 import com.timetrace.core.ui.theme.MotionDurations
+import com.timetrace.core.ui.theme.VisualStyle
+import com.timetrace.core.ui.theme.rememberBackdropState
 import com.timetrace.core.ui.util.rememberViewModel
 import javax.crypto.Cipher
 import kotlinx.coroutines.launch
@@ -163,6 +148,7 @@ fun PrivacyScreen(
     val recoveryCode by viewModel.recoveryCode.collectAsStateWithLifecycle()
     // The private list follows the same 设置 · 样式 knobs as 备忘录, so the two lists read as
     // one app instead of two different screens.
+    val notePreferences by settingsRepository.settings.collectAsStateWithLifecycle(initialValue = null)
     val layout by viewModel.layout.collectAsStateWithLifecycle()
     val listTime by viewModel.listTime.collectAsStateWithLifecycle()
     val folderNames by viewModel.folderNames.collectAsStateWithLifecycle()
@@ -283,14 +269,17 @@ fun PrivacyScreen(
                     colors = appTopBarColors().copy(containerColor = Color.Transparent)
                 )
                 if (unlocked) {
-                    com.timetrace.core.ui.components.FloatingBarGroup {
-                        PrivacyFilterSwitch(
-                            filter = filter,
-                            onFilterChange = {
+                    FloatingBarGroup {
+                        GlassSegmentedSwitch(
+                            options = listOf(
+                                SegmentedOption(PrivacyFilter.NOTES, "备忘", Icons.Outlined.Edit),
+                                SegmentedOption(PrivacyFilter.TRASH, "回收站", Icons.Outlined.Delete)
+                            ),
+                            selected = filter,
+                            onSelect = {
                                 if (it != filter) closeSearch()
                                 viewModel.setFilter(it)
-                            },
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+                            }
                         )
                         if (searchOpen && filter == PrivacyFilter.NOTES) {
                             PrivacySearchField(query, viewModel::onQueryChange, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp))
@@ -336,6 +325,7 @@ fun PrivacyScreen(
                     filter = filter,
                     query = query,
                     layout = layout,
+                    firstLineAsTitle = notePreferences?.firstLineAsTitle == true,
                     listTime = listTime,
                     folderNames = folderNames,
                     onOpenNote = onOpenNote,
@@ -395,6 +385,7 @@ private fun SetupPanel(busy: Boolean, onCreate: (String) -> Unit) {
         Spacer(Modifier.height(20.dp))
 
         OutlinedTextField(
+            colors = accentTextFieldColors(),
             value = passphrase,
             onValueChange = { passphrase = it },
             label = { Text("口令") },
@@ -405,6 +396,7 @@ private fun SetupPanel(busy: Boolean, onCreate: (String) -> Unit) {
         )
         Spacer(Modifier.height(12.dp))
         OutlinedTextField(
+            colors = accentTextFieldColors(),
             value = confirmation,
             onValueChange = { confirmation = it },
             label = { Text("确认口令") },
@@ -445,7 +437,7 @@ private fun SetupPanel(busy: Boolean, onCreate: (String) -> Unit) {
         }
         Spacer(Modifier.height(20.dp))
 
-        Button(
+        AccentButton(
             onClick = { onCreate(passphrase) },
             enabled = canCreate,
             modifier = Modifier.fillMaxWidth()
@@ -507,7 +499,7 @@ private fun LockedPanel(
         Spacer(Modifier.height(24.dp))
 
         if (fingerprintFirst) {
-            Button(
+            AccentButton(
                 onClick = onBiometric,
                 enabled = !busy,
                 modifier = Modifier.fillMaxWidth()
@@ -530,6 +522,7 @@ private fun LockedPanel(
         }
 
         OutlinedTextField(
+            colors = accentTextFieldColors(),
             value = passphrase,
             onValueChange = { passphrase = it },
             label = { Text("口令") },
@@ -539,7 +532,7 @@ private fun LockedPanel(
             modifier = Modifier.fillMaxWidth()
         )
         Spacer(Modifier.height(16.dp))
-        Button(
+        AccentButton(
             onClick = { onUnlock(passphrase) },
             enabled = passphrase.isNotEmpty() && !busy,
             modifier = Modifier.fillMaxWidth()
@@ -552,7 +545,7 @@ private fun LockedPanel(
         }
 
         Spacer(Modifier.height(8.dp))
-        TextButton(onClick = onRecovery) { Text("用恢复码解锁") }
+        AccentTextButton(onClick = onRecovery) { Text("用恢复码解锁") }
     }
 }
 
@@ -584,6 +577,7 @@ private fun UnlockedBody(
     filter: PrivacyFilter,
     query: String,
     layout: NoteLayout,
+    firstLineAsTitle: Boolean,
     listTime: NoteListTime,
     folderNames: Map<String, String>,
     onOpenNote: (String) -> Unit,
@@ -626,8 +620,6 @@ private fun UnlockedBody(
                     }
                 }
             } else if (filter == PrivacyFilter.TRASH) {
-                // The recycle bin stays a plain compact list: its rows are about restoring or
-                // deleting, not about browsing cards.
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(
@@ -637,7 +629,7 @@ private fun UnlockedBody(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     items(notes, key = { it.id }) { note ->
-                        PrivateTrashRow(
+                        NoteTrashRow(
                             note = note,
                             onRestore = { onRestore(note.id) },
                             onDeleteForever = { pendingDelete = note },
@@ -650,91 +642,17 @@ private fun UnlockedBody(
                     }
                 }
             } else {
-                // Same three layouts, spacings and paddings as NoteListScreen's list branch,
-                // so the private list is 备忘录 with a different source, not a different app.
-                when (layout) {
-                    NoteLayout.WATERFALL -> LazyVerticalStaggeredGrid(
-                        columns = StaggeredGridCells.Fixed(2),
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(
-                            start = 12.dp,
-                            top = topInset + 12.dp,
-                            end = 12.dp,
-                            bottom = 96.dp + bottomInset
-                        ),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalItemSpacing = 10.dp
-                    ) {
-                        items(notes, key = { it.id }) { note ->
-                            NoteCard(
-                                modifier = Modifier.animateItem(
-                                    fadeInSpec = motion.tween(MotionDurations.BASE),
-                                    placementSpec = motion.itemPlacement,
-                                    fadeOutSpec = motion.tween(MotionDurations.FAST)
-                                ),
-                                note = note,
-                                query = query.trim(),
-                                folderName = note.folderId?.let { folderNames[it] },
-                                time = shownTime(note),
-                                onClick = { onOpenNote(note.id) },
-                                onLongClick = { pendingTrash = note }
-                            )
-                        }
-                    }
-
-                    NoteLayout.LIST -> LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(
-                            start = 12.dp,
-                            top = topInset + 12.dp,
-                            end = 12.dp,
-                            bottom = 96.dp + bottomInset
-                        ),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        items(notes, key = { it.id }) { note ->
-                            NoteCard(
-                                modifier = Modifier.animateItem(
-                                    fadeInSpec = motion.tween(MotionDurations.BASE),
-                                    placementSpec = motion.itemPlacement,
-                                    fadeOutSpec = motion.tween(MotionDurations.FAST)
-                                ),
-                                note = note,
-                                query = query.trim(),
-                                folderName = note.folderId?.let { folderNames[it] },
-                                time = shownTime(note),
-                                onClick = { onOpenNote(note.id) },
-                                onLongClick = { pendingTrash = note }
-                            )
-                        }
-                    }
-
-                    NoteLayout.COMPACT -> LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(
-                            top = topInset + 12.dp,
-                            bottom = 96.dp + bottomInset
-                        )
-                    ) {
-                        items(notes, key = { it.id }) { note ->
-                            NoteCompactRow(
-                                modifier = Modifier.animateItem(
-                                    fadeInSpec = motion.tween(MotionDurations.BASE),
-                                    placementSpec = motion.itemPlacement,
-                                    fadeOutSpec = motion.tween(MotionDurations.FAST)
-                                ),
-                                note = note,
-                                query = query.trim(),
-                                time = shownTime(note),
-                                onClick = { onOpenNote(note.id) },
-                                onLongClick = { pendingTrash = note }
-                            )
-                            HorizontalDivider(
-                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-                            )
-                        }
-                    }
-                }
+                NoteCollection(
+                    notes = notes,
+                    layout = layout,
+                    contentPadding = PaddingValues(top = topInset + 12.dp, bottom = 96.dp + bottomInset),
+                    firstLineAsTitle = firstLineAsTitle,
+                    folderNameFor = { note -> note.folderId?.let { folderNames[it] } },
+                    timeFor = ::shownTime,
+                    query = query.trim(),
+                    onClick = { onOpenNote(it.id) },
+                    onLongClick = { pendingTrash = it }
+                )
             }
         }
     }
@@ -750,7 +668,7 @@ private fun UnlockedBody(
                 )
             },
             confirmButton = {
-                TextButton(onClick = {
+                AccentTextButton(onClick = {
                     onMoveToTrash(note.id)
                     pendingTrash = null
                 }) {
@@ -759,7 +677,7 @@ private fun UnlockedBody(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { pendingTrash = null }) { Text("取消") }
+                AccentTextButton(onClick = { pendingTrash = null }) { Text("取消") }
             }
         )
     }
@@ -791,6 +709,9 @@ private fun PrivacySearchField(
 ) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
+    val background = MaterialTheme.colorScheme.surfaceContainerLow.let {
+        if (LocalVisualSpec.current.style == VisualStyle.LIQUID_GLASS) it.copy(alpha = 0.45f) else it
+    }
     TextField(
         value = value,
         onValueChange = onValueChange,
@@ -806,202 +727,14 @@ private fun PrivacySearchField(
         },
         shape = RoundedCornerShape(18.dp),
         colors = TextFieldDefaults.colors(
-            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            cursorColor = LocalThemeAccent.current,
+            focusedContainerColor = background,
+            unfocusedContainerColor = background,
             focusedIndicatorColor = Color.Transparent,
             unfocusedIndicatorColor = Color.Transparent
         ),
         modifier = modifier.fillMaxWidth().focusRequester(focus)
     )
-}
-
-@Composable
-private fun PrivacyFilterSwitch(
-    filter: PrivacyFilter,
-    onFilterChange: (PrivacyFilter) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val liquid = LocalVisualSpec.current.style == VisualStyle.LIQUID_GLASS
-    if (!liquid) {
-        Row(
-            modifier = modifier
-                .clip(RoundedCornerShape(18.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                .padding(4.dp)
-                .selectableGroup(),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            PrivacyFilterSegment(
-                label = "备忘",
-                icon = Icons.Outlined.Edit,
-                selected = filter == PrivacyFilter.NOTES,
-                onClick = { onFilterChange(PrivacyFilter.NOTES) },
-                modifier = Modifier.weight(1f)
-            )
-            PrivacyFilterSegment(
-                label = "回收站",
-                icon = Icons.Outlined.Delete,
-                selected = filter == PrivacyFilter.TRASH,
-                onClick = { onFilterChange(PrivacyFilter.TRASH) },
-                modifier = Modifier.weight(1f)
-            )
-        }
-        return
-    }
-    val motion = LocalMotion.current
-    val haptics = rememberAppHaptics()
-    val targetSlot = if (filter == PrivacyFilter.NOTES) 0f else 1f
-    val animatedSlot by animateFloatAsState(
-        targetValue = targetSlot,
-        animationSpec = motion.glassSelection(pressed = false, speed = 0.25f),
-        label = "privacyFilterSlot"
-    )
-    BoxWithConstraints(modifier = modifier.padding(4.dp)) {
-        val gap = 4.dp
-        val segWidth = (maxWidth - gap) / 2f
-        val xOffset = (segWidth + gap) * animatedSlot
-        FloatingSelectedPill(
-            shape = CircleShape,
-            modifier = Modifier
-                .offset(x = xOffset)
-                .width(segWidth)
-                .height(38.dp)
-        ) {}
-        Row(
-            modifier = Modifier.fillMaxWidth().selectableGroup(),
-            horizontalArrangement = Arrangement.spacedBy(gap)
-        ) {
-            PrivacyFilterSegment(
-                label = "备忘",
-                icon = Icons.Outlined.Edit,
-                selected = filter == PrivacyFilter.NOTES,
-                onClick = {
-                    if (filter != PrivacyFilter.NOTES) haptics.tick()
-                    onFilterChange(PrivacyFilter.NOTES)
-                },
-                modifier = Modifier.weight(1f),
-                slidingGlass = true
-            )
-            PrivacyFilterSegment(
-                label = "回收站",
-                icon = Icons.Outlined.Delete,
-                selected = filter == PrivacyFilter.TRASH,
-                onClick = {
-                    if (filter != PrivacyFilter.TRASH) haptics.tick()
-                    onFilterChange(PrivacyFilter.TRASH)
-                },
-                modifier = Modifier.weight(1f),
-                slidingGlass = true
-            )
-        }
-    }
-}
-
-@Composable
-private fun PrivacyFilterSegment(
-    label: String,
-    icon: ImageVector,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    slidingGlass: Boolean = false
-) {
-    val shape = if (slidingGlass) CircleShape else RoundedCornerShape(14.dp)
-    val content = if (selected) {
-        if (slidingGlass) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSecondaryContainer
-    } else {
-        MaterialTheme.colorScheme.onSurfaceVariant
-    }
-    val background = if (!slidingGlass && selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent
-    Row(
-        modifier = modifier
-            .then(if (slidingGlass) Modifier.height(38.dp) else Modifier)
-            .clip(shape)
-            .background(background)
-            .selectable(
-                selected = selected,
-                onClick = onClick,
-                role = Role.Tab
-            )
-            .padding(vertical = if (slidingGlass) 0.dp else 10.dp),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = content,
-            modifier = Modifier.size(18.dp)
-        )
-        Spacer(Modifier.width(7.dp))
-        Text(label, color = content, style = MaterialTheme.typography.labelLarge)
-    }
-}
-
-@Composable
-private fun PrivateTrashRow(
-    note: Note,
-    onRestore: () -> Unit,
-    onDeleteForever: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        tonalElevation = 0.dp
-    ) {
-        Row(
-            modifier = Modifier.padding(start = 16.dp, end = 10.dp, top = 14.dp, bottom = 14.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = note.displayTitle,
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (note.summary.isNotBlank()) {
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = note.summary,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = note.deletedAt?.let { "删除于 " + TimeUtils.formatRelative(it) } ?: "",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                FilledTonalIconButton(
-                    onClick = onRestore,
-                    modifier = Modifier.size(42.dp)
-                ) {
-                    Icon(Icons.Outlined.RestoreFromTrash, contentDescription = "恢复")
-                }
-                Spacer(Modifier.height(4.dp))
-                IconButton(
-                    onClick = onDeleteForever,
-                    modifier = Modifier
-                        .size(42.dp)
-                        .background(MaterialTheme.colorScheme.errorContainer, CircleShape)
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.DeleteForever,
-                        contentDescription = "彻底删除",
-                        tint = MaterialTheme.colorScheme.onErrorContainer
-                    )
-                }
-            }
-        }
-    }
 }
 
 // ---- dialogs ---------------------------------------------------------------------------
@@ -1031,6 +764,7 @@ private fun RecoveryUnlockDialog(
                 )
                 Spacer(Modifier.height(12.dp))
                 OutlinedTextField(
+                    colors = accentTextFieldColors(),
                     value = code,
                     onValueChange = { code = it },
                     label = { Text("恢复码") },
@@ -1039,6 +773,7 @@ private fun RecoveryUnlockDialog(
                 )
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
+                    colors = accentTextFieldColors(),
                     value = passphrase,
                     onValueChange = { passphrase = it },
                     label = { Text("新口令") },
@@ -1049,6 +784,7 @@ private fun RecoveryUnlockDialog(
                 )
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
+                    colors = accentTextFieldColors(),
                     value = confirmation,
                     onValueChange = { confirmation = it },
                     label = { Text("确认新口令") },
@@ -1076,13 +812,13 @@ private fun RecoveryUnlockDialog(
             }
         },
         confirmButton = {
-            TextButton(
+            AccentTextButton(
                 onClick = { onConfirm(code, passphrase) },
                 enabled = canConfirm
             ) { Text("解锁并重设口令") }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("取消") }
+            AccentTextButton(onClick = onDismiss) { Text("取消") }
         }
     )
 }
@@ -1118,13 +854,13 @@ private fun RecoveryCodeDialog(code: String, onConfirm: () -> Unit) {
         },
         confirmButton = {
             Row {
-                TextButton(onClick = {
+                AccentTextButton(onClick = {
                     clipboard.setText(AnnotatedString(code))
                     copied = true
                 }) {
                     Text(if (copied) "已复制" else "复制")
                 }
-                TextButton(onClick = onConfirm) { Text("我已抄下") }
+                AccentTextButton(onClick = onConfirm) { Text("我已抄下") }
             }
         }
     )
