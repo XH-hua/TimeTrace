@@ -36,10 +36,11 @@
 
 ## UI 约定
 
-- 使用 Material 语义颜色与 `LocalThemeAccent`；不写死黑白主题色。
-- 普通信息卡片使用 16–20dp 圆角、至少 60dp 行高、8–12dp 卡片间距、约 16dp 水平内边距。卡片与底色要有可辨识的明度差；必要时加低透明强调色描边。
-- 备忘编辑器三点操作使用锚定按钮的 NoteOverflowMenu；多选使用长按进入、明确选中态和固定操作栏。
-- 壁纸和预设的强调色偏好由 `AppSettings.accentKey` 区分，开关和筛选使用 `AccentControls.kt`。主题色/强调色由 `Theme.kt` 提供；玻璃表面只从共享 backdrop 录制层取样。
+- 使用 Material 语义颜色与 `LocalThemeAccent`；不写死黑白主题色。开关、筛选 Chip、滑杆、按钮和输入框焦点色统一走 `AccentControls.kt`。
+- 普通信息卡片与设置分组卡片（`SettingsCard`）使用 16–20dp 圆角、至少 60dp 行高、8–12dp 卡片间距、约 16dp 水平内边距。卡片与底色要有可辨识的明度差；必要时加低透明强调色描边。
+- **禁止使用底部拉起面板（`ModalBottomSheet`）**：设置项单选统一用行内 Chip 或行内折叠展开，三点操作统一用锚定按钮的 `NoteOverflowMenu`，多选使用长按进入、明确选中态和固定底部胶囊操作栏 `SelectionActionBar`。
+- **液态玻璃胶囊规范**：所有悬浮胶囊与圆钮控件在液态玻璃下统一通过 `KyantGlassSurface` 呈现与底栏 / FAB 一致的玻璃折射与边缘高光（`showFixedEdgeLight = true`，不叠扁平边框），并共享根壳提供的 `LocalBottomGlassMaterial` 通透度设置；滚动内容区卡片不逐卡做模糊。
+- 壁纸和预设的强调色偏好由 `AppSettings.accentKey` 区分；主题色/强调色由 `Theme.kt` 提供；玻璃表面只从共享 backdrop 录制层取样（且录制节点内必须带 `.tierPaper()`）。
 - 普通与隐私备忘编辑器共享 EditorCore；隐私页可以保留独立列表布局。
 
 ## 验证与文档维护

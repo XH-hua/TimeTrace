@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.FlowRowScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -31,29 +32,32 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.RadioButtonUnchecked
-import com.timetrace.core.ui.components.AppActionSheet
-import com.timetrace.core.ui.components.AppMessage
-import kotlinx.coroutines.CancellationException
-import com.timetrace.core.ui.components.AppActionSheetItem
-import com.timetrace.core.data.settings.BottomGlassClarity
-import com.timetrace.core.data.settings.FloatingBarMode
 import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.ExpandLess
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import com.timetrace.core.ui.components.AccentFilterChip as FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHostState
-import com.timetrace.core.ui.components.AppSnackbarHost
-import com.timetrace.core.ui.components.AccentSwitch as Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import com.timetrace.core.data.settings.BottomGlassClarity
+import com.timetrace.core.data.settings.FloatingBarMode
+import com.timetrace.core.ui.components.AccentFilterChip as FilterChip
+import com.timetrace.core.ui.components.AccentSlider as Slider
+import com.timetrace.core.ui.components.AccentSwitch as Switch
+import com.timetrace.core.ui.components.AccentTextButton as TextButton
+import com.timetrace.core.ui.components.AppMessage
+import com.timetrace.core.ui.components.AppSnackbarHost
+import com.timetrace.core.ui.components.SectionHeader
+import com.timetrace.core.ui.components.SettingsCard
+import com.timetrace.core.ui.components.SettingsCardDivider
+import com.timetrace.core.ui.components.SettingsChoiceHeader
+import com.timetrace.core.ui.components.SettingsRow
+import com.timetrace.core.ui.theme.LocalThemeAccent
+import kotlinx.coroutines.CancellationException
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -90,8 +94,6 @@ import com.timetrace.core.data.settings.NoteListTime
 import com.timetrace.core.data.settings.SettingsRepository
 import com.timetrace.core.data.settings.ThemeMode
 import com.timetrace.core.data.settings.VisualStyle
-import com.timetrace.core.ui.components.SectionHeader
-import com.timetrace.core.ui.components.SettingsRow
 import com.timetrace.core.ui.theme.LocalVisualSpec
 import com.timetrace.core.ui.theme.LocalMotion
 import com.timetrace.core.ui.theme.LocalVisualCapabilities
@@ -244,7 +246,9 @@ fun SettingsScreen(
                         onExport = { exportLauncher.launch("timetrace-backup-${java.time.LocalDate.now()}.zip") },
                         onImport = { importLauncher.launch(arrayOf("*/*")) }
                     )
+                    Spacer(Modifier.height(12.dp))
                     BackupTimes(settings)
+                    Spacer(Modifier.height(12.dp))
                     SectionHeader("本机存储")
                     var primarySize by remember { mutableStateOf<Long?>(null) }
                     LaunchedEffect(snapshotSize, busy) {
@@ -253,19 +257,27 @@ fun SettingsScreen(
                             listOf("", "-wal", "-shm", "-journal").sumOf { context.getDatabasePath(name + it).length() }
                         }
                     }
-                    SettingsRow("主数据", subtitle = primarySize?.let { android.text.format.Formatter.formatFileSize(context, it) } ?: "计算中…")
-                    SettingsRow("恢复前留底快照", subtitle = android.text.format.Formatter.formatFileSize(context, snapshotSize))
-                    if (snapshotSize > 0) {
-                        SettingsRow("回滚到上次恢复前", onClick = { rollback = true })
-                        SettingsRow("清理快照", onClick = { clearing = true })
+                    SettingsCard {
+                        SettingsRow("主数据", subtitle = primarySize?.let { android.text.format.Formatter.formatFileSize(context, it) } ?: "计算中…")
+                        SettingsCardDivider()
+                        SettingsRow("恢复前留底快照", subtitle = android.text.format.Formatter.formatFileSize(context, snapshotSize))
+                        if (snapshotSize > 0) {
+                            SettingsCardDivider()
+                            SettingsRow("回滚到上次恢复前", onClick = { rollback = true }, trailing = { SettingsChevron() })
+                            SettingsCardDivider()
+                            SettingsRow("清理快照", onClick = { clearing = true }, trailing = { SettingsChevron() })
+                        }
                     }
                 }
                 SettingsSection.SYNC -> {
                     SyncSection(settings, syncRepository, scope, snackbarHostState)
+                    Spacer(Modifier.height(12.dp))
                     CloudBackupSection(settings, syncRepository, backupExporter, backupImporter, appVersion, snackbarHostState) {
                         preview = it
                     }
+                    Spacer(Modifier.height(12.dp))
                     BackupTimes(settings)
+                    Spacer(Modifier.height(12.dp))
                     SectionHeader("连接设置")
                     ConnectionDraft(settings, syncRepository, snackbarHostState)
                 }
@@ -376,60 +388,69 @@ private fun ColumnScope.RootSection(
     appVersion: String,
     onOpenSection: (SettingsSection) -> Unit
 ) {
-    SettingsRow(
-        title = "外观",
-        subtitle = "主题、动态取色、视觉风格、减少动效",
-        onClick = { onOpenSection(SettingsSection.APPEARANCE) },
-        trailing = { Icon(Icons.Outlined.ChevronRight, contentDescription = null) }
-    )
-    // 样式 is the "how do memos look and in what order" page: the list layout, the sort and
-    // the memo-display switches used to be split between the editor's settings page and a
-    // dropdown on the list itself. One page, one place to look.
-    SettingsRow(
-        title = "备忘录",
-        subtitle = "列表、排序与编辑器",
-        onClick = { onOpenSection(SettingsSection.STYLE) },
-        trailing = { Icon(Icons.Outlined.ChevronRight, contentDescription = null) }
-    )
-    SettingsRow(
-        title = "专注",
-        subtitle = "时长、休息、每日目标、阶段流转",
-        onClick = { onOpenSection(SettingsSection.FOCUS) },
-        trailing = { Icon(Icons.Outlined.ChevronRight, contentDescription = null) }
-    )
-    SettingsRow(
-        title = "数据与备份",
-        subtitle = "回收站、归档、导出与导入备份",
-        onClick = { onOpenSection(SettingsSection.DATA) },
-        trailing = { Icon(Icons.Outlined.ChevronRight, contentDescription = null) }
-    )
-    SettingsRow(
-        title = "坚果云同步",
-        subtitle = "公开同步、整库备份与连接设置",
-        onClick = { onOpenSection(SettingsSection.SYNC) },
-        trailing = { Icon(Icons.Outlined.ChevronRight, contentDescription = null) }
-    )
-    SettingsRow(
-        title = "调试选项",
-        subtitle = "模糊实现、渐变带与实验模式，可能随时变化",
-        onClick = { onOpenSection(SettingsSection.DEBUG) },
-        trailing = { Icon(Icons.Outlined.ChevronRight, contentDescription = null) }
-    )
+    SettingsCard {
+        SettingsRow(
+            title = "外观",
+            subtitle = "主题、动态取色、视觉风格、减少动效",
+            onClick = { onOpenSection(SettingsSection.APPEARANCE) },
+            trailing = { SettingsChevron() }
+        )
+        SettingsCardDivider()
+        // 样式 is the "how do memos look and in what order" page: the list layout, the sort and
+        // the memo-display switches used to be split between the editor's settings page and a
+        // dropdown on the list itself. One page, one place to look.
+        SettingsRow(
+            title = "备忘录",
+            subtitle = "列表、排序与编辑器",
+            onClick = { onOpenSection(SettingsSection.STYLE) },
+            trailing = { SettingsChevron() }
+        )
+        SettingsCardDivider()
+        SettingsRow(
+            title = "专注",
+            subtitle = "时长、休息、每日目标、阶段流转",
+            onClick = { onOpenSection(SettingsSection.FOCUS) },
+            trailing = { SettingsChevron() }
+        )
+        SettingsCardDivider()
+        SettingsRow(
+            title = "数据与备份",
+            subtitle = "回收站、归档、导出与导入备份",
+            onClick = { onOpenSection(SettingsSection.DATA) },
+            trailing = { SettingsChevron() }
+        )
+        SettingsCardDivider()
+        SettingsRow(
+            title = "坚果云同步",
+            subtitle = "公开同步、整库备份与连接设置",
+            onClick = { onOpenSection(SettingsSection.SYNC) },
+            trailing = { SettingsChevron() }
+        )
+        SettingsCardDivider()
+        SettingsRow(
+            title = "调试选项",
+            subtitle = "模糊实现、渐变带与实验模式，可能随时变化",
+            onClick = { onOpenSection(SettingsSection.DEBUG) },
+            trailing = { SettingsChevron() }
+        )
+    }
 
-    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+    Spacer(Modifier.height(12.dp))
 
     SectionHeader(title = "关于")
-    SettingsRow(
-        title = "时迹 TimeTrace",
-        subtitle = "版本 " + appVersion + " · 记录每一刻，看见每一天"
-    )
-    Text(
-        text = "已实现：备忘录与文件夹、待办、提醒、专注番茄钟与联动、统计热力图、ZIP 整库备份与恢复、坚果云手动同步。\n" +
-            "后续版本：桌面小组件、贴纸与平板适配。",
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-    )
+    SettingsCard {
+        SettingsRow(
+            title = "时迹 TimeTrace",
+            subtitle = "版本 " + appVersion + " · 记录每一刻，看见每一天"
+        )
+        Text(
+            text = "已实现：备忘录与文件夹、待办、提醒、专注番茄钟与联动、统计热力图、ZIP 整库备份与恢复、坚果云手动同步。\n" +
+                "后续版本：桌面小组件、贴纸与平板适配。",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp)
+        )
+    }
 }
 
 // ---- 调试选项 -----------------------------------------------------------------------
@@ -452,124 +473,127 @@ private fun ColumnScope.DebugSection(
 ) {
     var showDisclaimer by remember { mutableStateOf(false) }
     if (LocalVisualSpec.current.style != VisualStyle.GLASS.toThemeStyle() || !LocalVisualCapabilities.current.realBlur) {
-        SettingsRow(title = "毛玻璃调试", subtitle = "在支持实时模糊的设备上切换到毛玻璃风格后可调。")
+        SettingsCard {
+            SettingsRow(title = "毛玻璃调试", subtitle = "在支持实时模糊的设备上切换到毛玻璃风格后可调。")
+        }
         return
     }
     val tuning = settings.barTuning
     val editable = settings.developerMode
 
     SectionHeader(title = "开关")
-    SettingsRow(
-        title = "启用调试选项",
-        subtitle = if (editable) {
-            "已启用：下面的选项可以修改，改动立即生效"
-        } else {
-            "未启用：下面的选项只读，打开开关后才能修改"
-        },
-        trailing = {
-            Switch(
-                checked = editable,
-                onCheckedChange = { enabled ->
-                    // Turning it on always asks first; turning it off needs no ceremony.
-                    if (enabled) showDisclaimer = true
-                    else scope.launch { settingsRepository.setDeveloperMode(false) }
-                }
-            )
-        }
-    )
+    SettingsCard {
+        SettingsRow(
+            title = "启用调试选项",
+            subtitle = if (editable) {
+                "已启用：下面的选项可以修改，改动立即生效"
+            } else {
+                "未启用：下面的选项只读，打开开关后才能修改"
+            },
+            trailing = {
+                Switch(
+                    checked = editable,
+                    onCheckedChange = { enabled ->
+                        // Turning it on always asks first; turning it off needs no ceremony.
+                        if (enabled) showDisclaimer = true
+                        else scope.launch { settingsRepository.setDeveloperMode(false) }
+                    }
+                )
+            }
+        )
+    }
 
-    Text(
-        text = "调试选项是试验性的，可能随时被修改或删除。关闭时下面的内容仍然可见，" +
-            "但被蒙版盖住、不能操作。",
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+    SettingsHint(
+        "调试选项是试验性的，可能随时被修改或删除。关闭时下面的内容仍然可见，但被蒙版盖住、不能操作。"
     )
 
     Box(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+            Spacer(Modifier.height(8.dp))
             SectionHeader(title = "模糊实现")
-            SettingsRow(
-                title = "用降采样代替系统高斯",
-                subtitle = "把取样层逐级缩小再放回来，模糊来自这一路缩放，不向系统要大高斯。" +
-                    "在会闪的机型上这条路径不闪。关掉即回到系统高斯。",
-                trailing = {
-                    Switch(
-                        checked = tuning.downsampleBlur,
-                        enabled = editable,
-                        onCheckedChange = { on ->
-                            scope.launch {
-                                settingsRepository.setBarTuning(tuning.copy(downsampleBlur = on))
+            SettingsCard {
+                SettingsRow(
+                    title = "用降采样代替系统高斯",
+                    subtitle = "把取样层逐级缩小再放回来，模糊来自这一路缩放，不向系统要大高斯。" +
+                        "在会闪的机型上这条路径不闪。关掉即回到系统高斯。",
+                    trailing = {
+                        Switch(
+                            checked = tuning.downsampleBlur,
+                            enabled = editable,
+                            onCheckedChange = { on ->
+                                scope.launch {
+                                    settingsRepository.setBarTuning(tuning.copy(downsampleBlur = on))
+                                }
                             }
-                        }
-                    )
-                }
-            )
-
-            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-            SectionHeader(title = "实验模式")
-            SettingsRow(
-                title = "无渐变带的玻璃栏",
-                subtitle = if (settings.experimentalGlass) {
-                    "已开启：顶栏和底栏换成同一套样式——只有 10% 的窄过渡，" +
-                        "10 → 25 dp，整条栏是一块均匀的霜。关闭实验模式后可调渐变带宽度。"
-                } else {
-                    "关闭：正常样式，两条栏是宽渐变带（顶 80% / 底 70%），" +
-                        "10 → 45 dp。打开换成另一种排法。"
-                },
-                trailing = {
-                    Switch(
-                        checked = settings.experimentalGlass,
-                        enabled = editable,
-                        onCheckedChange = { on ->
-                            scope.launch { settingsRepository.setExperimentalGlass(on) }
-                        }
-                    )
-                }
-            )
-            if (settings.experimentalGlass) {
-                Text(
-                    text = "实验模式只是换一套渲染数值，不改你调过的渐变带；关掉它就回到原来那组。",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                        )
+                    }
                 )
             }
 
-            if (!settings.experimentalGlass) {
-                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-                SectionHeader(title = "渐变带宽度")
-                TuningSlider(
-                    label = "顶栏",
-                    unit = "%",
-                    hint = "从栏下沿往上，占栏高多少比例用来从薄模糊渐变到重端模糊；这段之上" +
-                            "就是恒定的重端模糊。",
-                    value = tuning.topRampFromEdge * 100f,
-                    range = 5f..100f,
-                    steps = 18,
-                    enabled = editable
-                ) { scope.launch { settingsRepository.setBarTuning(tuning.copy(topRampFromEdge = it / 100f)) } }
-                TuningSlider(
-                    label = "底栏",
-                    unit = "%",
-                    hint = "从栏上沿往下，占栏高多少比例用来从薄模糊渐变到重端模糊。",
-                    value = tuning.bottomRampFromEdge * 100f,
-                    range = 5f..100f,
-                    steps = 18,
-                    enabled = editable
-                ) { scope.launch { settingsRepository.setBarTuning(tuning.copy(bottomRampFromEdge = it / 100f)) } }
-
+            Spacer(Modifier.height(12.dp))
+            SectionHeader(title = "实验模式")
+            SettingsCard {
+                SettingsRow(
+                    title = "无渐变带的玻璃栏",
+                    subtitle = if (settings.experimentalGlass) {
+                        "已开启：顶栏和底栏换成同一套样式——只有 10% 的窄过渡，" +
+                            "10 → 25 dp，整条栏是一块均匀的霜。关闭实验模式后可调渐变带宽度。"
+                    } else {
+                        "关闭：正常样式，两条栏是宽渐变带（顶 80% / 底 70%），" +
+                            "10 → 45 dp。打开换成另一种排法。"
+                    },
+                    trailing = {
+                        Switch(
+                            checked = settings.experimentalGlass,
+                            enabled = editable,
+                            onCheckedChange = { on ->
+                                scope.launch { settingsRepository.setExperimentalGlass(on) }
+                            }
+                        )
+                    }
+                )
             }
-            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+            if (settings.experimentalGlass) {
+                SettingsHint("实验模式只是换一套渲染数值，不改你调过的渐变带；关掉它就回到原来那组。")
+            }
+
+            if (!settings.experimentalGlass) {
+                Spacer(Modifier.height(12.dp))
+                SectionHeader(title = "渐变带宽度")
+                SettingsCard {
+                    TuningSlider(
+                        label = "顶栏",
+                        unit = "%",
+                        hint = "从栏下沿往上，占栏高多少比例用来从薄模糊渐变到重端模糊；这段之上" +
+                            "就是恒定的重端模糊。",
+                        value = tuning.topRampFromEdge * 100f,
+                        range = 5f..100f,
+                        steps = 18,
+                        enabled = editable
+                    ) { scope.launch { settingsRepository.setBarTuning(tuning.copy(topRampFromEdge = it / 100f)) } }
+                    SettingsCardDivider()
+                    TuningSlider(
+                        label = "底栏",
+                        unit = "%",
+                        hint = "从栏上沿往下，占栏高多少比例用来从薄模糊渐变到重端模糊。",
+                        value = tuning.bottomRampFromEdge * 100f,
+                        range = 5f..100f,
+                        steps = 18,
+                        enabled = editable
+                    ) { scope.launch { settingsRepository.setBarTuning(tuning.copy(bottomRampFromEdge = it / 100f)) } }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
             SectionHeader(title = "全部")
-            TextButton(
-                onClick = { scope.launch { settingsRepository.setBarTuning(BarTuning.DEFAULTS) } },
-                enabled = editable,
-                modifier = Modifier.padding(start = 8.dp)
-            ) {
-                Icon(Icons.Outlined.RestartAlt, contentDescription = null)
-                Text(text = "恢复默认值", modifier = Modifier.padding(start = 8.dp))
+            SettingsCard {
+                TextButton(
+                    onClick = { scope.launch { settingsRepository.setBarTuning(BarTuning.DEFAULTS) } },
+                    enabled = editable,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    Icon(Icons.Outlined.RestartAlt, contentDescription = null)
+                    Text(text = "恢复默认值", modifier = Modifier.padding(start = 8.dp))
+                }
             }
             Spacer(Modifier.height(8.dp))
         }
@@ -666,7 +690,7 @@ private fun TuningSlider(
     enabled: Boolean,
     onValue: (Float) -> Unit
 ) {
-    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp)) {
+    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween
@@ -675,7 +699,7 @@ private fun TuningSlider(
             Text(
                 text = value.toInt().toString() + if (unit == "%") "%" else " " + unit,
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.primary
+                color = LocalThemeAccent.current
             )
         }
         Slider(
@@ -703,93 +727,101 @@ private fun ColumnScope.AppearanceSection(
     val capabilities = LocalVisualCapabilities.current
     var pendingStyle by remember { mutableStateOf<VisualStyle?>(null) }
 
-    SectionHeader(title = "主题")
-    FlowRow(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        ThemeMode.entries.forEach { mode ->
-            // The circle that reveals the new theme grows out of the chip that was tapped.
-            // Measured rather than taken from the touch point: a finger reports where it
-            // landed on the chip, and the chip is the thing that changed.
-            var center by remember { mutableStateOf(Offset.Zero) }
-            val reportAnchor = LocalThemePeelAnchor.current
-            FilterChip(
-                modifier = Modifier.onGloballyPositioned { center = it.boundsInRoot().center },
-                selected = settings.themeMode == mode,
-                onClick = {
-                    reportAnchor(center)
-                    scope.launch { settingsRepository.setThemeMode(mode) }
-                },
-                label = { Text(themeLabel(mode)) }
-            )
-        }
-    }
-    // The minimal tier is monochrome by definition, so offering wallpaper tinting next
-    // to it would be a switch that visibly does nothing.
+    SectionHeader(title = "主题与配色")
     val supportsDynamic = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val accentKey = settings.accentKey(supportsDynamic)
-    if (LocalVisualSpec.current.style != VisualStyle.MINIMAL.toThemeStyle()) {
-        if (supportsDynamic) SettingsRow(
-            title = "动态取色",
-            subtitle = if (settings.dynamicColor) "主题色跟随壁纸" else "使用壁纸配色",
-            trailing = {
-                Switch(settings.dynamicColor, { scope.launch { settingsRepository.setDynamicColor(it) } })
+    val notMinimal = LocalVisualSpec.current.style != VisualStyle.MINIMAL.toThemeStyle()
+    SettingsCard {
+        SettingsChoiceHeader(title = "主题")
+        SettingsChipGroup {
+            ThemeMode.entries.forEach { mode ->
+                // The circle that reveals the new theme grows out of the chip that was tapped.
+                // Measured rather than taken from the touch point: a finger reports where it
+                // landed on the chip, and the chip is the thing that changed.
+                var center by remember { mutableStateOf(Offset.Zero) }
+                val reportAnchor = LocalThemePeelAnchor.current
+                FilterChip(
+                    modifier = Modifier.onGloballyPositioned { center = it.boundsInRoot().center },
+                    selected = settings.themeMode == mode,
+                    onClick = {
+                        reportAnchor(center)
+                        scope.launch { settingsRepository.setThemeMode(mode) }
+                    },
+                    label = { Text(themeLabel(mode)) }
+                )
             }
-        )
-        if (accentKey != "WALLPAPER") ColorChoice(
-            "主题色", settings.brandPalette,
-            listOf("TEAL" to "雾青", "SAKURA" to "绯樱", "LAVENDER" to "薰衣草", "AMBER" to "香槟金")
-        ) { scope.launch { settingsRepository.setBrandPalette(it) } }
-        ColorChoice(
-            "强调色", settings.themeAccents[accentKey] ?: "AUTO",
-            listOf("AUTO" to "主题默认", "CORAL" to "珊瑚", "ROSE" to "玫瑰", "INDIGO" to "靛蓝", "CYAN" to "青蓝", "AMBER" to "琥珀")
-        ) { scope.launch { settingsRepository.setThemeAccent(accentKey, it) } }
-    }
-    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-
-    SectionHeader(title = "视觉风格")
-    SettingsRow(title = "风格", subtitle = visualStyleSubtitle(settings.visualStyle, capabilities))
-    // FlowRow, not Row: three chips do not fit one line on a narrow phone, and a
-    // FilterChip that runs out of width wraps its label one character per line — which
-    // is how 「自定义」 once ended up rendered as a vertical strip on the focus page.
-    FlowRow(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        VisualStyle.entries.forEach { style ->
-            FilterChip(
-                selected = settings.visualStyle == style,
-                onClick = {
-                    // A tier that pays for a blur every frame asks first. Switching to one
-                    // silently and letting the user discover the battery cost later is the
-                    // kind of thing that gets an app uninstalled.
-                    if (style.toThemeStyle().isHeavy && style != settings.visualStyle) {
-                        pendingStyle = style
-                    } else {
-                        scope.launch { settingsRepository.setVisualStyle(style) }
+        }
+        // The minimal tier is monochrome by definition, so offering wallpaper tinting next
+        // to it would be a switch that visibly does nothing.
+        if (notMinimal) {
+            if (supportsDynamic) {
+                SettingsCardDivider()
+                SettingsRow(
+                    title = "动态取色",
+                    subtitle = if (settings.dynamicColor) "主题色跟随壁纸" else "使用壁纸配色",
+                    trailing = {
+                        Switch(settings.dynamicColor, { scope.launch { settingsRepository.setDynamicColor(it) } })
                     }
-                },
-                label = { Text(visualStyleChipLabel(style)) }
-            )
+                )
+            }
+            if (accentKey != "WALLPAPER") {
+                SettingsCardDivider()
+                ColorChoice(
+                    "主题色", settings.brandPalette,
+                    listOf("TEAL" to "雾青", "SAKURA" to "绯樱", "LAVENDER" to "薰衣草", "AMBER" to "香槟金")
+                ) { scope.launch { settingsRepository.setBrandPalette(it) } }
+            }
+            SettingsCardDivider()
+            ColorChoice(
+                "强调色", settings.themeAccents[accentKey] ?: "AUTO",
+                listOf("AUTO" to "主题默认", "CORAL" to "珊瑚", "ROSE" to "玫瑰", "INDIGO" to "靛蓝", "CYAN" to "青蓝", "AMBER" to "琥珀")
+            ) { scope.launch { settingsRepository.setThemeAccent(accentKey, it) } }
         }
     }
-    if (settings.visualStyle.toThemeStyle().isDegradedOn(capabilities)) {
-        Text(
-            text = visualStyleDegradeNote(settings.visualStyle),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-        )
-    } else if (settings.visualStyle.toThemeStyle().isHeavy && capabilities.lowRam) {
-        // The memory label is reported, never obeyed (see VisualCapabilities.detect): the
-        // tier keeps its blur, and whoever chose it is told what that may cost.
-        Text(
-            text = "本机被系统标记为低内存设备，实时模糊可能掉帧；觉得卡可以随时换回简约。",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-        )
+
+    Spacer(Modifier.height(12.dp))
+
+    SectionHeader(title = "视觉风格")
+    SettingsCard {
+        SettingsChoiceHeader(title = "风格", subtitle = visualStyleSubtitle(settings.visualStyle, capabilities))
+        // FlowRow, not Row: three chips do not fit one line on a narrow phone, and a
+        // FilterChip that runs out of width wraps its label one character per line — which
+        // is how 「自定义」 once ended up rendered as a vertical strip on the focus page.
+        SettingsChipGroup {
+            VisualStyle.entries.forEach { style ->
+                FilterChip(
+                    selected = settings.visualStyle == style,
+                    onClick = {
+                        // A tier that pays for a blur every frame asks first. Switching to one
+                        // silently and letting the user discover the battery cost later is the
+                        // kind of thing that gets an app uninstalled.
+                        if (style.toThemeStyle().isHeavy && style != settings.visualStyle) {
+                            pendingStyle = style
+                        } else {
+                            scope.launch { settingsRepository.setVisualStyle(style) }
+                        }
+                    },
+                    label = { Text(visualStyleChipLabel(style)) }
+                )
+            }
+        }
+        if (settings.visualStyle.toThemeStyle().isDegradedOn(capabilities)) {
+            Text(
+                text = visualStyleDegradeNote(settings.visualStyle),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
+            )
+        } else if (settings.visualStyle.toThemeStyle().isHeavy && capabilities.lowRam) {
+            // The memory label is reported, never obeyed (see VisualCapabilities.detect): the
+            // tier keeps its blur, and whoever chose it is told what that may cost.
+            Text(
+                text = "本机被系统标记为低内存设备，实时模糊可能掉帧；觉得卡可以随时换回简约。",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
+            )
+        }
     }
 
     pendingStyle?.let { style ->
@@ -811,119 +843,106 @@ private fun ColumnScope.AppearanceSection(
         )
     }
 
-    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-
     // Refraction and the SDF rim need API 33; below that the FAB falls back on its own.
     val liquidFabAvailable = capabilities.liquidGlass
     if (LocalVisualSpec.current.style == VisualStyle.LIQUID_GLASS.toThemeStyle()) {
-        var showBarMode by remember { mutableStateOf(false) }
-        SettingsRow(
-            title = "悬浮底栏",
-            subtitle = floatingBarModeLabel(settings.floatingBarMode),
-            onClick = { showBarMode = true },
-            trailing = { Icon(Icons.Outlined.ChevronRight, contentDescription = null) }
-        )
-        if (showBarMode) {
-            AppActionSheet(
+        Spacer(Modifier.height(12.dp))
+        SectionHeader(title = "悬浮栏与玻璃")
+        SettingsCard {
+            SettingsChoiceHeader(
                 title = "悬浮底栏",
-                onDismiss = { showBarMode = false },
-                items = FloatingBarMode.entries.map { mode ->
-                    AppActionSheetItem(
-                        title = floatingBarModeLabel(mode),
-                        icon = if (mode == settings.floatingBarMode) Icons.Outlined.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
-                        supportingText = when (mode) {
-                            FloatingBarMode.SMART -> "向下浏览时收起，回滚时展开"
-                            FloatingBarMode.IMMERSIVE -> "向下浏览时收起，回到顶部时展开"
-                        },
-                        onClick = {
-                            showBarMode = false
-                            scope.launch { settingsRepository.setFloatingBarMode(mode) }
-                        }
-                    )
+                subtitle = when (settings.floatingBarMode) {
+                    FloatingBarMode.SMART -> "向下浏览时收起，回滚时展开"
+                    FloatingBarMode.IMMERSIVE -> "向下浏览时收起，回到顶部时展开"
                 }
             )
-        }
-        var showGlassClarity by remember { mutableStateOf(false) }
-        SettingsRow(
-            title = "底部玻璃通透度",
-            subtitle = bottomGlassClarityLabel(settings.bottomGlassClarity),
-            onClick = { showGlassClarity = true },
-            trailing = { Icon(Icons.Outlined.ChevronRight, contentDescription = null) }
-        )
-        if (showGlassClarity) {
-            AppActionSheet(
-                title = "底部玻璃通透度",
-                onDismiss = { showGlassClarity = false },
-                items = BottomGlassClarity.entries.map { clarity ->
-                    AppActionSheetItem(
-                        title = bottomGlassClarityLabel(clarity),
-                        icon = if (clarity == settings.bottomGlassClarity) Icons.Outlined.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
-                        supportingText = when (clarity) {
-                            BottomGlassClarity.CLEAR -> "更容易看见底栏与按钮背后的内容"
-                            BottomGlassClarity.BALANCED -> null
-                            BottomGlassClarity.SOFT -> "模糊更强，让底部图标更易辨认"
-                        },
-                        onClick = {
-                            showGlassClarity = false
-                            scope.launch { settingsRepository.setBottomGlassClarity(clarity) }
-                        }
+            SettingsChipGroup {
+                FloatingBarMode.entries.forEach { mode ->
+                    FilterChip(
+                        selected = settings.floatingBarMode == mode,
+                        onClick = { scope.launch { settingsRepository.setFloatingBarMode(mode) } },
+                        label = { Text(floatingBarModeLabel(mode)) }
                     )
                 }
+            }
+            SettingsCardDivider()
+            SettingsChoiceHeader(
+                title = "玻璃通透度",
+                subtitle = when (settings.bottomGlassClarity) {
+                    BottomGlassClarity.CLEAR -> "更清透，更容易看见底栏与悬浮胶囊背后的内容"
+                    BottomGlassClarity.BALANCED -> "通透度与可读性均衡，适用于底栏、胶囊与按钮"
+                    BottomGlassClarity.SOFT -> "模糊更强，让玻璃上的文字与图标更易辨认"
+                }
             )
+            SettingsChipGroup {
+                BottomGlassClarity.entries.forEach { clarity ->
+                    FilterChip(
+                        selected = settings.bottomGlassClarity == clarity,
+                        onClick = { scope.launch { settingsRepository.setBottomGlassClarity(clarity) } },
+                        label = { Text(bottomGlassClarityLabel(clarity)) }
+                    )
+                }
+            }
         }
-    }
-
-    // 悬浮按钮 = the FAB in the bottom-right corner (新建笔记 / 新建待办). It is not the
-    // bottom navigation bar — that row keeps the visual tier's own treatment.
-    if (liquidFabAvailable && LocalVisualSpec.current.style != VisualStyle.LIQUID_GLASS.toThemeStyle()) {
-        SettingsRow(
-            title = "悬浮按钮样式",
-            subtitle = fabStyleSubtitle(settings.fabStyle)
-        )
-        FlowRow(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            FabStyle.entries.forEach { style ->
-                FilterChip(
-                    selected = settings.fabStyle == style,
-                    onClick = { scope.launch { settingsRepository.setFabStyle(style) } },
-                    label = { Text(fabStyleLabel(style)) }
-                )
+    } else if (liquidFabAvailable) {
+        // 悬浮按钮 = the FAB in the bottom-right corner (新建笔记 / 新建待办). It is not the
+        // bottom navigation bar — that row keeps the visual tier's own treatment.
+        Spacer(Modifier.height(12.dp))
+        SectionHeader(title = "悬浮按钮")
+        SettingsCard {
+            SettingsChoiceHeader(
+                title = "悬浮按钮样式",
+                subtitle = fabStyleSubtitle(settings.fabStyle)
+            )
+            SettingsChipGroup {
+                FabStyle.entries.forEach { style ->
+                    FilterChip(
+                        selected = settings.fabStyle == style,
+                        onClick = { scope.launch { settingsRepository.setFabStyle(style) } },
+                        label = { Text(fabStyleLabel(style)) }
+                    )
+                }
             }
         }
     }
-    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
 
-    SettingsRow(
-        title = "背景装饰 · " + if (settings.sakuraBackground) "樱花线稿" else "无",
-        subtitle = "樱花线稿适用于所有风格和深浅模式，随强调色变化",
-        trailing = {
-            Switch(settings.sakuraBackground, { scope.launch { settingsRepository.setSakuraBackground(it) } })
-        }
-    )
-
-    // Not under 视觉风格: motion is not a tier, and someone who wants the frosted bars but
-    // no page transitions is asking for something coherent.
-    SettingsRow(
-        title = "减少动效",
-        subtitle = if (LocalMotion.current.systemDisabled) {
-            "系统已移除动画，恢复后沿用应用内偏好"
-        } else if (settings.reduceMotion) {
-            "页面切换、列表增删、空态过渡都直接切换，不做过渡"
-        } else {
-            "打开后所有动画都直接切换；系统的「移除动画」设置同样生效"
-        },
-        trailing = {
-            Switch(
-                checked = settings.reduceMotion,
-                enabled = !LocalMotion.current.systemDisabled,
-                onCheckedChange = { enabled ->
-                    scope.launch { settingsRepository.setReduceMotion(enabled) }
-                }
-            )
-        }
-    )
+    Spacer(Modifier.height(12.dp))
+    SectionHeader(title = "界面与动效")
+    SettingsCard {
+        SettingsRow(
+            title = "背景装饰",
+            subtitle = if (settings.sakuraBackground) {
+                "已开启樱花线稿，适用于所有风格和深浅模式并随强调色变化"
+            } else {
+                "开启后在背景绘制樱花线稿，随强调色变化"
+            },
+            trailing = {
+                Switch(settings.sakuraBackground, { scope.launch { settingsRepository.setSakuraBackground(it) } })
+            }
+        )
+        SettingsCardDivider()
+        // Not under 视觉风格: motion is not a tier, and someone who wants the frosted bars but
+        // no page transitions is asking for something coherent.
+        SettingsRow(
+            title = "减少动效",
+            subtitle = if (LocalMotion.current.systemDisabled) {
+                "系统已移除动画，恢复后沿用应用内偏好"
+            } else if (settings.reduceMotion) {
+                "页面切换、列表增删、空态过渡都直接切换，不做过渡"
+            } else {
+                "打开后所有动画都直接切换；系统的「移除动画」设置同样生效"
+            },
+            trailing = {
+                Switch(
+                    checked = settings.reduceMotion,
+                    enabled = !LocalMotion.current.systemDisabled,
+                    onCheckedChange = { enabled ->
+                        scope.launch { settingsRepository.setReduceMotion(enabled) }
+                    }
+                )
+            }
+        )
+    }
 
 }
 
@@ -935,127 +954,141 @@ private fun ColumnScope.StyleSection(
     scope: CoroutineScope
 ) {
     SectionHeader(title = "列表")
-    SettingsRow(title = "列表样式", subtitle = noteLayoutLabel(settings.noteLayout))
-    FlowRow(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        NoteLayout.entries.forEach { option ->
-            FilterChip(
-                selected = settings.noteLayout == option,
-                onClick = { scope.launch { settingsRepository.setNoteLayout(option) } },
-                label = { Text(noteLayoutLabel(option)) }
-            )
+    SettingsCard {
+        SettingsChoiceHeader(
+            title = "列表样式",
+            subtitle = when (settings.noteLayout) {
+                NoteLayout.WATERFALL -> "双列错落排布，适合同时浏览多条备忘"
+                NoteLayout.LIST -> "单列完整卡片，阅读正文摘要更从容"
+                NoteLayout.COMPACT -> "紧凑单行摘要，一屏展示更多条目"
+            }
+        )
+        SettingsChipGroup {
+            NoteLayout.entries.forEach { option ->
+                FilterChip(
+                    selected = settings.noteLayout == option,
+                    onClick = { scope.launch { settingsRepository.setNoteLayout(option) } },
+                    label = { Text(noteLayoutLabel(option)) }
+                )
+            }
+        }
+        SettingsCardDivider()
+        SettingsChoiceHeader(
+            title = "排序",
+            subtitle = when (settings.noteSort) {
+                NoteSort.UPDATED_DESC -> "最近修改的备忘排在最前面"
+                NoteSort.CREATED_DESC -> "按创建时间倒序，编辑旧备忘不改变位置"
+                NoteSort.TITLE_ASC -> "按标题顺序排列"
+            }
+        )
+        SettingsChipGroup {
+            NoteSort.entries.forEach { option ->
+                FilterChip(
+                    selected = settings.noteSort == option,
+                    onClick = { scope.launch { settingsRepository.setNoteSort(option) } },
+                    label = { Text(noteSortLabel(option)) }
+                )
+            }
+        }
+        SettingsCardDivider()
+        SettingsChoiceHeader(
+            title = "列表显示时间",
+            subtitle = when (settings.noteListTime) {
+                NoteListTime.UPDATED -> "卡片显示最后一次修改的时间"
+                NoteListTime.CREATED -> "卡片显示创建时间，写东西时列表顺序不会跟着变"
+            }
+        )
+        SettingsChipGroup {
+            NoteListTime.entries.forEach { option ->
+                FilterChip(
+                    selected = settings.noteListTime == option,
+                    onClick = { scope.launch { settingsRepository.setNoteListTime(option) } },
+                    label = { Text(listTimeLabel(option)) }
+                )
+            }
         }
     }
 
-    SettingsRow(title = "排序", subtitle = noteSortLabel(settings.noteSort))
-    FlowRow(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        NoteSort.entries.forEach { option ->
-            FilterChip(
-                selected = settings.noteSort == option,
-                onClick = { scope.launch { settingsRepository.setNoteSort(option) } },
-                label = { Text(noteSortLabel(option)) }
-            )
-        }
-    }
-
-    SettingsRow(
-        title = "列表显示时间",
-        subtitle = when (settings.noteListTime) {
-            NoteListTime.UPDATED -> "卡片显示最后一次修改的时间"
-            NoteListTime.CREATED -> "卡片显示创建时间，写东西时列表顺序不会跟着变"
-        }
-    )
-    FlowRow(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        NoteListTime.entries.forEach { option ->
-            FilterChip(
-                selected = settings.noteListTime == option,
-                onClick = { scope.launch { settingsRepository.setNoteListTime(option) } },
-                label = { Text(listTimeLabel(option)) }
-            )
-        }
-    }
-
-    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+    Spacer(Modifier.height(12.dp))
 
     SectionHeader(title = "编辑器")
-    SettingsRow(title = "正文排版")
-    FlowRow(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        NoteBodyLayout.entries.forEach { layout ->
-            FilterChip(
-                selected = settings.noteBodyLayout == layout,
-                onClick = { scope.launch { settingsRepository.setNoteBodyLayout(layout) } },
-                label = { Text(when (layout) {
-                    NoteBodyLayout.COMPACT -> "紧凑"
-                    NoteBodyLayout.BALANCED -> "适中"
-                    NoteBodyLayout.ROOMY -> "宽松"
-                }) }
-            )
+    SettingsCard {
+        SettingsChoiceHeader(
+            title = "正文排版",
+            subtitle = when (settings.noteBodyLayout) {
+                NoteBodyLayout.COMPACT -> "较小页边距与行距，同屏容纳更多内容"
+                NoteBodyLayout.BALANCED -> "平衡边距与行距，日常记录更顺眼"
+                NoteBodyLayout.ROOMY -> "更宽留白与舒展行距，适合长文阅读"
+            }
+        )
+        SettingsChipGroup {
+            NoteBodyLayout.entries.forEach { layout ->
+                FilterChip(
+                    selected = settings.noteBodyLayout == layout,
+                    onClick = { scope.launch { settingsRepository.setNoteBodyLayout(layout) } },
+                    label = { Text(when (layout) {
+                        NoteBodyLayout.COMPACT -> "紧凑"
+                        NoteBodyLayout.BALANCED -> "适中"
+                        NoteBodyLayout.ROOMY -> "宽松"
+                    }) }
+                )
+            }
         }
-    }
-    SettingsRow(
-        title = "打字机模式",
-        subtitle = "输入时让光标尽量保持在正文可见区域中部",
-        trailing = {
-            Switch(checked = settings.noteTypewriter, onCheckedChange = { enabled ->
-                scope.launch { settingsRepository.setNoteTypewriter(enabled) }
-            })
-        }
-    )
-    SettingsRow(
-        title = "首行作为标题",
-        subtitle = "无独立标题的普通备忘用标题字号显示正文首行",
-        trailing = {
-            Switch(checked = settings.firstLineAsTitle, onCheckedChange = { enabled ->
-                scope.launch { settingsRepository.setFirstLineAsTitle(enabled) }
-            })
-        }
-    )
-    SettingsRow(
-        title = "编辑页显示颜色标记",
-        subtitle = if (settings.showNoteColorInEditor) {
-            "在便签正文顶部显示一条当前颜色"
-        } else {
-            "编辑页不显示颜色，只在列表卡片上标记"
-        },
-        trailing = {
-            Switch(
-                checked = settings.showNoteColorInEditor,
-                onCheckedChange = { enabled ->
-                    scope.launch { settingsRepository.setShowNoteColorInEditor(enabled) }
-                }
-            )
-        }
-    )
-    SettingsRow(
-        title = "编辑页显示日期",
-        subtitle = when (settings.noteDateDisplay) {
-            NoteDateDisplay.BOTH -> "同时显示创建时间与修改时间"
-            NoteDateDisplay.CREATED -> "只显示创建时间"
-            NoteDateDisplay.MODIFIED -> "只显示修改时间"
-            NoteDateDisplay.NONE -> "隐藏创建和修改时间"
-        }
-    )
-    FlowRow(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        NoteDateDisplay.entries.forEach { option ->
-            FilterChip(
-                selected = settings.noteDateDisplay == option,
-                onClick = { scope.launch { settingsRepository.setNoteDateDisplay(option) } },
-                label = { Text(dateDisplayLabel(option)) }
-            )
+        SettingsCardDivider()
+        SettingsRow(
+            title = "打字机模式",
+            subtitle = "输入时让光标尽量保持在正文可见区域中部",
+            trailing = {
+                Switch(checked = settings.noteTypewriter, onCheckedChange = { enabled ->
+                    scope.launch { settingsRepository.setNoteTypewriter(enabled) }
+                })
+            }
+        )
+        SettingsCardDivider()
+        SettingsRow(
+            title = "首行作为标题",
+            subtitle = "无独立标题的普通备忘用标题字号显示正文首行",
+            trailing = {
+                Switch(checked = settings.firstLineAsTitle, onCheckedChange = { enabled ->
+                    scope.launch { settingsRepository.setFirstLineAsTitle(enabled) }
+                })
+            }
+        )
+        SettingsCardDivider()
+        SettingsRow(
+            title = "编辑页显示颜色标记",
+            subtitle = if (settings.showNoteColorInEditor) {
+                "在便签正文顶部显示一条当前颜色"
+            } else {
+                "编辑页不显示颜色，只在列表卡片上标记"
+            },
+            trailing = {
+                Switch(
+                    checked = settings.showNoteColorInEditor,
+                    onCheckedChange = { enabled ->
+                        scope.launch { settingsRepository.setShowNoteColorInEditor(enabled) }
+                    }
+                )
+            }
+        )
+        SettingsCardDivider()
+        SettingsChoiceHeader(
+            title = "编辑页显示日期",
+            subtitle = when (settings.noteDateDisplay) {
+                NoteDateDisplay.BOTH -> "同时显示创建时间与修改时间"
+                NoteDateDisplay.CREATED -> "只显示创建时间"
+                NoteDateDisplay.MODIFIED -> "只显示修改时间"
+                NoteDateDisplay.NONE -> "隐藏创建和修改时间"
+            }
+        )
+        SettingsChipGroup {
+            NoteDateDisplay.entries.forEach { option ->
+                FilterChip(
+                    selected = settings.noteDateDisplay == option,
+                    onClick = { scope.launch { settingsRepository.setNoteDateDisplay(option) } },
+                    label = { Text(dateDisplayLabel(option)) }
+                )
+            }
         }
     }
 }
@@ -1100,111 +1133,115 @@ private fun ColumnScope.FocusSection(
     scope: CoroutineScope,
     onPreset: (PresetDialog) -> Unit
 ) {
-    SectionHeader(title = "时长")
-    SettingsRow(
-        title = "专注时长",
-        subtitle = settings.focusMinutes.toString() + " 分钟",
-        onClick = {
-            onPreset(
-                PresetDialog("专注时长", focusPresets, settings.focusMinutes) { value ->
-                    scope.launch { settingsRepository.setFocusMinutes(value) }
-                }
-            )
-        }
-    )
-    SettingsRow(
-        title = "短休息",
-        subtitle = settings.shortBreakMinutes.toString() + " 分钟",
-        onClick = {
-            onPreset(
-                PresetDialog("短休息", breakPresets, settings.shortBreakMinutes) { value ->
-                    scope.launch { settingsRepository.setShortBreakMinutes(value) }
-                }
-            )
-        }
-    )
-    SettingsRow(
-        title = "长休息",
-        subtitle = settings.longBreakMinutes.toString() + " 分钟",
-        onClick = {
-            onPreset(
-                PresetDialog("长休息", breakPresets, settings.longBreakMinutes) { value ->
-                    scope.launch { settingsRepository.setLongBreakMinutes(value) }
-                }
-            )
-        }
-    )
-    SettingsRow(
-        title = "长休息间隔",
-        subtitle = "每完成 " + settings.longBreakInterval + " 轮进入长休息",
-        onClick = {
-            onPreset(
-                PresetDialog(
-                    "长休息间隔",
-                    listOf(2, 3, 4, 5, 6, 8),
-                    settings.longBreakInterval
-                ) { value ->
-                    scope.launch { settingsRepository.setLongBreakInterval(value) }
-                }
-            )
-        }
-    )
+    SectionHeader(title = "时长与目标")
+    SettingsCard {
+        SettingsRow(
+            title = "专注时长",
+            subtitle = settings.focusMinutes.toString() + " 分钟",
+            onClick = {
+                onPreset(
+                    PresetDialog("专注时长", focusPresets, settings.focusMinutes) { value ->
+                        scope.launch { settingsRepository.setFocusMinutes(value) }
+                    }
+                )
+            },
+            trailing = { SettingsChevron() }
+        )
+        SettingsCardDivider()
+        SettingsRow(
+            title = "短休息",
+            subtitle = settings.shortBreakMinutes.toString() + " 分钟",
+            onClick = {
+                onPreset(
+                    PresetDialog("短休息", breakPresets, settings.shortBreakMinutes) { value ->
+                        scope.launch { settingsRepository.setShortBreakMinutes(value) }
+                    }
+                )
+            },
+            trailing = { SettingsChevron() }
+        )
+        SettingsCardDivider()
+        SettingsRow(
+            title = "长休息",
+            subtitle = settings.longBreakMinutes.toString() + " 分钟",
+            onClick = {
+                onPreset(
+                    PresetDialog("长休息", breakPresets, settings.longBreakMinutes) { value ->
+                        scope.launch { settingsRepository.setLongBreakMinutes(value) }
+                    }
+                )
+            },
+            trailing = { SettingsChevron() }
+        )
+        SettingsCardDivider()
+        SettingsRow(
+            title = "长休息间隔",
+            subtitle = "每完成 " + settings.longBreakInterval + " 轮进入长休息",
+            onClick = {
+                onPreset(
+                    PresetDialog(
+                        "长休息间隔",
+                        listOf(2, 3, 4, 5, 6, 8),
+                        settings.longBreakInterval
+                    ) { value ->
+                        scope.launch { settingsRepository.setLongBreakInterval(value) }
+                    }
+                )
+            },
+            trailing = { SettingsChevron() }
+        )
+        SettingsCardDivider()
+        SettingsRow(
+            title = "每日专注目标",
+            subtitle = settings.dailyFocusGoalMinutes.toString() + " 分钟",
+            onClick = {
+                onPreset(
+                    PresetDialog(
+                        "每日专注目标",
+                        goalPresets,
+                        settings.dailyFocusGoalMinutes
+                    ) { value ->
+                        scope.launch { settingsRepository.setDailyFocusGoalMinutes(value) }
+                    }
+                )
+            },
+            trailing = { SettingsChevron() }
+        )
+    }
 
-    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-
-    SectionHeader(title = "目标")
-    SettingsRow(
-        title = "每日专注目标",
-        subtitle = settings.dailyFocusGoalMinutes.toString() + " 分钟",
-        onClick = {
-            onPreset(
-                PresetDialog(
-                    "每日专注目标",
-                    goalPresets,
-                    settings.dailyFocusGoalMinutes
-                ) { value ->
-                    scope.launch { settingsRepository.setDailyFocusGoalMinutes(value) }
-                }
-            )
-        }
-    )
-
-    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-
-    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+    Spacer(Modifier.height(12.dp))
 
     NotificationSection()
 
-    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+    Spacer(Modifier.height(12.dp))
 
     SectionHeader(title = "阶段流转")
-    SettingsRow(
-        title = "休息怎么进入",
-        subtitle = when (settings.focusFlow) {
-            FocusFlow.AUTO_BREAK -> "专注结束自动开始休息；下一轮专注需要你手动开始"
-            FocusFlow.MANUAL -> "每个阶段都要手动开始"
-            FocusFlow.AUTO_ALL -> "全程自动循环，直到手动停止"
+    SettingsCard {
+        SettingsChoiceHeader(
+            title = "休息怎么进入",
+            subtitle = when (settings.focusFlow) {
+                FocusFlow.AUTO_BREAK -> "专注结束自动开始休息；下一轮专注需要你手动开始"
+                FocusFlow.MANUAL -> "每个阶段都要手动开始"
+                FocusFlow.AUTO_ALL -> "全程自动循环，直到手动停止"
+            }
+        )
+        SettingsChipGroup {
+            FilterChip(
+                selected = settings.focusFlow == FocusFlow.AUTO_BREAK,
+                onClick = { scope.launch { settingsRepository.setFocusFlow(FocusFlow.AUTO_BREAK) } },
+                label = { Text("自动休息") }
+            )
+            FilterChip(
+                selected = settings.focusFlow == FocusFlow.MANUAL,
+                onClick = { scope.launch { settingsRepository.setFocusFlow(FocusFlow.MANUAL) } },
+                label = { Text("全部手动") }
+            )
+            FilterChip(
+                selected = settings.focusFlow == FocusFlow.AUTO_ALL,
+                onClick = { scope.launch { settingsRepository.setFocusFlow(FocusFlow.AUTO_ALL) } },
+                label = { Text("全程自动") }
+            )
         }
-    )
-    FlowRow(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        FilterChip(
-            selected = settings.focusFlow == FocusFlow.AUTO_BREAK,
-            onClick = { scope.launch { settingsRepository.setFocusFlow(FocusFlow.AUTO_BREAK) } },
-            label = { Text("自动休息") }
-        )
-        FilterChip(
-            selected = settings.focusFlow == FocusFlow.MANUAL,
-            onClick = { scope.launch { settingsRepository.setFocusFlow(FocusFlow.MANUAL) } },
-            label = { Text("全部手动") }
-        )
-        FilterChip(
-            selected = settings.focusFlow == FocusFlow.AUTO_ALL,
-            onClick = { scope.launch { settingsRepository.setFocusFlow(FocusFlow.AUTO_ALL) } },
-            label = { Text("全程自动") }
-        )
     }
 }
 
@@ -1246,62 +1283,62 @@ private fun ColumnScope.NotificationSection() {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    SectionHeader(title = "通知")
-    SettingsRow(
-        title = "计时结束的提醒",
-        subtitle = when {
-            blocked -> "系统通知是关着的 —— 计时结束时不会响，也不会有横幅。点这里去打开。"
-            muted -> "「计时结束提醒」被调成了静音。点这里去恢复它的声音和横幅。"
-            else -> "正常：一轮结束会响铃、震动并弹出横幅。"
-        },
-        onClick = {
-            val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            runCatching { context.startActivity(intent) }
-        }
-    )
-    if (isMiui()) {
-        Text(
-            text = "小米 / Redmi / POCO 上还有一层：系统的「省电策略」可能把应用限制成智能省电，" +
-                "后台一被清掉，计时就整个停了，到点自然什么都不发生。把时迹的省电策略改成" +
-                "「无限制」，顺手允许「自启动」，这一项才靠得住。",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-        )
-    }
-
-    // Todo reminders go through AlarmManager, and on Android 12+ the platform quietly
-    // downgrades an exact alarm to an inexact one unless the app is allowed to schedule
-    // them. Nothing in the UI used to say so: a 08:00 reminder could land at 08:20 with no
-    // explanation anywhere. The switch is not a runtime permission — this intent is the
-    // only way the user can grant it, so the row is a door rather than a status line.
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        SectionHeader(title = "待办提醒")
+    SectionHeader(title = "提醒与通知")
+    SettingsCard {
         SettingsRow(
-            title = "准时提醒",
-            subtitle = if (exactOk) {
-                "正常：待办会在你设定的时间准点响。"
-            } else {
-                "系统没允许「闹钟和提醒」—— 提醒可能晚几分钟到几十分钟。点这里去允许。"
+            title = "计时结束的提醒",
+            subtitle = when {
+                blocked -> "系统通知是关着的 —— 计时结束时不会响，也不会有横幅。点这里去打开。"
+                muted -> "「计时结束提醒」被调成了静音。点这里去恢复它的声音和横幅。"
+                else -> "正常：一轮结束会响铃、震动并弹出横幅。"
             },
             onClick = {
-                val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)
-                    .setData(("package:" + context.packageName).toUri())
+                val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                // A stripped build may have no handler for the exact-alarm page; falling
-                // back to the app's own system page beats a tap that does nothing.
-                runCatching { context.startActivity(intent) }.onFailure {
-                    runCatching {
-                        context.startActivity(
-                            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
-                                .setData(("package:" + context.packageName).toUri())
-                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        )
+                runCatching { context.startActivity(intent) }
+            },
+            trailing = { SettingsChevron() }
+        )
+        // Todo reminders go through AlarmManager, and on Android 12+ the platform quietly
+        // downgrades an exact alarm to an inexact one unless the app is allowed to schedule
+        // them. Nothing in the UI used to say so: a 08:00 reminder could land at 08:20 with no
+        // explanation anywhere. The switch is not a runtime permission — this intent is the
+        // only way the user can grant it, so the row is a door rather than a status line.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            SettingsCardDivider()
+            SettingsRow(
+                title = "待办准时提醒",
+                subtitle = if (exactOk) {
+                    "正常：待办会在你设定的时间准点响。"
+                } else {
+                    "系统没允许「闹钟和提醒」—— 提醒可能晚几分钟到几十分钟。点这里去允许。"
+                },
+                onClick = {
+                    val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)
+                        .setData(("package:" + context.packageName).toUri())
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    // A stripped build may have no handler for the exact-alarm page; falling
+                    // back to the app's own system page beats a tap that does nothing.
+                    runCatching { context.startActivity(intent) }.onFailure {
+                        runCatching {
+                            context.startActivity(
+                                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                                    .setData(("package:" + context.packageName).toUri())
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        }
                     }
-                }
-            }
+                },
+                trailing = { SettingsChevron() }
+            )
+        }
+    }
+    if (isMiui()) {
+        SettingsHint(
+            "小米 / Redmi / POCO 上还有一层：系统的「省电策略」可能把应用限制成智能省电，" +
+                "后台一被清掉，计时就整个停了，到点自然什么都不发生。把时迹的省电策略改成" +
+                "「无限制」，顺手允许「自启动」，这一项才靠得住。"
         )
     }
 }
@@ -1332,79 +1369,89 @@ private fun ColumnScope.DataSection(
     onImport: () -> Unit
 ) {
     SectionHeader(title = "隐私")
-    SettingsRow(
-        "转私密后自动从云端移除公开副本",
-        subtitle = "仅处理已同步过且已配置 WebDAV 的备忘",
-        trailing = { Switch(settings.removePublicCopy, { scope.launch { settingsRepository.setRemovePublic(it) } }) }
-    )
-    SettingsRow(
-        title = "隐私备忘录",
-        subtitle = "口令加密的私密备忘；锁定后连有多少条都不显示",
-        onClick = onOpenPrivacy,
-        trailing = { Icon(Icons.Outlined.ChevronRight, contentDescription = null) }
-    )
+    SettingsCard {
+        SettingsRow(
+            "转私密后自动从云端移除公开副本",
+            subtitle = "仅处理已同步过且已配置 WebDAV 的备忘",
+            trailing = { Switch(settings.removePublicCopy, { scope.launch { settingsRepository.setRemovePublic(it) } }) }
+        )
+        SettingsCardDivider()
+        SettingsRow(
+            title = "隐私备忘录",
+            subtitle = "口令加密的私密备忘；锁定后连有多少条都不显示",
+            onClick = onOpenPrivacy,
+            trailing = { SettingsChevron() }
+        )
+    }
 
-    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+    Spacer(Modifier.height(12.dp))
 
-    SectionHeader(title = "回收站")
-    SettingsRow(
-        title = "备忘回收站",
-        subtitle = "查看和恢复已删除的备忘",
-        onClick = onOpenTrash,
-        trailing = { Icon(Icons.Outlined.ChevronRight, contentDescription = null) }
-    )
-    // A swiped todo used to disappear for good: the rows were soft deleted but nothing
-    // listed them again. Same retention window as the memo bin — the cleanup in
-    // MaintenanceWorker now covers both tables.
-    SettingsRow(
-        title = "待办回收站",
-        subtitle = "查看和恢复已删除的待办",
-        onClick = onOpenTodoTrash,
-        trailing = { Icon(Icons.Outlined.ChevronRight, contentDescription = null) }
-    )
-    SettingsRow(
-        title = "自动清理",
-        subtitle = if (settings.trashRetentionDays == 0) {
-            "不自动清理"
-        } else {
-            settings.trashRetentionDays.toString() + " 天后自动清理"
-        },
-        onClick = {
-            onPreset(
-                PresetDialog(
-                    "回收站保留",
-                    listOf(0, 7, 14, 30, 90),
-                    settings.trashRetentionDays
-                ) { value ->
-                    scope.launch { settingsRepository.setTrashRetentionDays(value) }
-                }
-            )
-        }
-    )
+    SectionHeader(title = "回收站与归档")
+    SettingsCard {
+        SettingsRow(
+            title = "备忘回收站",
+            subtitle = "查看和恢复已删除的备忘",
+            onClick = onOpenTrash,
+            trailing = { SettingsChevron() }
+        )
+        SettingsCardDivider()
+        // A swiped todo used to disappear for good: the rows were soft deleted but nothing
+        // listed them again. Same retention window as the memo bin — the cleanup in
+        // MaintenanceWorker now covers both tables.
+        SettingsRow(
+            title = "待办回收站",
+            subtitle = "查看和恢复已删除的待办",
+            onClick = onOpenTodoTrash,
+            trailing = { SettingsChevron() }
+        )
+        SettingsCardDivider()
+        SettingsRow(
+            title = "自动清理",
+            subtitle = if (settings.trashRetentionDays == 0) {
+                "不自动清理"
+            } else {
+                settings.trashRetentionDays.toString() + " 天后自动清理"
+            },
+            onClick = {
+                onPreset(
+                    PresetDialog(
+                        "回收站保留",
+                        listOf(0, 7, 14, 30, 90),
+                        settings.trashRetentionDays
+                    ) { value ->
+                        scope.launch { settingsRepository.setTrashRetentionDays(value) }
+                    }
+                )
+            },
+            trailing = { SettingsChevron() }
+        )
+        SettingsCardDivider()
+        SettingsRow(
+            title = "查看归档",
+            subtitle = "已归档的备忘不显示在列表里，可以在这里找回来",
+            onClick = onOpenArchive,
+            trailing = { SettingsChevron() }
+        )
+    }
 
-    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+    Spacer(Modifier.height(12.dp))
 
-    SectionHeader(title = "归档")
-    SettingsRow(
-        title = "查看归档",
-        subtitle = "已归档的备忘不显示在列表里，可以在这里找回来",
-        onClick = onOpenArchive,
-        trailing = { Icon(Icons.Outlined.ChevronRight, contentDescription = null) }
-    )
-
-    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-
-    SectionHeader(title = "备份")
-    SettingsRow(
-        title = "导出备份",
-        subtitle = "导出 ZIP 整库备份。私密内容保留加密，公开内容未加密。",
-        onClick = onExport
-    )
-    SettingsRow(
-        title = "导入备份",
-        subtitle = "从 ZIP 或 JSON 备份恢复。会替换当前全部数据",
-        onClick = onImport
-    )
+    SectionHeader(title = "备份与恢复")
+    SettingsCard {
+        SettingsRow(
+            title = "导出备份",
+            subtitle = "导出 ZIP 整库备份。私密内容保留加密，公开内容未加密。",
+            onClick = onExport,
+            trailing = { SettingsChevron() }
+        )
+        SettingsCardDivider()
+        SettingsRow(
+            title = "导入备份",
+            subtitle = "从 ZIP 或 JSON 备份恢复。会替换当前全部数据",
+            onClick = onImport,
+            trailing = { SettingsChevron() }
+        )
+    }
 }
 
 @Composable
@@ -1417,44 +1464,45 @@ private fun ColumnScope.SyncSection(
     var syncing by remember { mutableStateOf(false) }
     var review by remember { mutableStateOf(false) }
     if (settings.conflicts.isNotEmpty()) {
-        SettingsRow("有 ${settings.conflicts.size} 条冲突待处理", subtitle = "对比本机与云端版本", onClick = { review = true })
+        SettingsCard {
+            SettingsRow(
+                "有 ${settings.conflicts.size} 条冲突待处理",
+                subtitle = "对比本机与云端版本",
+                onClick = { review = true },
+                trailing = { SettingsChevron() }
+            )
+        }
+        Spacer(Modifier.height(12.dp))
         if (review) ConflictReview(syncRepository, settings.conflicts) { review = false }
     }
     SectionHeader(title = "公开双向同步")
-    SettingsRow(
-        title = "立即同步",
-        subtitle = when {
-            syncing -> "正在同步…"
-            settings.syncAccount.isBlank() || !settings.syncPasswordSet ->
-                "请先填写账号与应用密码"
-            else -> "上传本地改动并合并云端改动（手动，不会后台自动跑）"
-        },
-        onClick = {
-            if (!syncing && settings.syncAccount.isNotBlank() && settings.syncPasswordSet) {
-                syncing = true
-                scope.launch {
-                    val message = runCatching { AppMessage(syncRepository.syncNow().describe()) }
-                        .getOrElse { failureMessage("同步失败", it) }
-                    syncing = false
-                    snackbarHostState.showSnackbar(message)
+    SettingsCard {
+        SettingsRow(
+            title = "立即同步",
+            subtitle = when {
+                syncing -> "正在同步…"
+                settings.syncAccount.isBlank() || !settings.syncPasswordSet ->
+                    "请先填写账号与应用密码"
+                else -> "上传本地改动并合并云端改动（手动，不会后台自动跑）"
+            },
+            onClick = {
+                if (!syncing && settings.syncAccount.isNotBlank() && settings.syncPasswordSet) {
+                    syncing = true
+                    scope.launch {
+                        val message = runCatching { AppMessage(syncRepository.syncNow().describe()) }
+                            .getOrElse { failureMessage("同步失败", it) }
+                        syncing = false
+                        snackbarHostState.showSnackbar(message)
+                    }
                 }
-            }
-        }
-    )
-    Text(
-        text = "仅同步公开数据，使用已保存的连接。转私密后可自动移除旧公开副本。",
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-    )
+            },
+            trailing = { SettingsChevron() }
+        )
+    }
+    SettingsHint("仅同步公开数据，使用已保存的连接。转私密后可自动移除旧公开副本。")
     // No Wi-Fi gate on purpose: sync only runs when the user taps it. Saying what it
     // costs is more useful than refusing to run on mobile data.
-    Text(
-        text = "流量提示：同步会消耗网络流量，移动数据同样可以同步；首次同步或改动较多时流量更大，建议在 Wi-Fi 下进行。",
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(horizontal = 16.dp)
-    )
+    SettingsHint("流量提示：同步会消耗网络流量，移动数据同样可以同步；首次同步或改动较多时流量更大，建议在 Wi-Fi 下进行。")
 }
 
 // ---- helpers ----------------------------------------------------------------------
@@ -1537,16 +1585,53 @@ private fun dateDisplayLabel(display: NoteDateDisplay): String = when (display) 
 }
 
 @Composable
+private fun SettingsChevron() {
+    Icon(
+        Icons.Outlined.ChevronRight,
+        contentDescription = null,
+        tint = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+}
+
+@Composable
+private fun SettingsHint(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
+    )
+}
+
+@Composable
+@OptIn(ExperimentalLayoutApi::class)
+private fun SettingsChipGroup(content: @Composable FlowRowScope.() -> Unit) {
+    FlowRow(
+        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        content = content
+    )
+}
+
+@Composable
 @OptIn(ExperimentalLayoutApi::class)
 private fun ColorChoice(title: String, current: String, options: List<Pair<String, String>>, select: (String) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     val label = options.firstOrNull { it.first == current }?.second ?: options.first().second
-    SettingsRow(title = title, subtitle = label, onClick = { expanded = !expanded },
-        trailing = { Text(if (expanded) "收起" else "选择") })
-    if (expanded) FlowRow(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
+    SettingsRow(
+        title = title,
+        subtitle = label,
+        onClick = { expanded = !expanded },
+        trailing = {
+            Icon(
+                imageVector = if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                contentDescription = if (expanded) "收起" else "展开",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    )
+    if (expanded) SettingsChipGroup {
         options.forEach { (key, name) ->
             FilterChip(selected = current == key, onClick = { select(key) }, label = { Text(name) })
         }

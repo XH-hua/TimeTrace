@@ -39,5 +39,5 @@ internal data class GlassSurfaceMaterial(
     fun alpha(press: Float): Float = restingAlpha - pressReduction * press
 }
 
-// Provided only by the liquid navigation slot. Other FABs and selection bars use Balanced.
+// Provided at the app shell root so bottom bar, FAB, and all floating capsules share one glass clarity.
 val LocalBottomGlassMaterial = compositionLocalOf { BottomGlassMaterial.Balanced }

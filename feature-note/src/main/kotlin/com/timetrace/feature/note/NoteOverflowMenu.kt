@@ -1,6 +1,10 @@
 package com.timetrace.feature.note
 
 import android.view.WindowManager.LayoutParams
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -27,6 +31,8 @@ import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
@@ -47,6 +53,7 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupProperties
 import androidx.compose.ui.window.SecureFlagPolicy
+import com.timetrace.core.ui.theme.LocalMotion
 
 internal data class NoteMenuItem(
     val title: String,
@@ -68,6 +75,9 @@ internal fun NoteOverflowMenu(
     modifier: Modifier = Modifier,
     triggerIconModifier: Modifier = Modifier
 ) {
+    val motion = LocalMotion.current
+    val menuShape = RoundedCornerShape(20.dp)
+    val menuBorder = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
     val keepKeyboard = preserveIme && WindowInsets.isImeVisible
     var open by remember { mutableStateOf(false) }
     var openedOverKeyboard by remember { mutableStateOf(false) }
@@ -102,7 +112,12 @@ internal fun NoteOverflowMenu(
             )
         val entries: @Composable () -> Unit = {
             items.forEachIndexed { index, item ->
-                if (item.destructive && index > 0 && !items[index - 1].destructive) HorizontalDivider()
+                if (item.destructive && index > 0 && !items[index - 1].destructive) {
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                    )
+                }
                 val colors = if (item.destructive) MenuDefaults.itemColors(
                     textColor = MaterialTheme.colorScheme.error,
                     leadingIconColor = MaterialTheme.colorScheme.error
@@ -140,12 +155,28 @@ internal fun NoteOverflowMenu(
                 }
             }
             Popup(position, onDismissRequest = { open = false }, properties = properties) {
+                val reveal = remember { Animatable(if (motion.reduced) 1f else 0.86f) }
+                LaunchedEffect(Unit) {
+                    if (!motion.reduced) {
+                        reveal.animateTo(
+                            1f,
+                            spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow)
+                        )
+                    }
+                }
                 BoxWithConstraints {
                     val maxMenuWidth = (maxWidth - 16.dp).coerceIn(0.dp, 280.dp)
                     Surface(
-                        shape = RoundedCornerShape(18.dp),
+                        modifier = Modifier.graphicsLayer {
+                            scaleX = reveal.value
+                            scaleY = reveal.value
+                            alpha = ((reveal.value - 0.86f) / 0.14f).coerceIn(0f, 1f)
+                            transformOrigin = TransformOrigin(1f, 1f)
+                        },
+                        shape = menuShape,
                         color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 1f),
-                        shadowElevation = 3.dp
+                        border = menuBorder,
+                        shadowElevation = 8.dp
                     ) {
                         val room = with(density) { anchorTop.toDp() }
                         Column(
@@ -160,10 +191,11 @@ internal fun NoteOverflowMenu(
         } else if (enabled && !aboveAnchor) DropdownMenu(
             expanded = open,
             onDismissRequest = { open = false },
-            offset = DpOffset(0.dp, 4.dp),
-            shape = RoundedCornerShape(18.dp),
+            offset = DpOffset(0.dp, 6.dp),
+            shape = menuShape,
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 1f),
-            shadowElevation = 3.dp,
+            border = menuBorder,
+            shadowElevation = 8.dp,
             properties = properties
         ) { entries() }
     }

@@ -47,14 +47,22 @@ import androidx.compose.material.icons.outlined.PushPin
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Unarchive
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.FilterChip as MaterialFilterChip
-import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.ProvideTextStyle
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.semantics.Role
 import com.timetrace.core.ui.theme.LocalThemeAccent
 import com.timetrace.core.ui.theme.LocalVisualSpec
 import com.timetrace.core.ui.theme.VisualStyle
 import com.timetrace.core.ui.components.AccentAssistChip
+import com.timetrace.core.ui.components.FloatingSelectedPill
 import androidx.compose.material3.ExperimentalMaterial3Api
 import com.timetrace.core.ui.components.AccentFilterChip as FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -316,7 +324,11 @@ fun NoteListScreen(
                         ),
                         actions = {
                             if (selectionMode) {
-                                Text("已选 ${selectedNoteIds.size}", style = MaterialTheme.typography.labelMedium)
+                                Text(
+                                    "已选 ${selectedNoteIds.size}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    modifier = Modifier.padding(start = 16.dp, end = 4.dp)
+                                )
                                 if (selectedNoteIds.size == 1) selectedNotes.singleOrNull()?.let { note ->
                                     NoteOverflowMenu(
                                         description = "更多便签操作",
@@ -727,14 +739,17 @@ private fun FolderChipRow(
     onSelect: (FolderFilter) -> Unit,
     onCreate: () -> Unit
 ) {
+    val liquid = LocalVisualSpec.current.style == VisualStyle.LIQUID_GLASS
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
-                // 8dp above and below a 32dp chip fixes the row at the 48dp the list
-                // reserves for it up top.
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                // In Liquid Glass, FilterChip's 32dp pill already carries 8dp interactive padding
+                // top and bottom (48dp total). Using horizontal = 8dp, vertical = 0dp creates an
+                // exact 8dp uniform margin around the 16dp-radius chip, making it concentric with
+                // FloatingBarGroup's 24dp outer capsule radius (16dp + 8dp = 24dp).
+                .padding(horizontal = if (liquid) 8.dp else 12.dp, vertical = if (liquid) 0.dp else 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -755,14 +770,39 @@ private fun FolderChipRow(
                     label = { Text(folder.name) }
                 )
             }
-            if (LocalVisualSpec.current.style == VisualStyle.LIQUID_GLASS) {
-                AssistChip(
-                    onClick = onCreate,
-                    label = { Text("新建") },
-                    leadingIcon = { Icon(Icons.Outlined.Add, contentDescription = null) },
-                    shape = RoundedCornerShape(percent = 50),
-                    border = BorderStroke(1.dp, LocalThemeAccent.current.copy(alpha = 0.35f))
-                )
+            if (liquid) {
+                Box(
+                    modifier = Modifier
+                        .height(48.dp)
+                        .clickable(
+                            interactionSource = null,
+                            indication = null,
+                            role = Role.Button,
+                            onClick = onCreate
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .height(32.dp)
+                            .clip(CircleShape)
+                            .padding(horizontal = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            Icons.Outlined.Add,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            "新建",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
             } else {
                 AccentAssistChip(
                     onClick = onCreate,
@@ -778,18 +818,38 @@ private fun FolderChipRow(
 @Composable
 private fun FolderFilterChip(selected: Boolean, onClick: () -> Unit, label: @Composable () -> Unit) {
     if (LocalVisualSpec.current.style == VisualStyle.LIQUID_GLASS) {
-        val accent = LocalThemeAccent.current
-        MaterialFilterChip(
-            selected = selected,
-            onClick = onClick,
-            label = label,
-            shape = RoundedCornerShape(percent = 50),
-            border = BorderStroke(1.dp, accent.copy(alpha = if (selected) 0.75f else 0.35f)),
-            colors = FilterChipDefaults.filterChipColors(
-                selectedContainerColor = accent.copy(alpha = 0.16f),
-                selectedLabelColor = MaterialTheme.colorScheme.onSurface
-            )
-        )
+        val textColor = if (selected) LocalThemeAccent.current else MaterialTheme.colorScheme.onSurfaceVariant
+        Box(
+            modifier = Modifier
+                .height(48.dp)
+                .selectable(
+                    selected = selected,
+                    interactionSource = null,
+                    indication = null,
+                    role = Role.Tab,
+                    onClick = onClick
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            val pillContent: @Composable () -> Unit = {
+                Box(
+                    modifier = Modifier
+                        .height(32.dp)
+                        .defaultMinSize(minWidth = 48.dp)
+                        .padding(horizontal = 14.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CompositionLocalProvider(LocalContentColor provides textColor) {
+                        ProvideTextStyle(MaterialTheme.typography.labelLarge, label)
+                    }
+                }
+            }
+            if (selected) {
+                FloatingSelectedPill(shape = CircleShape) { pillContent() }
+            } else {
+                pillContent()
+            }
+        }
     } else {
         FilterChip(selected = selected, onClick = onClick, label = label)
     }

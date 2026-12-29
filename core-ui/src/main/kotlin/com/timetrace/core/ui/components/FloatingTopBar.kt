@@ -1,6 +1,9 @@
 package com.timetrace.core.ui.components
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -13,8 +16,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import com.timetrace.core.ui.theme.*
 
@@ -26,14 +33,76 @@ fun FloatingCapsule(
     modifier: Modifier = Modifier,
     liveBackdrop: BackdropState?,
     shape: Shape = CircleShape,
+    role: KyantGlassRole = KyantGlassRole.FLOATING_BUTTON,
+    interactive: Boolean = true,
     content: @Composable () -> Unit
 ) {
-    Box(modifier, contentAlignment = Alignment.Center) {
+    val motion = LocalMotion.current
+    var held by remember { mutableStateOf(false) }
+    val press by animateFloatAsState(
+        targetValue = if (held && interactive && !motion.reduced) 1f else 0f,
+        animationSpec = motion.glassScale(held),
+        label = "capsulePress"
+    )
+    val observeTouch = if (liveBackdrop != null && interactive) {
+        Modifier.pointerInput(Unit) {
+            awaitEachGesture {
+                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                held = true
+                try {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        if (event.changes.none { it.pressed }) break
+                    }
+                } finally {
+                    held = false
+                }
+            }
+        }
+    } else Modifier
+
+    Box(modifier.then(observeTouch), contentAlignment = Alignment.Center) {
         if (liveBackdrop != null) {
-            KyantGlassSurface(liveBackdrop, shape, KyantGlassRole.CHROME,
-                Modifier.matchParentSize(), showFixedEdgeLight = true)
+            KyantGlassSurface(
+                liveBackdrop, shape, role,
+                Modifier
+                    .matchParentSize()
+                    .layout { measurable, constraints ->
+                        val grow = (3.5.dp * press).roundToPx()
+                        val w = (constraints.maxWidth + grow * 2).coerceAtLeast(0)
+                        val h = (constraints.maxHeight + grow * 2).coerceAtLeast(0)
+                        val placeable = measurable.measure(Constraints.fixed(w, h))
+                        layout(constraints.maxWidth, constraints.maxHeight) {
+                            placeable.place(-grow, -grow)
+                        }
+                    },
+                press = press,
+                showFixedEdgeLight = true
+            )
         } else {
             Box(Modifier.matchParentSize().background(panelColor(elevated = true), shape))
+        }
+        content()
+    }
+}
+
+/**
+ * Glass pill for the active segment inside a top-bar [FloatingBarGroup] (e.g. PrivacyFilterSwitch),
+ * matching the bottom bar's selected-tab glass indicator when running in Liquid Glass mode.
+ */
+@Composable
+fun FloatingSelectedPill(
+    modifier: Modifier = Modifier,
+    shape: Shape = CircleShape,
+    content: @Composable () -> Unit
+) {
+    val backdrop = LocalTopBackdrop.current
+    Box(modifier, contentAlignment = Alignment.Center) {
+        if (backdrop != null) {
+            KyantGlassSurface(
+                backdrop, shape, KyantGlassRole.SELECTED_TAB,
+                Modifier.matchParentSize(), showFixedEdgeLight = true
+            )
         }
         content()
     }
@@ -67,9 +136,11 @@ fun FloatingTopBar(
     BoxWithConstraints(Modifier.windowInsetsPadding(TopAppBarDefaults.windowInsets)) {
         val actionLimit = maxWidth * .58f
         FloatingTopRow {
-            if (navigationIcon != null) FloatingCapsule(liveBackdrop = backdrop, content = navigationIcon)
+            if (navigationIcon != null) {
+                FloatingCapsule(liveBackdrop = backdrop, role = KyantGlassRole.FLOATING_BUTTON, content = navigationIcon)
+            }
             Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                FloatingCapsule(liveBackdrop = backdrop) {
+                FloatingCapsule(liveBackdrop = backdrop, interactive = searchField) {
                     val inset = if (searchField) Modifier else Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
                     Box(Modifier.heightIn(min = 48.dp).then(inset), contentAlignment = Alignment.Center) {
                         ProvideTextStyle(MaterialTheme.typography.titleMedium, title)
@@ -95,7 +166,7 @@ fun FloatingBarGroup(content: @Composable ColumnScope.() -> Unit) {
     val backdrop = LocalTopBackdrop.current
     if (backdrop == null) Column(content = content)
     else FloatingCapsule(
-        Modifier.padding(start = 12.dp, end = 12.dp, bottom = 6.dp),
+        Modifier.padding(start = 12.dp, end = 12.dp, bottom = 8.dp),
         backdrop, RoundedCornerShape(24.dp)
     ) { Column(content = content) }
 }

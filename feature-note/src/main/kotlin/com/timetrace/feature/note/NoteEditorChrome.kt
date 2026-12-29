@@ -19,6 +19,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.ui.text.style.TextOverflow
 import com.timetrace.core.ui.theme.BackdropState
+import com.timetrace.core.ui.theme.KyantGlassRole
 import com.timetrace.core.ui.components.FloatingCapsule as NoteEditorCapsule
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -53,7 +54,7 @@ internal fun NoteEditorFooter(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(Modifier.weight(1f).padding(end = 12.dp)) {
-            NoteEditorCapsule(liveBackdrop = liveBackdrop) {
+            NoteEditorCapsule(liveBackdrop = liveBackdrop, role = KyantGlassRole.FLOATING_BUTTON) {
                 Row(
                     modifier = Modifier.clip(CircleShape)
                         .clickable(enabled = enabled, onClickLabel = "选择文件夹", onClick = onChooseFolder)
@@ -77,7 +78,7 @@ internal fun NoteEditorFooter(
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (liveBackdrop != null) {
-            NoteEditorCapsule(liveBackdrop = liveBackdrop) {
+            NoteEditorCapsule(liveBackdrop = liveBackdrop, role = KyantGlassRole.FLOATING_BUTTON, interactive = false) {
                 Count(Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
             }
         } else Count()

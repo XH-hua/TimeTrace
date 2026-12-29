@@ -127,6 +127,7 @@ import com.timetrace.core.data.settings.SettingsRepository
 import com.timetrace.core.data.util.TimeUtils
 import com.timetrace.core.ui.components.ConfirmDialog
 import com.timetrace.core.ui.components.TagChip
+import com.timetrace.core.ui.theme.KyantGlassRole
 import com.timetrace.core.ui.theme.LocalMotion
 import com.timetrace.core.ui.theme.LocalVisualCapabilities
 import com.timetrace.core.ui.theme.LocalVisualSpec
@@ -734,13 +735,13 @@ internal fun EditorCore(
                     translationY = -(1f - visibility) * travel
                 }
             ) {
-                NoteEditorCapsule(liveBackdrop = topBackdrop) {
+                NoteEditorCapsule(liveBackdrop = topBackdrop, role = KyantGlassRole.FLOATING_BUTTON) {
                     IconButton(onClick = saveAndReturn, enabled = !hideChrome) {
                         Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回")
                     }
                 }
                 if (!editing && longEnough) {
-                    NoteEditorCapsule(liveBackdrop = topBackdrop) {
+                    NoteEditorCapsule(liveBackdrop = topBackdrop, role = KyantGlassRole.FLOATING_BUTTON) {
                         IconButton(enabled = !hideChrome, onClick = {
                             scope.launch {
                                 reader.reveal()
@@ -785,7 +786,7 @@ internal fun EditorCore(
                         }
                     }
                 }
-                NoteEditorCapsule(liveBackdrop = topBackdrop) {
+                NoteEditorCapsule(liveBackdrop = topBackdrop, role = KyantGlassRole.FLOATING_BUTTON) {
                     NoteOverflowMenu(items = menuItems, enabled = !hideChrome, preserveIme = editing, secure = privateEditor != null)
                 }
             }

@@ -3667,3 +3667,21 @@ API 36 的 1.6 倍字号复测显示，仅缩短编辑框仍会因为末尾留�
 - **隐私、备份与同步可靠性**：公开同步改为专用公开查询与按上传版本确认，隔离 `isPrivate = 1`；下载校验类型与行数避免将损坏文件判为远端删除。本机导出与 WebDAV 整库备份升级为 `.zip`（兼容旧 `.json` v1/v2），支持 App 内选择云端快照预览恢复、含私密数据时恢复前强制口令验通、替换前自动写入私有留底快照与一键回滚，以及 Time Machine 梯度手动整理旧云端备份。WebDAV 连接配置改为统一草稿并在保存/测试未保存连接时要求生物识别或系统锁屏认证。普通转私密改为就地单次认证（开启指纹且未到 72 小时口令期时自动拉起指纹），支持可选自动同步撤除云端公开副本；同步冲突新增对比手选对话框。
 - **视觉统一、设置整理与闪屏修复**：设置重构为「外观」与「备忘录」（去重并保留原有 DataStore key，新增编辑页日期「不显示」），清理零引用死字段 `dailyReviewReminder`。全 App 一二级页推广液态玻璃共用 `FloatingTopBar` / `FloatingScaffold`，补齐克制轻触觉与统一空态，转场改为无模糊的 97% 轻景深。修复进入/退出便签时的闪屏根因：移除 `NavHost` 上会瞬切纯黑底的 `dimUnderlay` 蒙版，改为让 `EditorCore` 与 `FloatingScaffold` 全屏绘制不透明 `tierPaper()`（同时修复编辑器 `topBackdrop` 半透明取样），并在 Tab 路由上保持稳定的 `LocalBottomBarInset`。
 - **构建与验证**：`app/build.gradle.kts` 升至 `versionName = "0.9.10"` / `versionCode = 52`。全模块 JVM 单测、`:app:compileDebugAndroidTestKotlin`、`:app:lintVitalRelease`、`:app:assembleRelease` 全部通过；产物 `dist/TimeTrace-0.9.10-notes-backup.apk` 经 `aapt2` 与 `apksigner`（v2）核验通过，SHA-256 记于 `AGENTS.md`。本轮未跑仪器化测试套件；待办/专注/统计与下一阶段液态玻璃整体设计语言留待后续版本。
+
+---
+
+## §82 设置样式统一、全应用去底部面板与液态玻璃胶囊质感对齐（`dev`）
+
+日期：2026-12-29
+
+- **全应用禁止底部拉起面板（`ModalBottomSheet`）与设置页样式统一**：
+  - 删除 `core-ui/components/AppActionSheet.kt`；外观页的「悬浮底栏」和「玻璃通透度」（原「底部玻璃通透度」）改为行内 Chip 与动态说明文字。
+  - 在 `core-ui/components/Common.kt` 新增 `SettingsCard`、`SettingsCardDivider`、`SettingsChoiceHeader`，为 `SettingsRow` 补充文字与尾部控件间距；所有设置页统一采用分组卡片与组内细分割线，修正专注页重复分割线、补齐「最近记录」小节标题与可点击行右侧 `ChevronRight`、`ColorChoice` 改为展开/收起图标、「背景装饰」改为固定标题、补齐备忘录页排版说明。
+  - 扩展 `core-ui/components/AccentControls.kt`（`AccentSlider`、`AccentButton`、`AccentTextButton`、`accentTextFieldColors`），让调试滑杆、弹窗操作与 `ConnectionDraft`（横排响应式 `FlowRow` 按钮）全面跟随 `LocalThemeAccent`。
+- **液态玻璃胶囊材质统一与底栏/FAB 冻结红线**：
+  - 将 `LocalBottomGlassMaterial` 上移至 `MainActivity.kt` 根壳，使清透/均衡/柔和通透度同步作用于底栏、FAB 及所有悬浮胶囊。
+  - 底栏（`LiquidGlassBottomBar`）与 FAB（`FrostedFab`/`LiquidGlassFab`）在 `KyantGlass.kt` 中的光学与交互参数保持冻结不动（不启用整圈 `Highlight` 高光环，仅对 `showFixedEdgeLight` 做了圆角半径对齐）。
+  - `FloatingCapsule` 默认复用 `KyantGlassRole.FLOATING_BUTTON` 的通透模糊与 24dp 折射参数，并新增非消费式按压弹性反馈（`FloatingCapsule` 与 `SelectionActionBar` 按下时沿中心对称微膨并降低遮罩透明度，减少动效时关闭）。
+  - 备忘录列表 `FolderChipRow` 在液态玻璃下改为无边框同心标签（`16dp` 内丸 + `8dp` 均匀留白 = `24dp` 外胶囊）并用 `FloatingSelectedPill`（`SELECTED_TAB`）承载选中态；隐私页 `PrivacyFilterSwitch` 同样改用 `FloatingSelectedPill`；修复多选右上角 `"已选 N"` 左边距、`SelectionActionBar` 阴影裁切及 `FolderManagerScreen` 录制层缺失 `.tierPaper()`。
+  - 优化 `NoteOverflowMenu`：圆角 `20dp` + 细描边 + 柔和阴影 + 锚定触发角弹性缩放展开（锁定仍立刻移出组合）。
+- **设计规范沉淀与验证**：规范已同步写入 `AGENTS.md` §5.24、`docs/液态玻璃-浮动控件.md`、`docs/AI-项目导航.md` 与 `docs/液态玻璃-改造手册.md`；`dev` 上已跑通全模块 JVM 单测、`:app:compileDebugAndroidTestKotlin`、`:app:lintVitalGlassLab` 与 `:app:assembleGlassLab`。

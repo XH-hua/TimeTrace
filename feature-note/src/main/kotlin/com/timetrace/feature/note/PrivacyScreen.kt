@@ -1,11 +1,11 @@
 package com.timetrace.feature.note
 
+import com.timetrace.core.ui.components.FloatingSelectedPill
 import com.timetrace.core.ui.components.FloatingTopBar
 import androidx.activity.compose.BackHandler
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import com.timetrace.core.ui.theme.LocalVisualSpec
-import com.timetrace.core.ui.theme.LocalThemeAccent
 import com.timetrace.core.ui.theme.VisualStyle
 import com.timetrace.core.ui.components.appTopBarColors
 
@@ -818,11 +818,14 @@ private fun PrivacyFilterSwitch(
     modifier: Modifier = Modifier
 ) {
     val liquid = LocalVisualSpec.current.style == VisualStyle.LIQUID_GLASS
-    val shape = if (liquid) CircleShape else RoundedCornerShape(18.dp)
     Row(
         modifier = modifier
-            .clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = if (liquid) 0.24f else 1f))
+            .then(
+                if (liquid) Modifier
+                else Modifier
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            )
             .padding(4.dp)
             .selectableGroup(),
         horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -853,37 +856,42 @@ private fun PrivacyFilterSegment(
     modifier: Modifier = Modifier
 ) {
     val liquid = LocalVisualSpec.current.style == VisualStyle.LIQUID_GLASS
-    val background = if (selected) {
-        if (liquid) LocalThemeAccent.current.copy(alpha = 0.14f) else MaterialTheme.colorScheme.secondaryContainer
-    } else {
-        Color.Transparent
-    }
+    val shape = if (liquid) CircleShape else RoundedCornerShape(14.dp)
     val content = if (selected) {
         if (liquid) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSecondaryContainer
     } else {
         MaterialTheme.colorScheme.onSurfaceVariant
     }
-    Row(
-        modifier = modifier
-            .clip(if (liquid) CircleShape else RoundedCornerShape(14.dp))
-            .background(background)
-            .selectable(
-                selected = selected,
-                onClick = onClick,
-                role = Role.Tab
+    @Composable
+    fun SegmentRow(rowModifier: Modifier) {
+        Row(
+            modifier = rowModifier
+                .selectable(
+                    selected = selected,
+                    onClick = onClick,
+                    role = Role.Tab
+                )
+                .padding(vertical = 10.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = content,
+                modifier = Modifier.size(18.dp)
             )
-            .padding(vertical = 10.dp),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = content,
-            modifier = Modifier.size(18.dp)
-        )
-        Spacer(Modifier.width(7.dp))
-        Text(label, color = content, style = MaterialTheme.typography.labelLarge)
+            Spacer(Modifier.width(7.dp))
+            Text(label, color = content, style = MaterialTheme.typography.labelLarge)
+        }
+    }
+    if (liquid && selected) {
+        FloatingSelectedPill(modifier = modifier, shape = CircleShape) {
+            SegmentRow(Modifier.fillMaxWidth().clip(CircleShape))
+        }
+    } else {
+        val background = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent
+        SegmentRow(modifier.clip(shape).background(background))
     }
 }
 
