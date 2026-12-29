@@ -1,7 +1,7 @@
 # AGENTS.md — 时迹 TimeTrace 接手须知
 
 > **唯一入口**：当前版本、命令、坑、待办、发布流程都只在这里维护。历史与"为什么"去 [HANDOFF.md](HANDOFF.md)（只追加、不重写旧节）；使用者视角看 [README.md](README.md)；原始需求快照在 [docs/时迹-开发文档.md](docs/时迹-开发文档.md)。
-> 最后核对：2026-12-30（正式版 **v0.9.11** 已构建并合入 `main`）。
+> 最后核对：2026-12-30（正式版 **v1.0.0** 已构建并合入 `main`）。
 
 ## 1. 项目一句话
 
@@ -11,10 +11,10 @@
 
 | 项 | 值 |
 |---|---|
-| 版本 | **v0.9.11**（versionCode 53），产物 `dist/TimeTrace-0.9.11-liquid-glass.apk`，**2,588,980 B（2.47 MiB）**，SHA-256 `03DFA7725B48689A92D71CD2D8B9E56B82AF0CEB93AED0B8AF08AEE97C8B8DEA` |
+| 版本 | **v1.0.0**（versionCode 54），产物 `dist/TimeTrace-1.0.0-release.apk`，**2,588,980 B（2.47 MiB）**，SHA-256 `3D69F322213EAD307CC24D6AACB4C6E9547D0C5FE7FB4397A806B8BC8BF0ACB8` |
 | 工具链 | Gradle 9.4.1 / AGP 9.2.1 / Kotlin 2.2.10 / KSP 2.2.10-2.0.2 / Compose BOM 2026.02.01 / JDK 25 |
 | 代码规模 | 主源码 142 个 Kotlin 文件，JVM 测试 42 文件，设备端测试 10 文件，8 个模块 |
-| 测试 | v0.9.11 构建验证通过全 8 模块 255 个 JVM 测试（app 22、core-data 88、core-ui 13、feature-note 85、feature-todo 10、feature-focus 7、feature-stats 6、feature-sync 24）、`:app:compileDebugAndroidTestKotlin`、`:app:lintVitalRelease`、`aapt2` 与 `apksigner` 核验；本轮未跑设备端仪器套件，真机已由用户验证 GlassLab 预览。见 HANDOFF §86–§87 |
+| 测试 | v1.0.0 构建验证通过全 8 模块 255 个 JVM 测试（app 22、core-data 88、core-ui 13、feature-note 85、feature-todo 10、feature-focus 7、feature-stats 6、feature-sync 24）、`:app:compileDebugAndroidTestKotlin`、`:app:lintVitalRelease`、`aapt2` 与 `apksigner` 核验；本轮未跑设备端仪器套件，真机已由用户验证 GlassLab 预览。见 HANDOFF §86–§88 |
 | 签名 | `keystore/timetrace-release.jks`（**必须另行备份**；丢失后无法覆盖安装） |
 | git | `C:\usedata\Git\cmd\git.exe`（不在 PATH）；每个功能一个提交，文档随代码同一提交 |
 
