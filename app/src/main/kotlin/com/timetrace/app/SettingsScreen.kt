@@ -866,6 +866,21 @@ private fun ColumnScope.AppearanceSection(
                 }
             }
             SettingsCardDivider()
+            SettingsRow(
+                title = "文件夹栏自动收起",
+                subtitle = when {
+                    !settings.folderBarAutoCollapse -> "关闭后备忘录文件夹栏始终展开，不随列表滑动收起"
+                    settings.floatingBarMode == FloatingBarMode.SMART ->
+                        "跟随悬浮底栏：下滑收起、回滚展开；收起时点顶栏胶囊可随时展开"
+                    else -> "跟随悬浮底栏：下滑收起、回顶展开；收起时点顶栏胶囊可随时展开"
+                },
+                trailing = {
+                    Switch(checked = settings.folderBarAutoCollapse, onCheckedChange = { enabled ->
+                        scope.launch { settingsRepository.setFolderBarAutoCollapse(enabled) }
+                    })
+                }
+            )
+            SettingsCardDivider()
             SettingsChoiceHeader(
                 title = "玻璃通透度",
                 subtitle = when (settings.bottomGlassClarity) {

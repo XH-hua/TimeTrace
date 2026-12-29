@@ -1,6 +1,10 @@
 package com.timetrace.feature.note
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.offset
 import com.timetrace.core.ui.components.FloatingSelectedPill
+import com.timetrace.core.ui.components.rememberAppHaptics
 import com.timetrace.core.ui.components.FloatingTopBar
 import androidx.activity.compose.BackHandler
 import androidx.compose.ui.focus.FocusRequester
@@ -818,32 +822,78 @@ private fun PrivacyFilterSwitch(
     modifier: Modifier = Modifier
 ) {
     val liquid = LocalVisualSpec.current.style == VisualStyle.LIQUID_GLASS
-    Row(
-        modifier = modifier
-            .then(
-                if (liquid) Modifier
-                else Modifier
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+    if (!liquid) {
+        Row(
+            modifier = modifier
+                .clip(RoundedCornerShape(18.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                .padding(4.dp)
+                .selectableGroup(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            PrivacyFilterSegment(
+                label = "备忘",
+                icon = Icons.Outlined.Edit,
+                selected = filter == PrivacyFilter.NOTES,
+                onClick = { onFilterChange(PrivacyFilter.NOTES) },
+                modifier = Modifier.weight(1f)
             )
-            .padding(4.dp)
-            .selectableGroup(),
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        PrivacyFilterSegment(
-            label = "备忘",
-            icon = Icons.Outlined.Edit,
-            selected = filter == PrivacyFilter.NOTES,
-            onClick = { onFilterChange(PrivacyFilter.NOTES) },
-            modifier = Modifier.weight(1f)
-        )
-        PrivacyFilterSegment(
-            label = "回收站",
-            icon = Icons.Outlined.Delete,
-            selected = filter == PrivacyFilter.TRASH,
-            onClick = { onFilterChange(PrivacyFilter.TRASH) },
-            modifier = Modifier.weight(1f)
-        )
+            PrivacyFilterSegment(
+                label = "回收站",
+                icon = Icons.Outlined.Delete,
+                selected = filter == PrivacyFilter.TRASH,
+                onClick = { onFilterChange(PrivacyFilter.TRASH) },
+                modifier = Modifier.weight(1f)
+            )
+        }
+        return
+    }
+    val motion = LocalMotion.current
+    val haptics = rememberAppHaptics()
+    val targetSlot = if (filter == PrivacyFilter.NOTES) 0f else 1f
+    val animatedSlot by animateFloatAsState(
+        targetValue = targetSlot,
+        animationSpec = motion.glassSelection(pressed = false, speed = 0.25f),
+        label = "privacyFilterSlot"
+    )
+    BoxWithConstraints(modifier = modifier.padding(4.dp)) {
+        val gap = 4.dp
+        val segWidth = (maxWidth - gap) / 2f
+        val xOffset = (segWidth + gap) * animatedSlot
+        FloatingSelectedPill(
+            shape = CircleShape,
+            modifier = Modifier
+                .offset(x = xOffset)
+                .width(segWidth)
+                .height(38.dp)
+        ) {}
+        Row(
+            modifier = Modifier.fillMaxWidth().selectableGroup(),
+            horizontalArrangement = Arrangement.spacedBy(gap)
+        ) {
+            PrivacyFilterSegment(
+                label = "备忘",
+                icon = Icons.Outlined.Edit,
+                selected = filter == PrivacyFilter.NOTES,
+                onClick = {
+                    if (filter != PrivacyFilter.NOTES) haptics.tick()
+                    onFilterChange(PrivacyFilter.NOTES)
+                },
+                modifier = Modifier.weight(1f),
+                slidingGlass = true
+            )
+            PrivacyFilterSegment(
+                label = "回收站",
+                icon = Icons.Outlined.Delete,
+                selected = filter == PrivacyFilter.TRASH,
+                onClick = {
+                    if (filter != PrivacyFilter.TRASH) haptics.tick()
+                    onFilterChange(PrivacyFilter.TRASH)
+                },
+                modifier = Modifier.weight(1f),
+                slidingGlass = true
+            )
+        }
     }
 }
 
@@ -853,45 +903,38 @@ private fun PrivacyFilterSegment(
     icon: ImageVector,
     selected: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    slidingGlass: Boolean = false
 ) {
-    val liquid = LocalVisualSpec.current.style == VisualStyle.LIQUID_GLASS
-    val shape = if (liquid) CircleShape else RoundedCornerShape(14.dp)
+    val shape = if (slidingGlass) CircleShape else RoundedCornerShape(14.dp)
     val content = if (selected) {
-        if (liquid) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSecondaryContainer
+        if (slidingGlass) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSecondaryContainer
     } else {
         MaterialTheme.colorScheme.onSurfaceVariant
     }
-    @Composable
-    fun SegmentRow(rowModifier: Modifier) {
-        Row(
-            modifier = rowModifier
-                .selectable(
-                    selected = selected,
-                    onClick = onClick,
-                    role = Role.Tab
-                )
-                .padding(vertical = 10.dp),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = content,
-                modifier = Modifier.size(18.dp)
+    val background = if (!slidingGlass && selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent
+    Row(
+        modifier = modifier
+            .then(if (slidingGlass) Modifier.height(38.dp) else Modifier)
+            .clip(shape)
+            .background(background)
+            .selectable(
+                selected = selected,
+                onClick = onClick,
+                role = Role.Tab
             )
-            Spacer(Modifier.width(7.dp))
-            Text(label, color = content, style = MaterialTheme.typography.labelLarge)
-        }
-    }
-    if (liquid && selected) {
-        FloatingSelectedPill(modifier = modifier, shape = CircleShape) {
-            SegmentRow(Modifier.fillMaxWidth().clip(CircleShape))
-        }
-    } else {
-        val background = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent
-        SegmentRow(modifier.clip(shape).background(background))
+            .padding(vertical = if (slidingGlass) 0.dp else 10.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = content,
+            modifier = Modifier.size(18.dp)
+        )
+        Spacer(Modifier.width(7.dp))
+        Text(label, color = content, style = MaterialTheme.typography.labelLarge)
     }
 }
 

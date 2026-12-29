@@ -3685,3 +3685,21 @@ API 36 的 1.6 倍字号复测显示，仅缩短编辑框仍会因为末尾留�
   - 备忘录列表 `FolderChipRow` 在液态玻璃下改为无边框同心标签（`16dp` 内丸 + `8dp` 均匀留白 = `24dp` 外胶囊）并用 `FloatingSelectedPill`（`SELECTED_TAB`）承载选中态；隐私页 `PrivacyFilterSwitch` 同样改用 `FloatingSelectedPill`；修复多选右上角 `"已选 N"` 左边距、`SelectionActionBar` 阴影裁切及 `FolderManagerScreen` 录制层缺失 `.tierPaper()`。
   - 优化 `NoteOverflowMenu`：圆角 `20dp` + 细描边 + 柔和阴影 + 锚定触发角弹性缩放展开（锁定仍立刻移出组合）。
 - **设计规范沉淀与验证**：规范已同步写入 `AGENTS.md` §5.24、`docs/液态玻璃-浮动控件.md`、`docs/AI-项目导航.md` 与 `docs/液态玻璃-改造手册.md`；`dev` 上已跑通全模块 JVM 单测、`:app:compileDebugAndroidTestKotlin`、`:app:lintVitalGlassLab` 与 `:app:assembleGlassLab`。
+
+---
+
+## §83 液态玻璃交互深化、独立删除胶囊与文件夹栏自动收起（`dev`）
+
+日期：2026-12-30
+
+- **更多操作菜单（`NoteOverflowMenu`）与跨窗口玻璃取样**：
+  - 在 `BackdropState` 新增 `originOnScreen` 与 `captureSnapshot(): ImageBitmap?`；`FloatingGlassMenuSurface` 通过屏幕坐标对齐的 `SnapshotBackdrop` 复用 FAB 档位通透折射（`vibrancy → blur → lens(12dp, 24dp)`，`highlight = null`），消除跨窗口 `RenderNode` 风险并补齐菜单边缘折射。
+  - `NoteOverflowMenu` 将危险操作（如「删除」「移入回收站」）拆分至下方独立玻璃胶囊（单项自动 `CircleShape`，与主菜单间隔 `8.dp`、等宽对齐）；弹窗外围预留 `16.dp` 透明阴影区（并同步补偿定位偏移），解决阴影被弹窗边界裁切的问题。
+- **单按钮微拖拽与滑块指示器**：
+  - `FloatingCapsule` 新增 `draggable` 弹性微拖拽（`±6.dp` 位移 + 轴向微拉伸，超过 `touchSlop` 才消费事件不影响正常点击），已自动开启在 `FloatingTopBar` 返回圆钮、单项操作圆钮及编辑器独立圆钮上。
+  - 备忘录列表 `FolderChipRow` 与隐私页 `PrivacyFilterSwitch` 在液态玻璃下升级为单枚平滑滑动的 `FloatingSelectedPill` 指示器（跟随 `motion.glassSelection` 与轻触觉反馈）。
+- **主界面文件夹栏下滑收起至顶栏中部 + 设置开关**：
+  - `FloatingTopBar` 新增可选 `middleContent` 插槽；备忘录列表下滑后第二行文件夹栏收起为顶栏中部紧凑玻璃胶囊（显示当前文件夹名 + 下拉图标），窄屏自动隐藏防挤压，点击随时展开。
+  - 使用 `MutableTransitionState` 驱动第二行显隐，仅在完全展开且静止（`isIdle && currentState`）且无同步抽屉时刷新 `expandedChromeHeight`，消除点击展开时 `listTopPadding` 跳变导致的列表下移。
+  - `AppSettings` / `SettingsRepository` 新增 `folderBarAutoCollapse: Boolean = true`（`folder_bar_auto_collapse`），并在「设置 → 外观 → 悬浮栏与玻璃」新增 **文件夹栏自动收起** 开关；开启时复用底栏阈值规则（`FolderBarCollapse.kt`：下滑 64dp 收起，智能收缩回滚 32dp 或回顶展开，沉浸模式仅回顶自动展开，且两种模式始终保留点击中间胶囊展开并清零累计距离）。
+- **验证与协作**：本轮后半段（展开 0px 位移修复与自动收起设置）经 `team` 流程派由 Codex (`gpt-6.3-astra`) 实现并由主控复核；新增 `FolderBarCollapseTest` 5 条单测，`core-data`（82）、`core-ui`（13）、`feature-note`（56）、`app`（15）共 166 项 JVM 测试、`:app:compileDebugAndroidTestKotlin`、`:app:lintVitalGlassLab`、`:app:assembleGlassLab` 全绿，真机验收通过。底栏与 FAB 冻结红线全程未触碰。
