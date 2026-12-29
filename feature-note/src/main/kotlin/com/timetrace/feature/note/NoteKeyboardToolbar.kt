@@ -1,5 +1,6 @@
 package com.timetrace.feature.note
 
+import com.timetrace.core.ui.components.FloatingCapsule as NoteEditorCapsule
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState

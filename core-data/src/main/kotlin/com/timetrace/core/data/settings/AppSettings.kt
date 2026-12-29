@@ -74,7 +74,8 @@ enum class NoteDateDisplay {
     CREATED,
 
     /** 修改于 … only. */
-    MODIFIED
+    MODIFIED,
+    NONE
 }
 
 enum class FocusFlow {
@@ -224,7 +225,6 @@ data class AppSettings(
     val heatmapRange: String = "MONTH",
 
     val trashRetentionDays: Int = 30,
-    val dailyReviewReminder: Boolean = false,
 
     /**
      * 坚果云 WebDAV. The application password is deliberately absent — it is encrypted
@@ -239,6 +239,9 @@ data class AppSettings(
     // There is deliberately no "Wi-Fi only" flag: sync never runs on its own, so the
     // only thing a gate could do is refuse a tap the user just made. The settings page
     // warns about the traffic instead.
+    val removePublicCopy: Boolean = true,
+    val conflicts: Set<String> = emptySet(),
+    val cloudBackupAt: Long? = null,
     val lastSyncAt: Long? = null,
     val lastBackupExportAt: Long? = null,
 

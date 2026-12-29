@@ -21,14 +21,6 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class EditorModelTest {
     @Test
-    fun todoUsesOnlyTheDisplayedTitle() {
-        assertEquals("标题", todoTitle("标题", "首行", true))
-        assertEquals("首行", todoTitle("", " 首行\r\n正文", true))
-        assertEquals("无标题", todoTitle("", "首行", false))
-        assertEquals("无标题", todoTitle("", "\n正文", true))
-    }
-
-    @Test
     fun finishingCompositionKeepsLatestTextAsOneUndoStep() {
         val history = NoteEditHistory("", "早")
         history.updateBody(TextFieldValue("早s", TextRange(2), TextRange(1, 2)))
@@ -51,6 +43,56 @@ class EditorModelTest {
         assertEquals(TextFieldValue("标题", TextRange(2)), history.fields.title)
         history.undo()
         assertEquals("", history.fields.title.text)
+    }
+
+    @Test
+    fun stopClearsImmediatelyAndSealedWriteOutlivesScreen() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        val gate = CompletableDeferred<Unit>()
+        var persisted = false
+        var seals = 0
+        val model = PrivateEditorViewModel(
+            MutableStateFlow(true), flowOf(emptyList()),
+            { Note(it, title = "旧标题", createdAt = 1L, updatedAt = 1L) },
+            { draft ->
+                assertEquals("最后输入", draft.content)
+                seals++
+                suspend { gate.await(); persisted = true }
+            },
+            { error("unexpected delete") }, { error("unexpected publish") }
+        )
+        try {
+            model.load("synthetic")
+            model.onContentChange("最后输入")
+            model.onStop()
+            assertEquals(1, seals)
+            assertTrue(model.locked.value)
+            assertEquals("", model.title.value)
+            assertEquals("", model.content.value)
+            model.viewModelScope.cancel()
+            gate.complete(Unit)
+            testScheduler.advanceUntilIdle()
+            assertTrue(persisted)
+            assertEquals(1, seals)
+        } finally {
+            model.viewModelScope.cancel()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun clearingPrivateHistoryDropsComposingTextAndUndo() {
+        val history = NoteEditHistory("标题", "原文")
+        history.updateBody(TextFieldValue("改写"))
+        history.updateBody(TextFieldValue("改写a", TextRange(3), TextRange(2, 3)))
+        history.clear()
+        history.undo()
+        history.redo()
+        assertFalse(history.canUndo)
+        assertFalse(history.canRedo)
+        assertEquals("", history.fields.title.text)
+        assertEquals("", history.fields.source)
+        assertEquals("", history.fields.body.text)
     }
 
     @Test
@@ -96,12 +138,15 @@ class EditorModelTest {
             assertNull(model.preferenceId)
             model.onContentChange("旧")
             model.flush()
+            model.onTitleChange("最后标题")
             model.onContentChange("最后输入")
             var returned = false
             model.flush { returned = true }
             assertFalse(returned)
             unlocked.value = false
             assertTrue(model.locked.value)
+            model.onTitleChange("锁后标题")
+            assertEquals("", model.title.value)
             model.onContentChange("锁后输入")
             assertEquals("", model.content.value)
             gate.complete(Unit)

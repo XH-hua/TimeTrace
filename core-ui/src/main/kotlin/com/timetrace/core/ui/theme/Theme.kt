@@ -1,11 +1,14 @@
 package com.timetrace.core.ui.theme
 
 import android.os.Build
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
@@ -26,7 +29,6 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -123,7 +125,7 @@ fun TimeTraceTheme(
         LocalVisualCapabilities provides capabilities,
         LocalBaseColorScheme provides base,
         LocalDynamicAccent provides dynamicAccent,
-        LocalFlowers provides if (sakuraBackground) selectedAccent.copy(alpha = if (darkTheme) 0.22f else 0.18f) else Color.Unspecified,
+        LocalFlowers provides if (sakuraBackground) selectedAccent.copy(alpha = if (darkTheme) 0.15f else 0.12f) else Color.Unspecified,
         LocalThemeAccent provides selectedAccent
     ) {
         // The shape of this composition must NOT depend on the style.
@@ -259,8 +261,25 @@ private fun applyBrandPalette(base: ColorScheme, name: String, dark: Boolean): C
 
 private val LocalFlowers = staticCompositionLocalOf { Color.Unspecified }
 
+/**
+ * Paint once over opaque content, inside its shared recording and below controls.
+ * Leave the full paper behind system icons even while a list scrolls behind the glass.
+ */
+@Composable
+fun Modifier.decoratePage(protectStatus: Boolean = false, protectNavigation: Boolean = false): Modifier {
+    val status = if (protectStatus) WindowInsets.statusBars else null
+    val navigation = if (protectNavigation) WindowInsets.navigationBars else null
+    val page = if (status == null && navigation == null) this else drawWithContent {
+        val top = status?.getTop(this)?.toFloat() ?: 0f
+        val bottom = size.height - (navigation?.getBottom(this) ?: 0)
+        clipRect(top = top, bottom = maxOf(top, bottom)) { this@drawWithContent.drawContent() }
+    }
+    return page.flowers(LocalFlowers.current)
+}
+
 private fun Modifier.flowers(line: Color): Modifier =
-    if (line == Color.Unspecified) this else drawBehind {
+    if (line == Color.Unspecified) this else drawWithContent {
+        drawContent()
         val stroke = 1.5.dp.toPx()
         val branch = Path().apply {
             moveTo(size.width * 0.82f, 0f)
@@ -296,12 +315,9 @@ private fun rememberBaseScheme(
     wallpaper: Boolean,
     spec: VisualSpec
 ): ColorScheme = remember(darkTheme, wallpaper, spec) {
-    when {
-        wallpaper && darkTheme -> dynamicDarkColorScheme(context)
-        wallpaper -> dynamicLightColorScheme(context)
-        darkTheme -> spec.dark
-        else -> spec.light
-    }
+    if (wallpaper && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+    } else if (darkTheme) spec.dark else spec.light
 }
 
 /** Fill for cards and panels. Whether a tier wants a tint or a hairline is its business. */@Composable
@@ -325,7 +341,7 @@ fun panelShape(radius: Dp = 16.dp): RoundedCornerShape =
 fun Modifier.tierPaper(): Modifier {
     val spec = LocalVisualSpec.current
     val base = LocalBaseColorScheme.current ?: MaterialTheme.colorScheme
-    return paperModifier(spec, base).flowers(LocalFlowers.current)
+    return then(paperModifier(spec, base))
 }
 
 private fun paperModifier(spec: VisualSpec, base: ColorScheme): Modifier =

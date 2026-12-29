@@ -39,6 +39,43 @@ import com.timetrace.core.ui.theme.panelColor
 import com.timetrace.core.ui.theme.panelShape
 import com.timetrace.core.ui.theme.LocalThemeAccent
 
+private val previewCheckPrefix = Regex("""^- \[([ xX])](?: |$)""")
+
+internal fun formatPreviewLine(line: String): String? {
+    val trimmed = line.trim()
+    if (trimmed.isEmpty() || trimmed == "---") return null
+    previewCheckPrefix.find(trimmed)?.let { match ->
+        val mark = if (match.groupValues[1] != " ") "☑" else "☐"
+        val body = trimmed.drop(match.value.length).trim()
+        return if (body.isEmpty()) mark else "$mark $body"
+    }
+    if (trimmed.startsWith("- ") || trimmed.startsWith("* ")) {
+        val body = trimmed.drop(2).trim()
+        return if (body.isEmpty()) null else "• $body"
+    }
+    return trimmed
+}
+
+internal fun notePreviewTitle(note: Note): String {
+    if (note.title.isNotBlank()) return note.title
+    return note.content.lineSequence()
+        .mapNotNull(::formatPreviewLine)
+        .firstOrNull()
+        ?.take(40)
+        ?.ifBlank { null }
+        ?: "无标题"
+}
+
+internal fun notePreviewSummary(note: Note, firstLineAsTitle: Boolean): String {
+    val lines = note.content.lineSequence().mapNotNull(::formatPreviewLine)
+    return if (firstLineAsTitle && note.title.isEmpty()) {
+        lines.drop(1).firstOrNull().orEmpty()
+    } else {
+        val trimmedTitle = note.title.trim()
+        lines.firstOrNull { it != trimmedTitle }.orEmpty()
+    }
+}
+
 /** Staggered-grid memo card (瀑布流卡片). */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -55,9 +92,8 @@ fun NoteCard(
     onClick: () -> Unit,
     onLongClick: () -> Unit = {}
 ) {
-    val summary = if (firstLineAsTitle && note.title.isEmpty()) {
-        note.content.lineSequence().filter { it.isNotBlank() }.drop(1).firstOrNull()?.trim().orEmpty()
-    } else note.summary
+    val summary = notePreviewSummary(note, firstLineAsTitle)
+    val displayTitle = notePreviewTitle(note)
     val mark = NoteColorMarks.getOrElse(note.color.ordinal) { NoteColorMarks.first() }
     val accent = LocalThemeAccent.current
     val cardBase = panelColor(elevated = true)
@@ -85,7 +121,7 @@ fun NoteCard(
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = note.displayTitle,
+                    text = displayTitle,
                     style = MaterialTheme.typography.titleSmall,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -180,7 +216,7 @@ fun NoteCompactRow(
             Spacer(Modifier.width(6.dp))
         }
         HighlightedText(
-            text = note.displayTitle,
+            text = notePreviewTitle(note),
             query = query,
             style = MaterialTheme.typography.bodyMedium,
             maxLines = 1,

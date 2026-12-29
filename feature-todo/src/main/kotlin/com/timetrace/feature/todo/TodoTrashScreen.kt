@@ -1,5 +1,7 @@
 package com.timetrace.feature.todo
 
+import com.timetrace.core.ui.components.FloatingTopBar
+import com.timetrace.core.ui.components.FloatingScaffold
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,10 +23,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -62,22 +62,20 @@ fun TodoTrashScreen(
 
     LaunchedEffect(Unit) { viewModel.messages.collect { snackbarHostState.showSnackbar(it) } }
 
-    Scaffold(
+    FloatingScaffold(
         topBar = {
-            TopAppBar(
+            FloatingTopBar(
                 title = { Text("待办回收站") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回")
                     }
                 },
-                actions = {
-                    if (todos.isNotEmpty()) {
-                        IconButton(onClick = { confirmEmpty = true }) {
-                            Icon(Icons.Outlined.DeleteSweep, contentDescription = "清空回收站")
-                        }
+                actions = if (todos.isEmpty()) null else ({
+                    IconButton(onClick = { confirmEmpty = true }) {
+                        Icon(Icons.Outlined.DeleteSweep, contentDescription = "清空回收站")
                     }
-                },
+                }),
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background
                 )
@@ -90,7 +88,7 @@ fun TodoTrashScreen(
         Crossfade(
             targetState = todos.isEmpty(),
             animationSpec = motion.tween(MotionDurations.BASE),
-            modifier = Modifier.fillMaxSize().padding(padding),
+            modifier = Modifier.fillMaxSize(),
             label = "todoTrashBody"
         ) { empty ->
             if (empty) {
@@ -103,7 +101,7 @@ fun TodoTrashScreen(
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(vertical = 8.dp)
+                    contentPadding = PaddingValues(top = padding.calculateTopPadding() + 8.dp, bottom = 8.dp)
                 ) {
                     items(todos, key = { it.id }) { todo ->
                         Row(

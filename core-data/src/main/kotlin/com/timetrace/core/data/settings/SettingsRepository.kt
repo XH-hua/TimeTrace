@@ -20,9 +20,10 @@ import kotlinx.coroutines.flow.map
 private val Context.settingsDataStore: DataStore<Preferences> by preferencesDataStore(name = "timetrace_settings")
 
 /** Persists user preferences with DataStore and exposes them as one immutable snapshot. */
-class SettingsRepository(context: Context) {
-
-    private val store = context.applicationContext.settingsDataStore
+class SettingsRepository(
+    context: Context,
+    private val store: DataStore<Preferences> = context.applicationContext.settingsDataStore
+) {
 
     private val secrets = SecretStore()
 
@@ -73,11 +74,13 @@ class SettingsRepository(context: Context) {
             heatmapMetric = prefs[KEY_HEATMAP_METRIC] ?: defaults.heatmapMetric,
             heatmapRange = prefs[KEY_HEATMAP_RANGE] ?: defaults.heatmapRange,
             trashRetentionDays = prefs[KEY_TRASH_RETENTION] ?: defaults.trashRetentionDays,
-            dailyReviewReminder = prefs[KEY_REVIEW_REMINDER] ?: defaults.dailyReviewReminder,
             syncUrl = prefs[KEY_SYNC_URL] ?: defaults.syncUrl,
             syncAccount = prefs[KEY_SYNC_ACCOUNT] ?: defaults.syncAccount,
             syncFolder = prefs[KEY_SYNC_FOLDER] ?: defaults.syncFolder,
             syncPasswordSet = prefs[KEY_SYNC_PASSWORD_SET] ?: false,
+            removePublicCopy = prefs[REMOVE_PUBLIC] ?: true,
+            conflicts = prefs[CONFLICTS].orEmpty(),
+            cloudBackupAt = prefs[CLOUD_BACKUP],
             lastSyncAt = prefs[KEY_LAST_SYNC],
             lastBackupExportAt = prefs[KEY_LAST_BACKUP_EXPORT],
             developerMode = prefs[KEY_DEBUG_OPTIONS] ?: defaults.developerMode,
@@ -149,6 +152,13 @@ class SettingsRepository(context: Context) {
     }
 
     private fun readingKey(noteId: String) = stringPreferencesKey("note_reading_" + noteId)
+    suspend fun forgetPublicNote(id: String) {
+        store.edit { prefs ->
+            prefs.remove(readingKey(id))
+            prefs[KEY_READ_ONLY_NOTES] = prefs[KEY_READ_ONLY_NOTES].orEmpty() - id
+        }
+    }
+
 
     suspend fun setFirstLineAsTitle(enabled: Boolean) = put(KEY_FIRST_LINE_TITLE, enabled)
 
@@ -165,20 +175,38 @@ class SettingsRepository(context: Context) {
     suspend fun setHeatmapRange(name: String) = put(KEY_HEATMAP_RANGE, name)
 
     suspend fun setTrashRetentionDays(days: Int) = put(KEY_TRASH_RETENTION, days.coerceIn(0, 365))
-    suspend fun setDailyReviewReminder(enabled: Boolean) = put(KEY_REVIEW_REMINDER, enabled)
     // ---- 坚果云 credentials -------------------------------------------------------
 
-    suspend fun setSyncUrl(url: String) = put(KEY_SYNC_URL, url.trim())
-    suspend fun setSyncAccount(account: String) = put(KEY_SYNC_ACCOUNT, account.trim())
-    suspend fun setSyncFolder(folder: String) = put(KEY_SYNC_FOLDER, folder.trim().ifBlank { "时迹" })
+    suspend fun setRemovePublic(value: Boolean) = put(REMOVE_PUBLIC, value)
+    suspend fun setCloudBackupAt(time: Long) = put(CLOUD_BACKUP, time)
+    suspend fun markConflict(token: String, pending: Boolean) {
+        store.edit {
+            val current = it[CONFLICTS].orEmpty()
+            it[CONFLICTS] = if (pending) current + token else current - token
+        }
+    }
 
-    /** Stores the 应用密码 encrypted. Nothing sensitive is ever written in the clear. */
-    suspend fun setSyncPassword(password: String) {
-        val trimmed = password.trim()
-        val encrypted = if (trimmed.isEmpty()) null else secrets.encrypt(trimmed)
-        store.edit { prefs ->
-            if (encrypted == null) prefs.remove(KEY_SYNC_PASSWORD) else prefs[KEY_SYNC_PASSWORD] = encrypted
-            prefs[KEY_SYNC_PASSWORD_SET] = encrypted != null
+    suspend fun resetSyncState() {
+        store.edit {
+            it.remove(KEY_LAST_SYNC)
+            it.remove(CONFLICTS)
+        }
+    }
+
+    suspend fun saveConnection(url: String, account: String, folder: String, password: String, changed: Boolean) {
+        val encrypted = requireNotNull(secrets.encrypt(password))
+        store.edit {
+            it[KEY_SYNC_URL] = url
+            it[KEY_SYNC_ACCOUNT] = account
+            it[KEY_SYNC_FOLDER] = folder
+            it[KEY_SYNC_PASSWORD] = encrypted
+            it[KEY_SYNC_PASSWORD_SET] = true
+            if (changed) {
+                it.remove(KEY_LAST_BACKUP_EXPORT)
+                it.remove(KEY_LAST_SYNC)
+                it.remove(CLOUD_BACKUP)
+                it.remove(CONFLICTS)
+            }
         }
     }
 
@@ -261,7 +289,9 @@ class SettingsRepository(context: Context) {
         val KEY_HEATMAP_METRIC = stringPreferencesKey("heatmap_metric")
         val KEY_HEATMAP_RANGE = stringPreferencesKey("heatmap_range")
         val KEY_TRASH_RETENTION = intPreferencesKey("trash_retention_days")
-        val KEY_REVIEW_REMINDER = booleanPreferencesKey("daily_review_reminder")
+        val CONFLICTS = stringSetPreferencesKey("sync_conflicts")
+        val CLOUD_BACKUP = longPreferencesKey("cloud_backup_time")
+        val REMOVE_PUBLIC = booleanPreferencesKey("remove_public_copy")
         val KEY_SYNC_URL = stringPreferencesKey("sync_url")
         val KEY_SYNC_ACCOUNT = stringPreferencesKey("sync_account")
         val KEY_SYNC_FOLDER = stringPreferencesKey("sync_folder")

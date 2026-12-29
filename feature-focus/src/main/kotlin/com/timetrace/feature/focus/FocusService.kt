@@ -6,7 +6,6 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
-import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -73,9 +72,8 @@ class FocusService : Service() {
                     stopSelf()
                     return@collectLatest
                 }
-                runCatching {
-                    NotificationManagerCompat.from(this@FocusService)
-                        .notify(FocusNotifications.NOTIFICATION_ID, FocusNotifications.buildOngoing(this@FocusService, state))
+                FocusNotifications.post(this@FocusService, FocusNotifications.NOTIFICATION_ID) {
+                    FocusNotifications.buildOngoing(this@FocusService, state)
                 }
             }
         }

@@ -1,5 +1,8 @@
 package com.timetrace.feature.note
 
+import com.timetrace.core.ui.components.FloatingBarGroup
+import com.timetrace.core.ui.components.FloatingTopBar
+import com.timetrace.core.ui.components.FloatingScaffold
 import com.timetrace.core.ui.components.appTopBarColors
 
 import androidx.compose.foundation.clickable
@@ -31,13 +34,10 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -48,7 +48,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.timetrace.core.data.repository.NoteRepository
@@ -89,95 +88,99 @@ fun SearchScreen(
 
     LaunchedEffect(Unit) { focusRequester.requestFocus() }
 
-    Scaffold(
+    FloatingScaffold(
         topBar = {
-            TopAppBar(
-                title = {
-                    TextField(
-                        value = query,
-                        onValueChange = viewModel::onQueryChange,
-                        placeholder = { Text("搜索备忘和待办，可输拼音") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(onSearch = { viewModel.commitQuery() }),
-                        colors = TextFieldDefaults.colors(
-                            focusedContainerColor = Color.Transparent,
-                            unfocusedContainerColor = Color.Transparent,
-                            focusedIndicatorColor = Color.Transparent,
-                            unfocusedIndicatorColor = Color.Transparent
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .focusRequester(focusRequester)
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回")
-                    }
-                },
-                actions = {
-                    if (query.isNotEmpty()) {
+            Column {
+                FloatingTopBar(
+                    searchField = true,
+                    title = {
+                        TextField(
+                            value = query,
+                            onValueChange = viewModel::onQueryChange,
+                            placeholder = { Text("搜索备忘和待办，可输拼音") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(onSearch = { viewModel.commitQuery() }),
+                            colors = TextFieldDefaults.colors(
+                                focusedContainerColor = Color.Transparent,
+                                unfocusedContainerColor = Color.Transparent,
+                                focusedIndicatorColor = Color.Transparent,
+                                unfocusedIndicatorColor = Color.Transparent
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .focusRequester(focusRequester)
+                        )
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = onBack) {
+                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回")
+                        }
+                    },
+                    actions = if (query.isEmpty()) null else ({
                         IconButton(onClick = { viewModel.onQueryChange("") }) {
                             Icon(Icons.Outlined.Close, contentDescription = "清除")
                         }
-                    }
-                },
-                colors = appTopBarColors()
-            )
-        }
-    ) { padding ->
-        Column(modifier = Modifier.fillMaxSize().padding(padding)) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                FilterChip(
-                    selected = filter == SearchFilter.ALL,
-                    onClick = { viewModel.onFilterChange(SearchFilter.ALL) },
-                    label = { Text("全部") }
+                    }),
+                    colors = appTopBarColors()
                 )
-                FilterChip(
-                    selected = filter == SearchFilter.NOTES,
-                    onClick = { viewModel.onFilterChange(SearchFilter.NOTES) },
-                    label = { Text("备忘") }
-                )
-                FilterChip(
-                    selected = filter == SearchFilter.TODOS,
-                    onClick = { viewModel.onFilterChange(SearchFilter.TODOS) },
-                    label = { Text("待办") }
-                )
-            }
-
-            if (tags.isNotEmpty()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    FilterChip(
-                        selected = tagFilter == null,
-                        onClick = { viewModel.onTagChange(null) },
-                        label = { Text("全部标签") }
-                    )
-                    tags.forEach { entry ->
+                FloatingBarGroup {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         FilterChip(
-                            selected = tagFilter == entry.name,
-                            onClick = {
-                                viewModel.onTagChange(if (tagFilter == entry.name) null else entry.name)
-                            },
-                            label = { Text(entry.name) }
+                            selected = filter == SearchFilter.ALL,
+                            onClick = { viewModel.onFilterChange(SearchFilter.ALL) },
+                            label = { Text("全部") }
                         )
+                        FilterChip(
+                            selected = filter == SearchFilter.NOTES,
+                            onClick = { viewModel.onFilterChange(SearchFilter.NOTES) },
+                            label = { Text("备忘") }
+                        )
+                        FilterChip(
+                            selected = filter == SearchFilter.TODOS,
+                            onClick = { viewModel.onFilterChange(SearchFilter.TODOS) },
+                            label = { Text("待办") }
+                        )
+                    }
+
+                    if (tags.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .padding(horizontal = 16.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            FilterChip(
+                                selected = tagFilter == null,
+                                onClick = { viewModel.onTagChange(null) },
+                                label = { Text("全部标签") }
+                            )
+                            tags.forEach { entry ->
+                                FilterChip(
+                                    selected = tagFilter == entry.name,
+                                    onClick = {
+                                        viewModel.onTagChange(if (tagFilter == entry.name) null else entry.name)
+                                    },
+                                    label = { Text(entry.name) }
+                                )
+                            }
+                        }
                     }
                 }
             }
+        }
+    ) { padding ->
+        Column(modifier = Modifier.fillMaxSize()) {
 
             when {
                 query.isBlank() -> {
                     if (history.isEmpty()) {
-                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Box(modifier = Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
                             EmptyState(
                                 icon = Icons.Outlined.Search,
                                 title = "搜索标题和正文",
@@ -185,13 +188,15 @@ fun SearchScreen(
                             )
                         }
                     } else {
-                        SectionHeader(
-                            title = "搜索历史",
-                            action = {
-                                TextButton(onClick = viewModel::clearHistory) { Text("清空") }
+                        LazyColumn(contentPadding = padding) {
+                            item {
+                                SectionHeader(
+                                    title = "搜索历史",
+                                    action = {
+                                        TextButton(onClick = viewModel::clearHistory) { Text("清空") }
+                                    }
+                                )
                             }
-                        )
-                        LazyColumn {
                             items(history) { term ->
                                 Row(
                                     modifier = Modifier
@@ -222,7 +227,7 @@ fun SearchScreen(
                 !hitsAreCurrent -> Unit
 
                 results.isEmpty -> {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Box(modifier = Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
                         EmptyState(icon = Icons.Outlined.Search, title = "没有找到「$query」")
                     }
                 }
@@ -230,7 +235,7 @@ fun SearchScreen(
                 else -> {
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(bottom = 32.dp)
+                        contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = 32.dp)
                     ) {
                         if (results.notes.isNotEmpty()) {
                             item { SectionHeader(title = "备忘 · ${results.notes.size}") }

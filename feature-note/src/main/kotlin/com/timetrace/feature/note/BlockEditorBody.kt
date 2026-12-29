@@ -117,6 +117,7 @@ internal fun BlockEditorBody(
     }
     val colors = MaterialTheme.colorScheme
     val line = with(LocalDensity.current) { style.lineHeight.toDp() }
+    val feedback = com.timetrace.core.ui.components.rememberAppHaptics()
     BoundaryInput(::boundaryDelete) {
         doc.blocks.forEachIndexed { index, block ->
             key(block.id) {
@@ -139,6 +140,7 @@ internal fun BlockEditorBody(
                             Modifier.width(32.dp).height(line).focusProperties { canFocus = false }
                                 .toggleable(checked, enabled = !readOnly, role = Role.Checkbox) {
                                     history.transform { toggleCheck(index) }
+                                    if (it) feedback.tick()
                                     onChange(false, false)
                                 },
                             contentAlignment = Alignment.CenterStart

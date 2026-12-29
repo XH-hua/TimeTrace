@@ -73,6 +73,12 @@ data class VaultMeta(
     val wrappedKeyRecovery: String
 )
 
+/** The backup path has no access to session keys or device biometric credentials. */
+interface BackupVault {
+    suspend fun exportMeta(): VaultMeta?
+    suspend fun replaceFromBackup(meta: VaultMeta?)
+}
+
 /**
  * The vault state machine: where the vault key lives, when it is in memory, and how it is wrapped.
  *
@@ -93,10 +99,9 @@ class VaultRepository(
      * next to their salt, so this only affects setup/reset/change. Tests construct with 1000.
      */
     private val iterations: Int = VaultCrypto.ITERATIONS,
-    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-) {
-
-    private val store = context.applicationContext.vaultDataStore
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+    private val store: DataStore<Preferences> = context.applicationContext.vaultDataStore
+) : BackupVault {
 
     private val _state = MutableStateFlow(VaultState(VaultStatus.NotConfigured))
 
@@ -136,7 +141,7 @@ class VaultRepository(
         // The first read is asynchronous, so `state` starts at NotConfigured and settles on the
         // real value a moment later. Nothing accepts a passphrase before that read anyway:
         // setup() re-reads DataStore and unlock() fails on missing metadata.
-        scope.launch { hydrate() }
+        scope.launch { mutex.withLock { hydrate() } }
     }
 
     // ---- configuration ---------------------------------------------------------------
@@ -245,48 +250,31 @@ class VaultRepository(
 
     // ---- backup / import -------------------------------------------------------------
 
-    /**
-     * The wrapped parameters a backup needs. Suspends on DataStore only.
-     *
-     * Returns null when the vault was never configured, and also when configured metadata is
-     * incomplete — a configured vault always has both wrappings, so a partial read means the file
-     * was tampered with and there is nothing safe to export.
-     */
-    suspend fun exportMeta(): VaultMeta? {
-        val prefs = readPrefs() ?: return null
-        if (!isConfigured(prefs)) return null
+    /** Refuse an unreadable store. Only a genuinely unconfigured vault has no metadata. */
+    override suspend fun exportMeta(): VaultMeta? {
+        val prefs = store.data.first()
+        if (!isConfigured(prefs)) {
+            check(prefs[KEY_WRAPPED_KEY] == null && prefs[KEY_WRAPPED_RECOVERY] == null &&
+                prefs[KEY_SALT] == null && prefs[KEY_RECOVERY_SALT] == null) { "隐私密钥信息不完整" }
+            return null
+        }
         return VaultMeta(
-            iterations = prefs[KEY_ITERATIONS] ?: return null,
-            saltB64 = prefs[KEY_SALT] ?: return null,
-            wrappedKey = prefs[KEY_WRAPPED_KEY] ?: return null,
-            recoveryIterations = prefs[KEY_RECOVERY_ITERATIONS] ?: return null,
-            recoverySaltB64 = prefs[KEY_RECOVERY_SALT] ?: return null,
-            wrappedKeyRecovery = prefs[KEY_WRAPPED_RECOVERY] ?: return null
+            iterations = prefs[KEY_ITERATIONS] ?: error("隐私密钥信息不完整"),
+            saltB64 = prefs[KEY_SALT] ?: error("隐私密钥信息不完整"),
+            wrappedKey = prefs[KEY_WRAPPED_KEY] ?: error("隐私密钥信息不完整"),
+            recoveryIterations = prefs[KEY_RECOVERY_ITERATIONS] ?: error("隐私密钥信息不完整"),
+            recoverySaltB64 = prefs[KEY_RECOVERY_SALT] ?: error("隐私密钥信息不完整"),
+            wrappedKeyRecovery = prefs[KEY_WRAPPED_RECOVERY] ?: error("隐私密钥信息不完整")
         )
     }
 
-    /**
-     * Replaces the local vault with the wrappings from a backup and leaves it [VaultStatus.Locked]
-     * — the next unlock must use the passphrase the backup was made with. Deliberately does not
-     * verify any passphrase: the importer has none to give, and a wrong backup simply fails to
-     * unlock later rather than corrupting anything.
-     *
-     * The local biometric wrapping is dropped: it was produced by this device's Keystore key over
-     * a *different* vault key, and keeping it would make fingerprint unlock produce a key that
-     * decrypts nothing.
-     */
-    suspend fun adoptFromBackup(meta: VaultMeta): Boolean {
-        return mutex.withLock {
-            if (meta.iterations <= 0 || meta.recoveryIterations <= 0) return@withLock false
-            if (meta.wrappedKey.isBlank() || meta.wrappedKeyRecovery.isBlank()) return@withLock false
-            if (unb64(meta.saltB64) == null || unb64(meta.recoverySaltB64) == null) return@withLock false
-
-            // The old session belongs to the vault being replaced; do not keep it alive.
-            lockEpoch.incrementAndGet()
-            clearSession()
-
-            val persisted = runCatching {
-                store.edit { prefs ->
+    /** One atomic DataStore edit. Only forget the device wrapping after a successful edit. */
+    override suspend fun replaceFromBackup(meta: VaultMeta?) {
+        mutex.withLock {
+            lock()
+            store.edit { prefs ->
+                prefs.clear()
+                if (meta != null) {
                     prefs[KEY_SALT] = meta.saltB64
                     prefs[KEY_ITERATIONS] = meta.iterations
                     prefs[KEY_WRAPPED_KEY] = meta.wrappedKey
@@ -295,29 +283,13 @@ class VaultRepository(
                     prefs[KEY_WRAPPED_RECOVERY] = meta.wrappedKeyRecovery
                     prefs[KEY_CREATED_AT] = System.currentTimeMillis()
                     prefs[KEY_LAST_PASSPHRASE_UNLOCK] = 0L
-                    prefs.remove(KEY_BIOMETRIC_WRAPPED)
-                    prefs.remove(KEY_BIOMETRIC_IV)
                 }
-            }.isSuccess
+            }
             lastPassphraseUseAt = 0L
-
             biometricIvB64 = null
             runCatching { keystore().deleteEntry(BIOMETRIC_ALIAS) }
-
-            _state.update {
-                it.copy(
-                    // If the write failed the local vault is unchanged; reflect whatever is
-                    // actually on disk rather than claiming the import landed.
-                    status = if (persisted || it.status != VaultStatus.NotConfigured) {
-                        VaultStatus.Locked
-                    } else {
-                        VaultStatus.NotConfigured
-                    },
-                    biometricEnabled = false,
-                    passphraseRequired = true
-                )
-            }
-            persisted
+            _state.value = if (meta == null) VaultState(VaultStatus.NotConfigured)
+                else VaultState(VaultStatus.Locked, passphraseRequired = true)
         }
     }
 
@@ -381,27 +353,6 @@ class VaultRepository(
     }
 
     /**
-     * Wraps the session key with a Keystore key that requires user authentication, enabling the
-     * fingerprint path. Returns false whenever the Keystore refuses the operation.
-     *
-     * Note for the UI: a key created with `setUserAuthenticationRequired(true)` cannot perform
-     * `doFinal` without an authenticated session, so this direct attempt normally fails unless it
-     * happens right after authentication. The intended path is [biometricEnrollmentCipher] +
-     * `BiometricPrompt.CryptoObject` + [completeBiometricEnrollment].
-     */
-    suspend fun enableBiometric(): Boolean {
-        return mutex.withLock {
-            val vaultKey = sessionKey ?: return@withLock false
-            runCatching {
-                val cipher = Cipher.getInstance(TRANSFORMATION)
-                cipher.init(Cipher.ENCRYPT_MODE, biometricKey())
-                storeBiometricWrapping(cipher, vaultKey)
-                true
-            }.getOrDefault(false)
-        }
-    }
-
-    /**
      * An ENCRYPT_MODE cipher for enrollment. Hand it to `BiometricPrompt.CryptoObject`; after the
      * prompt succeeds, call [completeBiometricEnrollment] with the same cipher instance.
      *
@@ -458,7 +409,25 @@ class VaultRepository(
         return cipher
     }
 
-    /** Completes a `BiometricPrompt` unlock with the cipher returned by [biometricCipher]. */
+    /** Single-use conversion. The cipher must come from a successful biometric callback. */
+    internal suspend fun <T> once(password: CharArray, cipher: Cipher?, action: suspend (ByteArray) -> T): T =
+        mutex.withLock {
+            // Conversion must also close a still-active session from a previous visit.
+            lock()
+            val epoch = lockEpoch.get()
+            val prefs = requireNotNull(readPrefs())
+            val key = if (cipher == null) unwrapVault(prefs, password)
+            else {
+                check(!_state.value.passphraseRequired)
+                cipher.updateAAD(AAD_BIOMETRIC_BYTES)
+                cipher.doFinal(requireNotNull(unb64(prefs[KEY_BIOMETRIC_WRAPPED])))
+            } ?: error("口令错误")
+            try {
+                check(epoch == lockEpoch.get() && key.size == VaultCrypto.KEY_BYTES)
+                action(key)
+            } finally { VaultCrypto.wipe(key) }
+        }
+
     suspend fun unlockWithBiometric(cipher: Cipher): Boolean {
         return mutex.withLock {
             if (_state.value.passphraseRequired) return@withLock false

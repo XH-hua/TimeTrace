@@ -6,6 +6,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -53,7 +54,7 @@ fun HeatmapSection(
         SectionTitle("热力图")
 
         // Metric switch -------------------------------------------------------
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth().padding(horizontal = StatsSpacing.inset),
             horizontalArrangement = Arrangement.spacedBy(StatsSpacing.gap)
         ) {
@@ -69,7 +70,7 @@ fun HeatmapSection(
         Spacer(Modifier.height(6.dp))
 
         // Range switch + period navigation -----------------------------------
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth().padding(horizontal = StatsSpacing.inset),
             horizontalArrangement = Arrangement.spacedBy(StatsSpacing.gap)
         ) {

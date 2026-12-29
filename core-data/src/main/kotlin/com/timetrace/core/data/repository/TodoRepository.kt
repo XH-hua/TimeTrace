@@ -5,7 +5,6 @@ import com.timetrace.core.data.local.dao.TodoDao
 import com.timetrace.core.data.local.entity.toDomain
 import com.timetrace.core.data.local.entity.toEntity
 import com.timetrace.core.data.local.relation.TodoWithTags
-import com.timetrace.core.data.model.Note
 import com.timetrace.core.data.model.Priority
 import com.timetrace.core.data.model.RepeatRule
 import com.timetrace.core.data.model.Todo
@@ -128,10 +127,6 @@ class TodoRepository(
         syncAlarm(todo)
         return todo.id
     }
-
-    /** 备忘录 → 待办：carries the title and the body over as the task note. */
-    suspend fun createFromNote(note: Note, date: Long = TimeUtils.today()): String =
-        create(title = note.displayTitle, date = date, note = note.content)
 
     suspend fun save(todo: Todo) {
         val updated = todo.copy(updatedAt = System.currentTimeMillis())

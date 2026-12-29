@@ -28,6 +28,22 @@ object CloudFiles {
     const val MANIFEST_FORMAT = "timetrace-manifest"
     const val VERSION = 1
 
+    /** Preserve unrelated fields from other versions during single-note withdrawal. */
+    fun encodeRow(row: JsonValue.Obj): String {
+        fun render(value: JsonValue): String = when (value) {
+            is JsonValue.Obj -> value.fields.entries.joinToString(",", "{", "}") {
+                jsonString(it.key) + ":" + render(it.value)
+            }
+            is JsonValue.Arr -> value.items.joinToString(",", "[", "]") { render(it) }
+            is JsonValue.Str -> jsonString(value.value)
+            is JsonValue.Num -> if (value.value == value.value.toLong().toDouble())
+                value.value.toLong().toString() else value.value.toString()
+            is JsonValue.Bool -> value.value.toString()
+            JsonValue.Null -> "null"
+        }
+        return render(row)
+    }
+
     /** Envelope around one kind's rows. */
     fun encode(kind: String, rows: List<String>, generatedAt: Long): String =
         "{\"format\": " + jsonString(FORMAT) +
@@ -52,6 +68,9 @@ object CloudFiles {
         val ids = HashSet<String>()
         return rows.items.map { element ->
             val row = element.objOrNull() ?: throw JsonParseException("云端文件里有非对象元素")
+            if (kind == "notes" && "isPrivate" in row.fields && row.fields["isPrivate"] !is JsonValue.Bool) {
+                throw JsonParseException("云端备忘隐私标志无效")
+            }
             val id = row.str("id")
             if (id.isNullOrBlank() || !ids.add(id)) {
                 throw JsonParseException("云端文件记录 ID 缺失或重复")

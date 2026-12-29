@@ -12,6 +12,14 @@ import com.timetrace.core.data.repository.TagRepository
 import com.timetrace.core.data.repository.TodoRepository
 import com.timetrace.core.data.settings.SettingsRepository
 import com.timetrace.feature.sync.SyncRepository
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import com.timetrace.core.data.security.VaultRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.runBlocking
+
 
 /**
  * Real repositories over an in-memory database.
@@ -30,22 +38,27 @@ class TestGraph {
             .allowMainThreadQueries()
             .build()
 
-    val settings = SettingsRepository(context)
+    val snapshotDirectory = java.nio.file.Files.createTempDirectory(
+        context.noBackupFilesDir.toPath(), "synthetic-restore-"
+    ).toFile()
+    private val job = SupervisorJob()
+    private val scope = CoroutineScope(Dispatchers.IO + job)
+    private fun preferences(name: String) = PreferenceDataStoreFactory.create(scope = scope) {
+        snapshotDirectory.resolve("$name.preferences_pb")
+    }
+    val settings = SettingsRepository(context, preferences("settings"))
+    val vault by lazy { VaultRepository(context, 1_000, scope, preferences("vault")) }
     val tags = TagRepository(database.tagDao())
     val notes = NoteRepository(database.noteDao(), database.tagDao())
     val todos = TodoRepository(database.todoDao())
-    val backup = BackupExporter(
-        database.noteDao(),
-        database.todoDao(),
-        database.focusDao(),
-        database.tagDao(),
-        database.folderDao()
-    )
+    val backup = BackupExporter(database)
     val folders = FolderRepository(database.folderDao(), database.noteDao())
-    val restore = BackupImporter(database)
+    val restore = BackupImporter(database, snapshotDirectory)
     val sync = SyncRepository(settings, database)
 
     fun close() {
+        runBlocking { job.cancelAndJoin() }
         database.close()
+        snapshotDirectory.deleteRecursively()
     }
 }

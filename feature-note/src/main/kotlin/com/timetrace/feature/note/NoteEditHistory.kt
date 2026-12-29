@@ -37,6 +37,15 @@ internal class NoteEditHistory(
     var canRedo by mutableStateOf(false)
         private set
 
+    fun clear() {
+        fields = Fields(TextFieldValue(), "")
+        undo.clear()
+        redo.clear()
+        compositionStart = null
+        group = null
+        refreshActions()
+    }
+
     fun breakGroup() {
         group = null
     }

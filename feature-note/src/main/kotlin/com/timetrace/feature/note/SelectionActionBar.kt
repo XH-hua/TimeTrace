@@ -7,7 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -48,7 +48,7 @@ fun SelectionActionBar(
     val liquid = LocalVisualSpec.current.style == VisualStyle.LIQUID_GLASS && backdrop != null
     val frame = Modifier
         .fillMaxWidth()
-        .height(64.dp)
+        .heightIn(min = 64.dp)
         .clip(shape)
         .border(1.dp, accent.copy(alpha = 0.38f), shape)
     Box(
@@ -76,7 +76,7 @@ fun SelectionActionBar(
                     else -> accent
                 }
                 Column(
-                    modifier = Modifier.weight(1f).height(64.dp)
+                    modifier = Modifier.weight(1f).heightIn(min = 64.dp)
                         .clickable(enabled = action.enabled, role = Role.Button, onClick = action.onClick)
                         .padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,

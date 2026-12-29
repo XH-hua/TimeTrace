@@ -1,5 +1,7 @@
 package com.timetrace.feature.note
 
+import androidx.activity.compose.BackHandler
+import com.timetrace.core.ui.components.FloatingTopBar
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.BorderStroke
@@ -53,8 +55,6 @@ import com.timetrace.core.ui.theme.LocalThemeAccent
 import com.timetrace.core.ui.theme.LocalVisualSpec
 import com.timetrace.core.ui.theme.VisualStyle
 import com.timetrace.core.ui.components.AccentAssistChip
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import com.timetrace.core.ui.components.AccentFilterChip as FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -67,14 +67,12 @@ import androidx.compose.material3.SnackbarHostState
 import com.timetrace.core.ui.components.AppSnackbarHost
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -88,9 +86,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.timetrace.core.data.model.Note
 import com.timetrace.core.data.model.NoteSort
 import com.timetrace.core.data.repository.NoteRepository
-import com.timetrace.core.data.repository.PrivateNoteRepository
-import com.timetrace.core.data.repository.TodoRepository
-import com.timetrace.core.data.security.VaultRepository
 import com.timetrace.core.data.settings.NoteLayout
 import com.timetrace.core.data.settings.NoteListTime
 import com.timetrace.core.data.settings.SettingsRepository
@@ -111,18 +106,14 @@ import com.timetrace.core.ui.theme.contentTopPadding
 import com.timetrace.core.ui.theme.rememberBackdropState
 import com.timetrace.core.ui.theme.rememberTopChrome
 import com.timetrace.core.ui.util.rememberViewModel
-import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun NoteListScreen(
     noteRepository: NoteRepository,
-    todoRepository: TodoRepository,
     settingsRepository: SettingsRepository,
     folderRepository: FolderRepository,
-    /** 隐私备忘录 vault state; a memo can only be made private while it is unlocked. */
-    vault: VaultRepository,
-    privateNoteRepository: PrivateNoteRepository,
+    onConvert: (String) -> Unit,
     /** 坚果云 backlog for the sync line in the top chrome; see SyncStatusRepository. */
     syncStatusRepository: SyncStatusRepository,
     /**
@@ -144,8 +135,6 @@ fun NoteListScreen(
             noteRepository,
             settingsRepository,
             folderRepository,
-            privateNoteRepository,
-            vault,
             syncStatusRepository
         )
     }
@@ -172,11 +161,11 @@ fun NoteListScreen(
         if (listTime == NoteListTime.CREATED) note.createdAt else note.updatedAt
 
     val snackbarHostState = remember { SnackbarHostState() }
-    val scope = rememberCoroutineScope()
     var selectedNoteIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     val selectionMode = selectedNoteIds.isNotEmpty()
     val selectedNotes = notes.filter { it.id in selectedNoteIds }
     var movingNote by remember { mutableStateOf<Note?>(null) }
+    var movingSelection by remember { mutableStateOf<Set<String>>(emptySet()) }
     var pendingDelete by remember { mutableStateOf<Note?>(null) }
     var confirmSelectionDelete by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<Note?>(null) }
@@ -204,6 +193,7 @@ fun NoteListScreen(
     val statusBarInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val chrome = rememberTopChrome(seedHeight = statusBarInset + 112.dp)
 
+    BackHandler(enabled = selectionMode) { selectedNoteIds = emptySet() }
     LaunchedEffect(selectionMode) { onSelectionModeChange(selectionMode) }
     LaunchedEffect(notes) {
         val visibleIds = notes.mapTo(mutableSetOf()) { it.id }
@@ -304,10 +294,11 @@ fun NoteListScreen(
             }
         },
         snackbarHost = { AppSnackbarHost(snackbarHostState) }
-    ) { _ ->
+    ) { insets ->
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .padding(insets)
                 .nestedScroll(pull.connection)
         ) {
             // Everything that scrolls is recorded inside FrostedTopChrome, and the chrome
@@ -318,7 +309,7 @@ fun NoteListScreen(
                 backdrop = screenBackdrop,
                 forceRecording = liquidFab,
                 bar = {
-                    TopAppBar(
+                    FloatingTopBar(
                         title = { Text("备忘录") },
                         colors = TopAppBarDefaults.topAppBarColors(
                             containerColor = chrome.barContainerColor()
@@ -335,7 +326,7 @@ fun NoteListScreen(
                                                 selectedNoteIds = emptySet()
                                             },
                                             NoteMenuItem("设为私密", Icons.Outlined.Lock) {
-                                                viewModel.makePrivate(note.id)
+                                                onConvert(note.id)
                                                 selectedNoteIds = emptySet()
                                             },
                                             NoteMenuItem(
@@ -347,13 +338,6 @@ fun NoteListScreen(
                                             },
                                             NoteMenuItem("移动到文件夹", Icons.Outlined.Folder) {
                                                 movingNote = note
-                                                selectedNoteIds = emptySet()
-                                            },
-                                            NoteMenuItem("转为待办", Icons.Outlined.Add) {
-                                                scope.launch {
-                                                    todoRepository.createFromNote(note)
-                                                    snackbarHostState.showSnackbar("已转为今日待办")
-                                                }
                                                 selectedNoteIds = emptySet()
                                             },
                                             NoteMenuItem("移入回收站", Icons.Outlined.Delete, destructive = true) {
@@ -388,31 +372,33 @@ fun NoteListScreen(
                     // opening it pushes the chips (and the list inset) down instead of
                     // covering them. Compose the row only while it is open so a collapsed
                     // drawer has no clickable or semantic node.
-                    if (syncStatus.configured && shelfHeight > 0.dp) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(shelfHeight)
-                                .clipToBounds()
-                        ) {
-                            SyncStatusRow(
-                                status = syncStatus,
-                                syncing = syncing,
-                                onSync = { viewModel.syncNow(onSyncNow) },
-                                // The drawer Box is shorter than the row while it opens.
-                                // Keep the row at its real height and let the Box clip it,
-                                // so the text is revealed from the top instead of being
-                                // squashed into a fraction of its height.
-                                modifier = Modifier.requiredHeight(SyncStatusRowHeight)
-                            )
+                    com.timetrace.core.ui.components.FloatingBarGroup {
+                        if (syncStatus.configured && shelfHeight > 0.dp) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(shelfHeight)
+                                    .clipToBounds()
+                            ) {
+                                SyncStatusRow(
+                                    status = syncStatus,
+                                    syncing = syncing,
+                                    onSync = { viewModel.syncNow(onSyncNow) },
+                                    // The drawer Box is shorter than the row while it opens.
+                                    // Keep the row at its real height and let the Box clip it,
+                                    // so the text is revealed from the top instead of being
+                                    // squashed into a fraction of its height.
+                                    modifier = Modifier.requiredHeight(SyncStatusRowHeight)
+                                )
+                            }
                         }
+                        FolderChipRow(
+                            folders = folders,
+                            filter = folderFilter,
+                            onSelect = viewModel::setFolderFilter,
+                            onCreate = { folderPrompt = FolderPrompt.Create }
+                        )
                     }
-                    FolderChipRow(
-                        folders = folders,
-                        filter = folderFilter,
-                        onSelect = viewModel::setFolderFilter,
-                        onCreate = { folderPrompt = FolderPrompt.Create }
-                    )
                 }
             ) {
                 Box(
@@ -613,13 +599,16 @@ fun NoteListScreen(
                             viewModel.setPinned(selectedNoteIds, shouldPin)
                             selectedNoteIds = emptySet()
                         },
-                        SelectionAction("删除", Icons.Outlined.Delete, destructive = true) { confirmSelectionDelete = true },
+                        SelectionAction("移动", Icons.Outlined.Folder) {
+                            movingSelection = selectedNoteIds
+                        },
                         SelectionAction("重命名", Icons.Outlined.Edit, enabled = selectedNotes.singleOrNull()?.let { note ->
                             notePreferences?.let { note.id !in it.readOnlyNoteIds } == true
                         } == true) {
                             renameTarget = selectedNotes.singleOrNull()
                             renameText = renameTarget?.title.orEmpty()
-                        }
+                        },
+                        SelectionAction("删除", Icons.Outlined.Delete, destructive = true) { confirmSelectionDelete = true }
                     )
                 )
             }
@@ -628,8 +617,8 @@ fun NoteListScreen(
 
     if (confirmSelectionDelete) {
         ConfirmDialog(
-            title = "删除所选便签",
-            message = "您是否要删除所选的 ${selectedNotes.size} 条便签和 0 个文件夹？这些便签将移入回收站。",
+            title = "移入回收站",
+            message = "确定将所选的 ${selectedNotes.size} 条便签移入回收站吗？可以稍后恢复。",
             confirmLabel = "移入回收站",
             onConfirm = {
                 viewModel.moveToTrash(selectedNoteIds)
@@ -680,6 +669,20 @@ fun NoteListScreen(
                 movingNote = null
             },
             onDismiss = { movingNote = null }
+        )
+    }
+
+    if (movingSelection.isNotEmpty()) {
+        val currentFolder = selectedNotes.map { it.folderId }.distinct().singleOrNull()
+        FolderPickerDialog(
+            folders = folders,
+            currentFolderId = currentFolder,
+            onPick = { folderId ->
+                viewModel.setFolder(movingSelection, folderId)
+                movingSelection = emptySet()
+                selectedNoteIds = emptySet()
+            },
+            onDismiss = { movingSelection = emptySet() }
         )
     }
 

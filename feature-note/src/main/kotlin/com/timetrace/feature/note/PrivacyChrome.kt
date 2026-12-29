@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -15,11 +16,11 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.timetrace.core.ui.theme.BackdropState
-import com.timetrace.core.ui.theme.KyantGlassRole
-import com.timetrace.core.ui.theme.KyantGlassSurface
+import com.timetrace.core.ui.components.FloatingScaffold
 import com.timetrace.core.ui.theme.LocalVisualSpec
 import com.timetrace.core.ui.theme.VisualStyle
 import com.timetrace.core.ui.theme.backdropSource
+import com.timetrace.core.ui.theme.decoratePage
 import com.timetrace.core.ui.theme.tierPaper
 
 @Composable
@@ -34,6 +35,11 @@ internal fun PrivacyScaffold(
     val colors = MaterialTheme.colorScheme
     val style = LocalVisualSpec.current.style
     val shape = RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp)
+    if (style == VisualStyle.LIQUID_GLASS) {
+        FloatingScaffold(topBar, snackbarHost, floatingActionButton,
+            existingSource = backdrop, paperOnly = true, content = content)
+        return
+    }
     Box(Modifier.fillMaxSize()) {
         // The secure content is a sibling of the source. Only theme paper is sampled.
         if (unlocked) Box(Modifier.fillMaxSize().backdropSource(backdrop).tierPaper())
@@ -42,9 +48,6 @@ internal fun PrivacyScaffold(
             topBar = {
                 Box(Modifier.fillMaxWidth()) {
                     if (unlocked) when (style) {
-                        VisualStyle.LIQUID_GLASS -> KyantGlassSurface(
-                            backdrop, shape, KyantGlassRole.TOP_CHROME, Modifier.matchParentSize()
-                        )
                         VisualStyle.GLASS -> Box(
                             Modifier.matchParentSize().clip(shape).background(
                                 Brush.verticalGradient(listOf(colors.surfaceContainerHigh, colors.surfaceContainerLow))
@@ -58,7 +61,9 @@ internal fun PrivacyScaffold(
             },
             snackbarHost = snackbarHost,
             floatingActionButton = floatingActionButton,
-            content = content
+            content = { insets ->
+                Box(Modifier.fillMaxSize().padding(insets).decoratePage()) { content(PaddingValues(0.dp)) }
+            }
         )
     }
 }

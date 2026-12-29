@@ -1,6 +1,7 @@
 package com.timetrace.feature.note
 
 
+import com.timetrace.core.ui.components.FloatingCapsule as NoteEditorCapsule
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.os.PersistableBundle
@@ -23,9 +24,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -56,6 +59,7 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -80,6 +84,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
@@ -100,8 +105,6 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.hideFromAccessibility
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
@@ -118,7 +121,6 @@ import com.timetrace.core.data.model.NoteColor
 import com.timetrace.core.data.repository.FolderRepository
 import com.timetrace.core.data.repository.NoteRepository
 import com.timetrace.core.data.repository.TagRepository
-import com.timetrace.core.data.repository.TodoRepository
 import com.timetrace.core.data.settings.AppSettings
 import com.timetrace.core.data.settings.NoteDateDisplay
 import com.timetrace.core.data.settings.SettingsRepository
@@ -131,7 +133,9 @@ import com.timetrace.core.ui.theme.LocalVisualSpec
 import com.timetrace.core.ui.theme.NoteColorMarks
 import com.timetrace.core.ui.theme.VisualStyle
 import com.timetrace.core.ui.theme.backdropSource
+import com.timetrace.core.ui.theme.decoratePage
 import com.timetrace.core.ui.theme.rememberBackdropState
+import com.timetrace.core.ui.theme.tierPaper
 import com.timetrace.core.ui.util.rememberViewModel
 import java.io.IOException
 import kotlin.math.roundToInt
@@ -142,7 +146,6 @@ import kotlinx.coroutines.launch
 @Composable
 fun NoteEditorScreen(
     noteRepository: NoteRepository,
-    todoRepository: TodoRepository,
     tagRepository: TagRepository,
     folderRepository: FolderRepository,
     settingsRepository: SettingsRepository,
@@ -150,12 +153,11 @@ fun NoteEditorScreen(
     initialFolderId: String? = null,
     searchBodyOffset: Int? = null,
     onBack: () -> Unit,
-    onTodoCreated: (String) -> Unit
+    onConvert: ((String, () -> Unit) -> Unit)? = null,
 ) {
     val viewModel = rememberViewModel(key = noteId ?: "new-note") {
         NoteEditorViewModel(
             noteRepository,
-            todoRepository,
             tagRepository,
             folderRepository,
             noteId,
@@ -163,7 +165,7 @@ fun NoteEditorScreen(
         )
     }
     val ready by viewModel.ready.collectAsStateWithLifecycle()
-    EditorCore(viewModel, settingsRepository, ready, onBack, searchBodyOffset, onTodoCreated)
+    EditorCore(viewModel, settingsRepository, ready, onBack, searchBodyOffset, onConvert)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -174,7 +176,7 @@ internal fun EditorCore(
     ready: Boolean,
     onBack: () -> Unit,
     searchBodyOffset: Int? = null,
-    onTodoCreated: (String) -> Unit = {}
+    onConvert: ((String, () -> Unit) -> Unit)? = null,
 ) {
     val publicEditor = viewModel as? NoteEditorViewModel
     val privateEditor = viewModel as? PrivateEditorViewModel
@@ -447,7 +449,7 @@ internal fun EditorCore(
     val hideChrome = mayHideChrome && reader.hidden
     suspend fun saveReadingPosition() {
         val id = noteId ?: return
-        if (!restoredPosition || readingChange == savedChange) return
+        if (publicEditor?.converted == true || !restoredPosition || readingChange == savedChange) return
         val change = readingChange
         val position = if (longEnough && scroll.value > 0 && hasGeometry && layoutMatches) {
             val visibleTop = viewportTop + if (hideChrome) 0f else topBarHeight
@@ -483,8 +485,13 @@ internal fun EditorCore(
     val stopOwner = if (privateEditor != null) findActivity(context) as? androidx.lifecycle.LifecycleOwner else null
     LifecycleEventEffect(Lifecycle.Event.ON_STOP, lifecycleOwner = stopOwner ?: owner) {
         finishInput()
-        viewModel.flush()
-        scope.launch { saveReadingPosition() }
+        if (privateEditor != null) {
+            privateEditor.onStop()
+            history.clear()
+        } else {
+            viewModel.flush()
+            scope.launch { saveReadingPosition() }
+        }
     }
 
     val motion = LocalMotion.current
@@ -524,10 +531,15 @@ internal fun EditorCore(
         NoteMenuItem(if (isArchived) "取消归档" else "归档", if (isArchived) Icons.Outlined.Unarchive else Icons.Outlined.Archive) {
             viewModel.setArchived(!isArchived)
         },
-        publicEditor?.let { editor ->
-            NoteMenuItem("转为待办", Icons.Outlined.Add) {
+        publicEditor?.takeIf { onConvert != null }?.let { editor ->
+            NoteMenuItem("设为私密", Icons.Outlined.Lock) {
                 finishInput()
-                editor.convertToTodo(settings.firstLineAsTitle, onTodoCreated)
+                editor.flush {
+                    onConvert?.invoke(editor.id) {
+                        editor.onConverted()
+                        history.clear()
+                    }
+                }
             }
         },
         privateEditor?.let {
@@ -540,18 +552,23 @@ internal fun EditorCore(
         LocalVisualCapabilities.current.liquidGlass
     val topBackdrop = rememberBackdropState().takeIf { liveTopGlass }
     Scaffold(
-        snackbarHost = { SnackbarHost(saveMessages, Modifier.imePadding().padding(bottom = toolbarSpace)) }
-    ) { padding ->
-        Box(
-            Modifier.fillMaxSize().padding(padding).onGloballyPositioned {
-                viewportTop = it.localToRoot(Offset.Zero).y
-            }
-        ) {
+        containerColor = Color.Transparent,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        snackbarHost = {
+            SnackbarHost(saveMessages, Modifier.navigationBarsPadding().imePadding().padding(bottom = toolbarSpace))
+        }
+    ) { _ ->
+        Box(Modifier.fillMaxSize()) {
             // Only the paper and scrollable content are recorded. Glass and controls
             // are drawn as siblings above it, never inside their own source layer.
             Box(Modifier.fillMaxSize().then(
                 if (topBackdrop != null && (visibility > 0f || showKeyboardToolbar)) Modifier.backdropSource(topBackdrop) else Modifier
-            ).background(MaterialTheme.colorScheme.background)) {
+            ).tierPaper().decoratePage()) {
+                Box(
+                    Modifier.fillMaxSize()
+                        .windowInsetsPadding(ScaffoldDefaults.contentWindowInsets)
+                        .onGloballyPositioned { viewportTop = it.localToRoot(Offset.Zero).y }
+                ) {
             Column(
                 modifier = Modifier.fillMaxSize().imePadding()
                     .onSizeChanged { viewportHeight = it.height }.nestedScroll(readingScroll)
@@ -665,16 +682,15 @@ internal fun EditorCore(
                 }
             }
 
-            // 设置 · 编辑页显示日期. Sits under the title so the metadata reads as part of
-            // the note rather than as chrome.
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = noteDateLabel(settings.noteDateDisplay, createdAt, updatedAt),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            Spacer(Modifier.height(12.dp))
+            if (settings.noteDateDisplay != NoteDateDisplay.NONE) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = noteDateLabel(settings.noteDateDisplay, createdAt, updatedAt),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(12.dp))
+            }
 
             Column(Modifier.fillMaxWidth().onSizeChanged { naturalBodyPx = it.height }
                 .onGloballyPositioned { bodyTopInContent = it.localToRoot(Offset.Zero).y + scroll.value }) {
@@ -707,17 +723,16 @@ internal fun EditorCore(
                     bodyChanged(true, true)
                 })
             }
+                }
             }
             // A transparent layout row only: it has no painted plate, divider, or
             // pointer handler. The gaps pass touch through to the scrolled page.
-            if (visibility > 0f) Row(
-                modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth()
-                    .then(chromeSemantics).graphicsLayer {
-                        alpha = visibility
-                        translationY = -(1f - visibility) * travel
-                    }.padding(horizontal = 12.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+            Box(Modifier.fillMaxSize().windowInsetsPadding(ScaffoldDefaults.contentWindowInsets)) {
+            if (visibility > 0f) com.timetrace.core.ui.components.FloatingTopRow(
+                modifier = Modifier.align(Alignment.TopCenter).then(chromeSemantics).graphicsLayer {
+                    alpha = visibility
+                    translationY = -(1f - visibility) * travel
+                }
             ) {
                 NoteEditorCapsule(liveBackdrop = topBackdrop) {
                     IconButton(onClick = saveAndReturn, enabled = !hideChrome) {
@@ -813,6 +828,7 @@ internal fun EditorCore(
                     onChooseFolder = { showFolderPicker = true }
                 )
             }
+            }
         }
     }
 
@@ -882,6 +898,7 @@ internal fun EditorCore(
 /** "创建于 … · 修改于 …" — which halves appear is 设置 · 编辑页显示日期. */
 private fun noteDateLabel(display: NoteDateDisplay, createdAt: Long, updatedAt: Long): String =
     when (display) {
+        NoteDateDisplay.NONE -> ""
         NoteDateDisplay.BOTH -> "创建于 " + TimeUtils.formatDateTime(createdAt) +
             " · 修改于 " + TimeUtils.formatDateTime(updatedAt)
         NoteDateDisplay.CREATED -> "创建于 " + TimeUtils.formatDateTime(createdAt)

@@ -1,5 +1,7 @@
 package com.timetrace.app
 
+import com.timetrace.core.ui.components.FloatingTopBar
+import com.timetrace.core.ui.components.FloatingScaffold
 import com.timetrace.core.ui.components.appTopBarColors
 
 import android.app.AlarmManager
@@ -26,7 +28,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -47,16 +48,12 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHostState
 import com.timetrace.core.ui.components.AppSnackbarHost
 import com.timetrace.core.ui.components.AccentSwitch as Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -72,10 +69,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
@@ -96,7 +90,6 @@ import com.timetrace.core.data.settings.NoteListTime
 import com.timetrace.core.data.settings.SettingsRepository
 import com.timetrace.core.data.settings.ThemeMode
 import com.timetrace.core.data.settings.VisualStyle
-import com.timetrace.core.data.util.TimeUtils
 import com.timetrace.core.ui.components.SectionHeader
 import com.timetrace.core.ui.components.SettingsRow
 import com.timetrace.core.ui.theme.LocalVisualSpec
@@ -123,7 +116,7 @@ import kotlinx.coroutines.withContext
 enum class SettingsSection(val route: String, val title: String) {
     ROOT("settings", "设置"),
     APPEARANCE("settings_appearance", "外观"),
-    STYLE("settings_style", "样式"),
+    STYLE("settings_style", "备忘录"),
     FOCUS("settings_focus", "专注"),
     DATA("settings_data", "数据与备份"),
     SYNC("settings_sync", "坚果云同步"),
@@ -133,15 +126,6 @@ enum class SettingsSection(val route: String, val title: String) {
 private val focusPresets = listOf(15, 25, 30, 45, 60, 90)
 private val breakPresets = listOf(3, 5, 10, 15, 20, 30)
 private val goalPresets = listOf(30, 60, 90, 120, 180, 240, 300)
-
-/** A one-line text prompt, styled like the preset pickers. */
-private data class TextPrompt(
-    val title: String,
-    val hint: String,
-    val initial: String,
-    val secret: Boolean = false,
-    val onConfirm: (String) -> Unit
-)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -166,22 +150,25 @@ fun SettingsScreen(
     // onto a coroutine instead of blocking the frame.
     val scope = rememberCoroutineScope()
     var presetDialog by remember { mutableStateOf<PresetDialog?>(null) }
-    var confirmImport by remember { mutableStateOf(false) }
-    var textPrompt by remember { mutableStateOf<TextPrompt?>(null) }
+    var preview by remember { mutableStateOf<Pair<ByteArray, com.timetrace.core.data.backup.ImportSummary>?>(null) }
+    var snapshotSize by remember { mutableStateOf(backupImporter.snapshotSize) }
+    var rollback by remember { mutableStateOf(false) }
+    var clearing by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
 
     // SAF picker: no storage permission needed and the user decides where the file goes.
     val exportLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("application/json")
+        ActivityResultContracts.CreateDocument("application/zip")
     ) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
             val message = runCatching {
                 withContext(Dispatchers.IO) {
-                    val json = backupExporter.exportJson(appVersion)
+                    val zip = backupExporter.exportZip(appVersion)
                     context.contentResolver.openOutputStream(uri)?.use { out ->
-                        out.write(json.toByteArray(Charsets.UTF_8))
+                        out.write(zip)
                     } ?: error("无法写入所选位置")
                 }
                 settingsRepository.setLastBackupExportAt(System.currentTimeMillis())
@@ -198,26 +185,20 @@ fun SettingsScreen(
     ) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
-            val message = runCatching {
-                val summary = withContext(Dispatchers.IO) {
-                    val text = context.contentResolver.openInputStream(uri)?.use { input ->
-                        input.readBytes().toString(Charsets.UTF_8)
-                    } ?: error("无法读取所选文件")
-                    backupImporter.import(text)
+            runCatching {
+                preview = withContext(Dispatchers.IO) {
+                    val bytes = context.contentResolver.openInputStream(uri)?.use {
+                        com.timetrace.core.data.backup.BackupArchive.read(it)
+                    } ?: error("无法读取文件")
+                    bytes to backupImporter.preview(bytes)
                 }
-                AppMessage("已恢复 " + summary.notes + " 条备忘" +
-                    (if (summary.privateNotes > 0) "（其中私密 " + summary.privateNotes + " 条）" else "") +
-                    "、" + summary.todos + " 条待办、" +
-                    summary.focusSessions + " 条专注记录、" + summary.tags + " 个标签")
-            }.getOrElse { failureMessage("导入失败", it) }
-            snackbarHostState.showSnackbar(message)
+            }.onFailure { snackbarHostState.showSnackbar(failureMessage("预览失败", it)) }
         }
     }
 
-    Scaffold(
-        containerColor = androidx.compose.ui.graphics.Color.Transparent,
+    FloatingScaffold(
         topBar = {
-            TopAppBar(
+            FloatingTopBar(
                 title = { Text(section.title) },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
@@ -232,8 +213,8 @@ fun SettingsScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
                 .verticalScroll(rememberScrollState())
+                .padding(padding)
         ) {
             when (section) {
                 SettingsSection.ROOT -> RootSection(appVersion, onOpenSection)
@@ -250,91 +231,112 @@ fun SettingsScreen(
                 SettingsSection.FOCUS ->
                     FocusSection(settings, settingsRepository, scope) { presetDialog = it }
 
-                SettingsSection.DATA -> DataSection(
-                    settings = settings,
-                    settingsRepository = settingsRepository,
-                    scope = scope,
-                    onPreset = { presetDialog = it },
-                    onOpenTrash = onOpenTrash,
-                    onOpenTodoTrash = onOpenTodoTrash,
-                    onOpenArchive = onOpenArchive,
-                    onOpenPrivacy = onOpenPrivacy,
-                    onExport = {
-                        exportLauncher.launch(
-                            "timetrace-backup-" + java.time.LocalDate.now() + ".json"
-                        )
-                    },
-                    onImport = { confirmImport = true }
-                )
-
-                SettingsSection.SYNC -> SyncSection(
-                    settings = settings,
-                    settingsRepository = settingsRepository,
-                    syncRepository = syncRepository,
-                    scope = scope,
-                    snackbarHostState = snackbarHostState,
-                    onPrompt = { textPrompt = it }
-                )
+                SettingsSection.DATA -> {
+                    DataSection(
+                        settings = settings,
+                        settingsRepository = settingsRepository,
+                        scope = scope,
+                        onPreset = { presetDialog = it },
+                        onOpenTrash = onOpenTrash,
+                        onOpenTodoTrash = onOpenTodoTrash,
+                        onOpenArchive = onOpenArchive,
+                        onOpenPrivacy = onOpenPrivacy,
+                        onExport = { exportLauncher.launch("timetrace-backup-${java.time.LocalDate.now()}.zip") },
+                        onImport = { importLauncher.launch(arrayOf("*/*")) }
+                    )
+                    BackupTimes(settings)
+                    SectionHeader("本机存储")
+                    var primarySize by remember { mutableStateOf<Long?>(null) }
+                    LaunchedEffect(snapshotSize, busy) {
+                        primarySize = withContext(Dispatchers.IO) {
+                            val name = com.timetrace.core.data.local.TimeTraceDatabase.NAME
+                            listOf("", "-wal", "-shm", "-journal").sumOf { context.getDatabasePath(name + it).length() }
+                        }
+                    }
+                    SettingsRow("主数据", subtitle = primarySize?.let { android.text.format.Formatter.formatFileSize(context, it) } ?: "计算中…")
+                    SettingsRow("恢复前留底快照", subtitle = android.text.format.Formatter.formatFileSize(context, snapshotSize))
+                    if (snapshotSize > 0) {
+                        SettingsRow("回滚到上次恢复前", onClick = { rollback = true })
+                        SettingsRow("清理快照", onClick = { clearing = true })
+                    }
+                }
+                SettingsSection.SYNC -> {
+                    SyncSection(settings, syncRepository, scope, snackbarHostState)
+                    CloudBackupSection(settings, syncRepository, backupExporter, backupImporter, appVersion, snackbarHostState) {
+                        preview = it
+                    }
+                    BackupTimes(settings)
+                    SectionHeader("连接设置")
+                    ConnectionDraft(settings, syncRepository, snackbarHostState)
+                }
             }
             Spacer(Modifier.height(48.dp))
         }
     }
 
-    if (confirmImport) {
+    if (preview != null || rollback || clearing) {
+        val selected = preview
+        val summary = selected?.second
+        var password by remember(selected) { mutableStateOf("") }
+        var error by remember(selected) { mutableStateOf<String?>(null) }
+        val needsPassword = (summary?.privateNotes ?: 0) > 0
+        fun dismiss() {
+            if (busy) return
+            password = ""
+            preview = null
+            rollback = false
+            clearing = false
+        }
         AlertDialog(
-            onDismissRequest = { confirmImport = false },
-            title = { Text("导入备份") },
+            properties = androidx.compose.ui.window.DialogProperties(securePolicy = androidx.compose.ui.window.SecureFlagPolicy.SecureOn),
+            onDismissRequest = { dismiss() },
+            title = { Text(if (clearing) "清理快照" else if (rollback) "回滚到上次恢复前" else "恢复预览") },
             text = {
-                Text(
-                    "导入会用文件内容替换当前的全部数据：备忘录、待办、标签和专注记录\n" +
-                        "都会被覆盖，回收站里的内容也一起替换。\n\n" +
-                        "隐私备忘录也会被文件里的内容替换，连同解锁用的口令参数——导入后要\n" +
-                        "用导出那台设备的口令（或恢复码）解锁，本机原来的口令不再适用。\n\n" +
-                        "这个操作无法撤销，建议先导出一份当前数据。"
-                )
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    if (summary != null) {
+                        Text("导出于 " + com.timetrace.core.data.util.TimeUtils.formatDateTime(summary.exportedAt))
+                        Text("备忘 ${summary.notes}（私密 ${summary.privateNotes}） · 待办 ${summary.todos} · 专注 ${summary.focusSessions} · 标签 ${summary.tags} · 文件夹 ${summary.folders}")
+                    }
+                    Text(if (clearing) "删除后无法回滚。" else "替换全部数据及隐私密钥，包括回收站。当前数据将成为新的留底快照。")
+                    if (needsPassword && !busy) SecretField(password, "备份口令或恢复码") { password = it }
+                    if (busy) Text("正在处理…")
+                    error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                }
             },
             confirmButton = {
-                TextButton(onClick = {
-                    confirmImport = false
-                    importLauncher.launch(arrayOf("*/*"))
-                }) { Text("选择文件") }
+                TextButton(enabled = !busy && (!needsPassword || password.isNotEmpty()), onClick = {
+                    busy = true
+                    error = null
+                    val secret = password
+                    password = ""
+                    scope.launch {
+                        val result = runCatching {
+                            val imported = withContext(Dispatchers.IO) {
+                                when {
+                                    clearing -> {
+                                        backupImporter.clearSnapshot()
+                                        null
+                                    }
+                                    rollback -> backupImporter.rollback()
+                                    else -> backupImporter.restore(requireNotNull(selected).first, secret)
+                                }
+                            }
+                            when {
+                                imported == null -> AppMessage("已清理")
+                                imported.reminderWarning -> AppMessage("已恢复，部分待办提醒未能重建", isError = true)
+                                else -> AppMessage("已恢复 ${imported.total} 条记录")
+                            }
+                        }
+                        snapshotSize = backupImporter.snapshotSize
+                        busy = false
+                        result.onSuccess {
+                            dismiss()
+                            snackbarHostState.showSnackbar(it)
+                        }.onFailure { error = failureMessage("操作失败", it).message }
+                    }
+                }) { Text(if (clearing) "删除" else "确认替换") }
             },
-            dismissButton = {
-                TextButton(onClick = { confirmImport = false }) { Text("取消") }
-            }
-        )
-    }
-
-    textPrompt?.let { prompt ->
-        var value by remember(prompt) { mutableStateOf(prompt.initial) }
-        AlertDialog(
-            onDismissRequest = { textPrompt = null },
-            title = { Text(prompt.title) },
-            text = {
-                OutlinedTextField(
-                    value = value,
-                    onValueChange = { value = it },
-                    label = { Text(prompt.hint) },
-                    singleLine = true,
-                    visualTransformation = if (prompt.secret) {
-                        PasswordVisualTransformation()
-                    } else {
-                        VisualTransformation.None
-                    },
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = if (prompt.secret) KeyboardType.Password else KeyboardType.Uri
-                    )
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    prompt.onConfirm(value)
-                    textPrompt = null
-                }) { Text("保存") }
-            },
-            dismissButton = {
-                TextButton(onClick = { textPrompt = null }) { Text("取消") }
-            }
+            dismissButton = { TextButton(enabled = !busy, onClick = { dismiss() }) { Text("取消") } }
         )
     }
 
@@ -384,8 +386,8 @@ private fun ColumnScope.RootSection(
     // the memo-display switches used to be split between the editor's settings page and a
     // dropdown on the list itself. One page, one place to look.
     SettingsRow(
-        title = "样式",
-        subtitle = "便签显示、列表样式与排序",
+        title = "备忘录",
+        subtitle = "列表、排序与编辑器",
         onClick = { onOpenSection(SettingsSection.STYLE) },
         trailing = { Icon(Icons.Outlined.ChevronRight, contentDescription = null) }
     )
@@ -403,7 +405,7 @@ private fun ColumnScope.RootSection(
     )
     SettingsRow(
         title = "坚果云同步",
-        subtitle = "账号、应用密码、手动同步",
+        subtitle = "公开同步、整库备份与连接设置",
         onClick = { onOpenSection(SettingsSection.SYNC) },
         trailing = { Icon(Icons.Outlined.ChevronRight, contentDescription = null) }
     )
@@ -422,7 +424,7 @@ private fun ColumnScope.RootSection(
         subtitle = "版本 " + appVersion + " · 记录每一刻，看见每一天"
     )
     Text(
-        text = "已实现：备忘录与文件夹、待办、提醒、专注番茄钟与联动、统计热力图、JSON 备份导入导出、坚果云手动同步。\n" +
+        text = "已实现：备忘录与文件夹、待办、提醒、专注番茄钟与联动、统计热力图、ZIP 整库备份与恢复、坚果云手动同步。\n" +
             "后续版本：桌面小组件、贴纸与平板适配。",
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -702,7 +704,7 @@ private fun ColumnScope.AppearanceSection(
     var pendingStyle by remember { mutableStateOf<VisualStyle?>(null) }
 
     SectionHeader(title = "主题")
-    Row(
+    FlowRow(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -744,36 +746,6 @@ private fun ColumnScope.AppearanceSection(
             listOf("AUTO" to "主题默认", "CORAL" to "珊瑚", "ROSE" to "玫瑰", "INDIGO" to "靛蓝", "CYAN" to "青蓝", "AMBER" to "琥珀")
         ) { scope.launch { settingsRepository.setThemeAccent(accentKey, it) } }
     }
-    SettingsRow(
-        title = "背景装饰 · " + if (settings.sakuraBackground) "樱花线稿" else "无",
-        subtitle = "樱花线稿适用于所有风格和深浅模式，随强调色变化",
-        trailing = {
-            Switch(settings.sakuraBackground, { scope.launch { settingsRepository.setSakuraBackground(it) } })
-        }
-    )
-
-    // Not under 视觉风格: motion is not a tier, and someone who wants the frosted bars but
-    // no page transitions is asking for something coherent.
-    SettingsRow(
-        title = "减少动效",
-        subtitle = if (LocalMotion.current.systemDisabled) {
-            "系统已移除动画，恢复后沿用应用内偏好"
-        } else if (settings.reduceMotion) {
-            "页面切换、列表增删、空态过渡都直接切换，不做过渡"
-        } else {
-            "打开后所有动画都直接切换；系统的「移除动画」设置同样生效"
-        },
-        trailing = {
-            Switch(
-                checked = settings.reduceMotion,
-                enabled = !LocalMotion.current.systemDisabled,
-                onCheckedChange = { enabled ->
-                    scope.launch { settingsRepository.setReduceMotion(enabled) }
-                }
-            )
-        }
-    )
-
     HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
 
     SectionHeader(title = "视觉风格")
@@ -841,117 +813,8 @@ private fun ColumnScope.AppearanceSection(
 
     HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
 
-    SectionHeader(title = "便签")
-    SettingsRow(
-        title = "编辑页显示颜色标记",
-        subtitle = if (settings.showNoteColorInEditor) {
-            "在便签正文顶部显示一条当前颜色"
-        } else {
-            "编辑页不显示颜色，只在列表卡片上标记"
-        },
-        trailing = {
-            Switch(
-                checked = settings.showNoteColorInEditor,
-                onCheckedChange = { enabled ->
-                    scope.launch { settingsRepository.setShowNoteColorInEditor(enabled) }
-                }
-            )
-        }
-    )
-    SettingsRow(
-        title = "编辑页显示日期",
-        subtitle = when (settings.noteDateDisplay) {
-            NoteDateDisplay.BOTH -> "同时显示创建时间与修改时间"
-            NoteDateDisplay.CREATED -> "只显示创建时间"
-            NoteDateDisplay.MODIFIED -> "只显示修改时间"
-        }
-    )
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        NoteDateDisplay.entries.forEach { option ->
-            FilterChip(
-                selected = settings.noteDateDisplay == option,
-                onClick = { scope.launch { settingsRepository.setNoteDateDisplay(option) } },
-                label = { Text(dateDisplayLabel(option)) }
-            )
-        }
-    }
-
-    SettingsRow(
-        title = "列表显示时间",
-        subtitle = when (settings.noteListTime) {
-            NoteListTime.UPDATED -> "卡片显示最后一次修改的时间"
-            NoteListTime.CREATED -> "卡片显示创建时间，写东西时列表顺序不会跟着变"
-        }
-    )
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        NoteListTime.entries.forEach { option ->
-            FilterChip(
-                selected = settings.noteListTime == option,
-                onClick = { scope.launch { settingsRepository.setNoteListTime(option) } },
-                label = { Text(listTimeLabel(option)) }
-            )
-        }
-    }
-}
-
-// ---- 样式 ---------------------------------------------------------------------------
-
-/**
- * 样式: what a memo looks like, and in what order the list shows memos.
- *
- * These answers used to live in two unrelated places — the memo-display switches sat at the
- * bottom of 外观, and layout/sort were a dropdown in the list's own top bar. They are one
- * question ("what does my memo list look like"), so they now share a page, and the list's
- * dropdown is gone.
- */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun ColumnScope.StyleSection(
-    settings: AppSettings,
-    settingsRepository: SettingsRepository,
-    scope: CoroutineScope
-) {
-    val capabilities = LocalVisualCapabilities.current
     // Refraction and the SDF rim need API 33; below that the FAB falls back on its own.
     val liquidFabAvailable = capabilities.liquidGlass
-
-    SectionHeader(title = "列表")
-    SettingsRow(title = "列表样式", subtitle = noteLayoutLabel(settings.noteLayout))
-    FlowRow(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        NoteLayout.entries.forEach { option ->
-            FilterChip(
-                selected = settings.noteLayout == option,
-                onClick = { scope.launch { settingsRepository.setNoteLayout(option) } },
-                label = { Text(noteLayoutLabel(option)) }
-            )
-        }
-    }
-
-    SettingsRow(title = "排序", subtitle = noteSortLabel(settings.noteSort))
-    FlowRow(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        NoteSort.entries.forEach { option ->
-            FilterChip(
-                selected = settings.noteSort == option,
-                onClick = { scope.launch { settingsRepository.setNoteSort(option) } },
-                label = { Text(noteSortLabel(option)) }
-            )
-        }
-    }
-
-    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-
     if (LocalVisualSpec.current.style == VisualStyle.LIQUID_GLASS.toThemeStyle()) {
         var showBarMode by remember { mutableStateOf(false) }
         SettingsRow(
@@ -1013,9 +876,8 @@ private fun ColumnScope.StyleSection(
     // 悬浮按钮 = the FAB in the bottom-right corner (新建笔记 / 新建待办). It is not the
     // bottom navigation bar — that row keeps the visual tier's own treatment.
     if (liquidFabAvailable && LocalVisualSpec.current.style != VisualStyle.LIQUID_GLASS.toThemeStyle()) {
-        SectionHeader(title = "悬浮按钮")
         SettingsRow(
-            title = "样式",
+            title = "悬浮按钮样式",
             subtitle = fabStyleSubtitle(settings.fabStyle)
         )
         FlowRow(
@@ -1033,7 +895,97 @@ private fun ColumnScope.StyleSection(
     }
     HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
 
-    SectionHeader(title = "便签")
+    SettingsRow(
+        title = "背景装饰 · " + if (settings.sakuraBackground) "樱花线稿" else "无",
+        subtitle = "樱花线稿适用于所有风格和深浅模式，随强调色变化",
+        trailing = {
+            Switch(settings.sakuraBackground, { scope.launch { settingsRepository.setSakuraBackground(it) } })
+        }
+    )
+
+    // Not under 视觉风格: motion is not a tier, and someone who wants the frosted bars but
+    // no page transitions is asking for something coherent.
+    SettingsRow(
+        title = "减少动效",
+        subtitle = if (LocalMotion.current.systemDisabled) {
+            "系统已移除动画，恢复后沿用应用内偏好"
+        } else if (settings.reduceMotion) {
+            "页面切换、列表增删、空态过渡都直接切换，不做过渡"
+        } else {
+            "打开后所有动画都直接切换；系统的「移除动画」设置同样生效"
+        },
+        trailing = {
+            Switch(
+                checked = settings.reduceMotion,
+                enabled = !LocalMotion.current.systemDisabled,
+                onCheckedChange = { enabled ->
+                    scope.launch { settingsRepository.setReduceMotion(enabled) }
+                }
+            )
+        }
+    )
+
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ColumnScope.StyleSection(
+    settings: AppSettings,
+    settingsRepository: SettingsRepository,
+    scope: CoroutineScope
+) {
+    SectionHeader(title = "列表")
+    SettingsRow(title = "列表样式", subtitle = noteLayoutLabel(settings.noteLayout))
+    FlowRow(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        NoteLayout.entries.forEach { option ->
+            FilterChip(
+                selected = settings.noteLayout == option,
+                onClick = { scope.launch { settingsRepository.setNoteLayout(option) } },
+                label = { Text(noteLayoutLabel(option)) }
+            )
+        }
+    }
+
+    SettingsRow(title = "排序", subtitle = noteSortLabel(settings.noteSort))
+    FlowRow(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        NoteSort.entries.forEach { option ->
+            FilterChip(
+                selected = settings.noteSort == option,
+                onClick = { scope.launch { settingsRepository.setNoteSort(option) } },
+                label = { Text(noteSortLabel(option)) }
+            )
+        }
+    }
+
+    SettingsRow(
+        title = "列表显示时间",
+        subtitle = when (settings.noteListTime) {
+            NoteListTime.UPDATED -> "卡片显示最后一次修改的时间"
+            NoteListTime.CREATED -> "卡片显示创建时间，写东西时列表顺序不会跟着变"
+        }
+    )
+    FlowRow(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        NoteListTime.entries.forEach { option ->
+            FilterChip(
+                selected = settings.noteListTime == option,
+                onClick = { scope.launch { settingsRepository.setNoteListTime(option) } },
+                label = { Text(listTimeLabel(option)) }
+            )
+        }
+    }
+
+    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+
+    SectionHeader(title = "编辑器")
     SettingsRow(title = "正文排版")
     FlowRow(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
@@ -1091,9 +1043,10 @@ private fun ColumnScope.StyleSection(
             NoteDateDisplay.BOTH -> "同时显示创建时间与修改时间"
             NoteDateDisplay.CREATED -> "只显示创建时间"
             NoteDateDisplay.MODIFIED -> "只显示修改时间"
+            NoteDateDisplay.NONE -> "隐藏创建和修改时间"
         }
     )
-    Row(
+    FlowRow(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -1102,25 +1055,6 @@ private fun ColumnScope.StyleSection(
                 selected = settings.noteDateDisplay == option,
                 onClick = { scope.launch { settingsRepository.setNoteDateDisplay(option) } },
                 label = { Text(dateDisplayLabel(option)) }
-            )
-        }
-    }
-    SettingsRow(
-        title = "列表显示时间",
-        subtitle = when (settings.noteListTime) {
-            NoteListTime.UPDATED -> "卡片显示最后一次修改的时间"
-            NoteListTime.CREATED -> "卡片显示创建时间，写东西时列表顺序不会跟着变"
-        }
-    )
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        NoteListTime.entries.forEach { option ->
-            FilterChip(
-                selected = settings.noteListTime == option,
-                onClick = { scope.launch { settingsRepository.setNoteListTime(option) } },
-                label = { Text(listTimeLabel(option)) }
             )
         }
     }
@@ -1151,7 +1085,7 @@ private fun floatingBarModeLabel(mode: FloatingBarMode): String = when (mode) {
 
 private fun fabStyleLabel(style: FabStyle): String = when (style) {
     FabStyle.DEFAULT -> "默认"
-    FabStyle.LIQUID_GLASS -> "液态玻璃"
+    FabStyle.LIQUID_GLASS -> "液态玻璃按钮"
 }
 
 private fun fabStyleSubtitle(style: FabStyle): String = when (style) {
@@ -1252,7 +1186,7 @@ private fun ColumnScope.FocusSection(
             FocusFlow.AUTO_ALL -> "全程自动循环，直到手动停止"
         }
     )
-    Row(
+    FlowRow(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -1399,6 +1333,11 @@ private fun ColumnScope.DataSection(
 ) {
     SectionHeader(title = "隐私")
     SettingsRow(
+        "转私密后自动从云端移除公开副本",
+        subtitle = "仅处理已同步过且已配置 WebDAV 的备忘",
+        trailing = { Switch(settings.removePublicCopy, { scope.launch { settingsRepository.setRemovePublic(it) } }) }
+    )
+    SettingsRow(
         title = "隐私备忘录",
         subtitle = "口令加密的私密备忘；锁定后连有多少条都不显示",
         onClick = onOpenPrivacy,
@@ -1458,16 +1397,12 @@ private fun ColumnScope.DataSection(
     SectionHeader(title = "备份")
     SettingsRow(
         title = "导出备份",
-        subtitle = settings.lastBackupExportAt?.let { lastBackup ->
-            val date = TimeUtils.formatDateTime(lastBackup)
-            val overdue = System.currentTimeMillis() - lastBackup > java.time.Duration.ofDays(7).toMillis()
-            if (overdue) "上次本地备份：$date，已超过 7 天" else "上次本地备份：$date"
-        } ?: "暂无本地备份导出记录",
+        subtitle = "导出 ZIP 整库备份。私密内容保留加密，公开内容未加密。",
         onClick = onExport
     )
     SettingsRow(
         title = "导入备份",
-        subtitle = "从 JSON 备份恢复。会替换当前全部数据",
+        subtitle = "从 ZIP 或 JSON 备份恢复。会替换当前全部数据",
         onClick = onImport
     )
 }
@@ -1475,92 +1410,17 @@ private fun ColumnScope.DataSection(
 @Composable
 private fun ColumnScope.SyncSection(
     settings: AppSettings,
-    settingsRepository: SettingsRepository,
     syncRepository: SyncRepository,
     scope: CoroutineScope,
     snackbarHostState: SnackbarHostState,
-    onPrompt: (TextPrompt) -> Unit
 ) {
-    var testingConnection by remember { mutableStateOf(false) }
     var syncing by remember { mutableStateOf(false) }
-
-    SectionHeader(title = "账号")
-    SettingsRow(
-        title = "服务器地址",
-        subtitle = settings.syncUrl,
-        onClick = {
-            onPrompt(
-                TextPrompt(
-                    title = "服务器地址",
-                    hint = "https://dav.jianguoyun.com/dav/",
-                    initial = settings.syncUrl
-                ) { scope.launch { settingsRepository.setSyncUrl(it) } }
-            )
-        }
-    )
-    SettingsRow(
-        title = "账号",
-        subtitle = settings.syncAccount.ifBlank { "未设置" },
-        onClick = {
-            onPrompt(
-                TextPrompt(
-                    title = "坚果云账号",
-                    hint = "登录邮箱",
-                    initial = settings.syncAccount
-                ) { scope.launch { settingsRepository.setSyncAccount(it) } }
-            )
-        }
-    )
-    SettingsRow(
-        title = "应用密码",
-        subtitle = if (settings.syncPasswordSet) {
-            "已设置，点按可修改"
-        } else {
-            "未设置 · 坚果云 → 账户信息 → 安全选项 → 添加应用密码"
-        },
-        onClick = {
-            onPrompt(
-                TextPrompt(
-                    title = "应用密码",
-                    hint = "不要填登录密码",
-                    initial = "",
-                    secret = true
-                ) { scope.launch { settingsRepository.setSyncPassword(it) } }
-            )
-        }
-    )
-    SettingsRow(
-        title = "同步目录",
-        subtitle = "/" + settings.syncFolder + "/",
-        onClick = {
-            onPrompt(
-                TextPrompt(
-                    title = "同步目录",
-                    hint = "时迹",
-                    initial = settings.syncFolder
-                ) { scope.launch { settingsRepository.setSyncFolder(it) } }
-            )
-        }
-    )
-
-    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-
-    SectionHeader(title = "同步")
-    SettingsRow(
-        title = "测试连接",
-        subtitle = if (testingConnection) "正在连接…" else "验证地址、账号与应用密码",
-        onClick = {
-            if (!testingConnection) {
-                testingConnection = true
-                scope.launch {
-                    val message = runCatching { AppMessage(syncRepository.testConnection()) }
-                        .getOrElse { failureMessage("连接失败", it) }
-                    testingConnection = false
-                    snackbarHostState.showSnackbar(message)
-                }
-            }
-        }
-    )
+    var review by remember { mutableStateOf(false) }
+    if (settings.conflicts.isNotEmpty()) {
+        SettingsRow("有 ${settings.conflicts.size} 条冲突待处理", subtitle = "对比本机与云端版本", onClick = { review = true })
+        if (review) ConflictReview(syncRepository, settings.conflicts) { review = false }
+    }
+    SectionHeader(title = "公开双向同步")
     SettingsRow(
         title = "立即同步",
         subtitle = when {
@@ -1581,12 +1441,8 @@ private fun ColumnScope.SyncSection(
             }
         }
     )
-    SettingsRow(
-        title = "上次同步",
-        subtitle = settings.lastSyncAt?.let { TimeUtils.formatDateTime(it) } ?: "尚未同步"
-    )
     Text(
-        text = "同步是手动的，不会在后台自动运行；云端每个数据类型一个文件，一次同步通常不到 10 次请求。",
+        text = "仅同步公开数据，使用已保存的连接。转私密后可自动移除旧公开副本。",
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
@@ -1677,6 +1533,7 @@ private fun dateDisplayLabel(display: NoteDateDisplay): String = when (display) 
     NoteDateDisplay.BOTH -> "创建 + 修改"
     NoteDateDisplay.CREATED -> "仅创建"
     NoteDateDisplay.MODIFIED -> "仅修改"
+    NoteDateDisplay.NONE -> "不显示"
 }
 
 @Composable
@@ -1696,7 +1553,7 @@ private fun ColorChoice(title: String, current: String, options: List<Pair<Strin
     }
 }
 
-private fun failureMessage(label: String, cause: Throwable): AppMessage {
+internal fun failureMessage(label: String, cause: Throwable): AppMessage {
     if (cause is CancellationException) throw cause
     val text = cause.message?.takeIf { it.isNotBlank() }?.let { "${label}：${it}" } ?: label
     return AppMessage(text, isError = true)

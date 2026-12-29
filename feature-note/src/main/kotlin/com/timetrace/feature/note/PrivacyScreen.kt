@@ -1,7 +1,7 @@
 package com.timetrace.feature.note
 
+import com.timetrace.core.ui.components.FloatingTopBar
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import com.timetrace.core.ui.theme.LocalVisualSpec
@@ -22,7 +22,6 @@ import android.view.WindowManager
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -68,7 +67,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -76,8 +74,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -250,51 +246,51 @@ fun PrivacyScreen(
         unlocked = unlocked,
         topBar = {
             Column {
-                TopAppBar(
+                FloatingTopBar(
                     title = { Text("隐私备忘录") },
                     navigationIcon = {
                         IconButton(onClick = if (searchOpen) closeSearch else onBack) {
                             Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "返回")
                         }
                     },
-                    actions = {
-                        if (unlocked) {
-                            if (filter == PrivacyFilter.NOTES) {
-                                IconButton(onClick = { if (searchOpen) closeSearch() else searchOpen = true }) {
-                                    if (searchOpen) Icon(Icons.Outlined.Close, contentDescription = "关闭搜索")
-                                    else Icon(Icons.Outlined.Search, contentDescription = "搜索私密备忘")
+                    actions = if (!unlocked) null else ({
+                        if (filter == PrivacyFilter.NOTES) {
+                            IconButton(onClick = { if (searchOpen) closeSearch() else searchOpen = true }) {
+                                if (searchOpen) Icon(Icons.Outlined.Close, contentDescription = "关闭搜索")
+                                else Icon(Icons.Outlined.Search, contentDescription = "搜索私密备忘")
+                            }
+                        }
+                        NoteOverflowMenu(
+                            secure = true,
+                            items = buildList {
+                                add(NoteMenuItem("立即上锁", Icons.Outlined.Lock, onClick = viewModel::lock))
+                                if (biometricSupported || vaultState.biometricEnabled) {
+                                    add(NoteMenuItem(
+                                        if (vaultState.biometricEnabled) "关闭指纹解锁" else "开启指纹解锁",
+                                        Icons.Outlined.Fingerprint
+                                    ) {
+                                        if (vaultState.biometricEnabled) viewModel.disableBiometric()
+                                        else startBiometricEnrollment()
+                                    })
                                 }
                             }
-                            NoteOverflowMenu(
-                                secure = true,
-                                items = buildList {
-                                    add(NoteMenuItem("立即上锁", Icons.Outlined.Lock, onClick = viewModel::lock))
-                                    if (biometricSupported || vaultState.biometricEnabled) {
-                                        add(NoteMenuItem(
-                                            if (vaultState.biometricEnabled) "关闭指纹解锁" else "开启指纹解锁",
-                                            Icons.Outlined.Fingerprint
-                                        ) {
-                                            if (vaultState.biometricEnabled) viewModel.disableBiometric()
-                                            else startBiometricEnrollment()
-                                        })
-                                    }
-                                }
-                            )
-                        }
-                    },
+                        )
+                    }),
                     colors = appTopBarColors().copy(containerColor = Color.Transparent)
                 )
                 if (unlocked) {
-                    PrivacyFilterSwitch(
-                        filter = filter,
-                        onFilterChange = {
-                            if (it != filter) closeSearch()
-                            viewModel.setFilter(it)
-                        },
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
-                    )
-                    if (searchOpen && filter == PrivacyFilter.NOTES) {
-                        PrivacySearchField(query, viewModel::onQueryChange, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp))
+                    com.timetrace.core.ui.components.FloatingBarGroup {
+                        PrivacyFilterSwitch(
+                            filter = filter,
+                            onFilterChange = {
+                                if (it != filter) closeSearch()
+                                viewModel.setFilter(it)
+                            },
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+                        )
+                        if (searchOpen && filter == PrivacyFilter.NOTES) {
+                            PrivacySearchField(query, viewModel::onQueryChange, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp))
+                        }
                     }
                 }
             }
@@ -313,7 +309,7 @@ fun PrivacyScreen(
         },
         snackbarHost = { AppSnackbarHost(snackbarHostState) }
     ) { padding ->
-        Box(modifier = Modifier.fillMaxSize().padding(padding)) {
+        Box(modifier = Modifier.fillMaxSize().then(if (unlocked) Modifier else Modifier.padding(padding))) {
             when (vaultState.status) {
                 VaultStatus.NotConfigured -> SetupPanel(
                     busy = busy,
@@ -331,6 +327,7 @@ fun PrivacyScreen(
                 )
 
                 VaultStatus.Unlocked -> UnlockedBody(
+                    topInset = padding.calculateTopPadding(),
                     notes = notes,
                     filter = filter,
                     query = query,
@@ -578,6 +575,7 @@ private fun PrivacyHeroIcon(icon: ImageVector) {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun UnlockedBody(
+    topInset: androidx.compose.ui.unit.Dp,
     notes: List<Note>,
     filter: PrivacyFilter,
     query: String,
@@ -629,7 +627,7 @@ private fun UnlockedBody(
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(
-                        top = 4.dp,
+                        top = topInset + 4.dp,
                         bottom = 96.dp + bottomInset
                     ),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -656,7 +654,7 @@ private fun UnlockedBody(
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(
                             start = 12.dp,
-                            top = 12.dp,
+                            top = topInset + 12.dp,
                             end = 12.dp,
                             bottom = 96.dp + bottomInset
                         ),
@@ -684,7 +682,7 @@ private fun UnlockedBody(
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(
                             start = 12.dp,
-                            top = 12.dp,
+                            top = topInset + 12.dp,
                             end = 12.dp,
                             bottom = 96.dp + bottomInset
                         ),
@@ -710,7 +708,7 @@ private fun UnlockedBody(
                     NoteLayout.COMPACT -> LazyColumn(
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(
-                            top = 12.dp,
+                            top = topInset + 12.dp,
                             bottom = 96.dp + bottomInset
                         )
                     ) {
@@ -1172,7 +1170,7 @@ private fun biometricsAvailable(context: Context): Boolean {
     }.getOrDefault(false)
 }
 
-// Requires API 29 (BiometricManager was added there); callers check Build.VERSION.SDK_INT.
+@androidx.annotation.RequiresApi(Build.VERSION_CODES.Q)
 private fun supportsBiometricManager(context: Context): Boolean {
     // The framework class is a system service, not a static factory: it is fetched through
     // Context.getSystemService, which is why there is no BiometricManager.from() here.
@@ -1204,8 +1202,8 @@ private fun supportsFingerprintHardware(context: Context): Boolean {
  * drop the session key while the prompt is still up, and the wrap that needs it would fail
  * after a successful check.
  */
-// Requires API 28; callers check Build.VERSION.SDK_INT before invoking.
-private fun authenticateWithBiometric(
+@androidx.annotation.RequiresApi(Build.VERSION_CODES.P)
+fun authenticateWithBiometric(
     activity: Activity,
     cipher: Cipher,
     title: String,
@@ -1216,10 +1214,14 @@ private fun authenticateWithBiometric(
     var finished = false
 
     /** One guard release per prompt, whichever callback lands first. */
-    fun finish() {
+    fun finish(action: () -> Unit = {}) {
         if (finished) return
         finished = true
-        onFinished()
+        try {
+            action()
+        } finally {
+            onFinished()
+        }
     }
 
     try {
@@ -1230,7 +1232,7 @@ private fun authenticateWithBiometric(
         val cancellationSignal = CancellationSignal()
         val prompt = BiometricPrompt.Builder(activity)
             .setTitle(title)
-            .setNegativeButton("取消", executor) { _, _ -> }
+            .setNegativeButton("取消", executor) { _, _ -> finish() }
             .build()
 
         prompt.authenticate(
@@ -1239,24 +1241,21 @@ private fun authenticateWithBiometric(
             executor,
             object : BiometricPrompt.AuthenticationCallback() {
                 override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                    val authenticated = result.cryptoObject?.cipher
-                    if (authenticated != null) {
-                        onAuthenticated(authenticated)
-                    } else {
-                        onUnavailable("指纹解锁失败，请用口令解锁")
+                    finish {
+                        val authenticated = result.cryptoObject?.cipher
+                        if (authenticated != null) onAuthenticated(authenticated)
+                        else onUnavailable("指纹解锁失败，请用口令解锁")
                     }
-                    finish()
                 }
 
                 override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
                     // Cancelling is a choice, not a failure; every other error means the prompt
                     // cannot be used right now and the passphrase is the way in.
-                    if (errorCode != BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED &&
-                        errorCode != BiometricPrompt.BIOMETRIC_ERROR_CANCELED
-                    ) {
-                        onUnavailable("指纹不可用，请用口令解锁")
+                    finish {
+                        if (errorCode != BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED &&
+                            errorCode != BiometricPrompt.BIOMETRIC_ERROR_CANCELED
+                        ) onUnavailable("指纹不可用，请用口令解锁")
                     }
-                    finish()
                 }
 
                 override fun onAuthenticationFailed() {
@@ -1268,7 +1267,6 @@ private fun authenticateWithBiometric(
     } catch (t: Exception) {
         // Building the prompt or showing it can throw (no biometric service, a bad host
         // Activity). Release the guard here too, or auto-lock would stay disabled for good.
-        onUnavailable("指纹不可用，请用口令解锁")
-        finish()
+        finish { onUnavailable("指纹不可用，请用口令解锁") }
     }
 }

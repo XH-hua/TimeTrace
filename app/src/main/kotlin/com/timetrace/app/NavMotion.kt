@@ -39,9 +39,6 @@ private const val TAB_SHIFT = 6
 /** A pushed page arrives from a quarter of the screen away — further, because it is deeper. */
 private const val DETAIL_SHIFT = 4
 
-/** The page being covered leans back only this far: it is not going anywhere. */
-private const val UNDER_SHIFT = 12
-
 /**
  * +1 when the move goes forward through the tab order, -1 when it goes back, and 0 when it is
  * not a move between two tabs — which is every pushed page, and also a tab re-selected.
@@ -95,10 +92,12 @@ private fun tabExit(motion: Motion, step: Int): ExitTransition = exitTo(motion, 
 /** A page opening on top of another. */
 internal fun navEnter(motion: Motion): EnterTransition = enterFrom(motion, DETAIL_SHIFT)
 
-internal fun navExit(motion: Motion): ExitTransition = exitTo(motion, -UNDER_SHIFT)
+internal fun navExit(motion: Motion): ExitTransition = androidx.compose.animation.scaleOut(motion.tween(MotionDurations.SCREEN, MotionEasing.Accelerate), targetScale = .97f) +
+    fadeOut(motion.tween(MotionDurations.SCREEN, MotionEasing.Accelerate), targetAlpha = .88f)
 
 /** Going back: the page that was covering leaves the way it came, the one below returns. */
-internal fun navPopEnter(motion: Motion): EnterTransition = enterFrom(motion, -UNDER_SHIFT)
+internal fun navPopEnter(motion: Motion): EnterTransition = androidx.compose.animation.scaleIn(motion.tween(MotionDurations.SCREEN, MotionEasing.Decelerate), initialScale = .97f) +
+    fadeIn(motion.tween(MotionDurations.SCREEN, MotionEasing.Decelerate), initialAlpha = .88f)
 
 internal fun navPopExit(motion: Motion): ExitTransition = exitTo(motion, DETAIL_SHIFT)
 

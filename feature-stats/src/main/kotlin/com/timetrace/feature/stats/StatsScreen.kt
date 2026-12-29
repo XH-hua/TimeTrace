@@ -1,5 +1,6 @@
 package com.timetrace.feature.stats
 
+import com.timetrace.core.ui.components.FloatingTopBar
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,7 +15,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.width
 import com.timetrace.core.ui.components.tabScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -24,7 +24,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -77,13 +76,13 @@ fun StatsScreen(
         // paints that slot before its content, so the page would cover the bar. See
         // FrostedTopChrome.
         contentWindowInsets = WindowInsets(0, 0, 0, 0)
-    ) { _ ->
-        Box(modifier = Modifier.fillMaxSize()) {
+    ) { insets ->
+        Box(modifier = Modifier.fillMaxSize().padding(insets)) {
             FrostedTopChrome(
                 state = chrome,
                 backdrop = backdrop,
                 bar = {
-                    TopAppBar(
+                    FloatingTopBar(
                         title = { Text("统计") },
                         colors = TopAppBarDefaults.topAppBarColors(
                             containerColor = chrome.barContainerColor()

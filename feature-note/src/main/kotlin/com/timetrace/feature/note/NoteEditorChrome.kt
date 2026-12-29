@@ -19,9 +19,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.ui.text.style.TextOverflow
 import com.timetrace.core.ui.theme.BackdropState
-import com.timetrace.core.ui.theme.KyantGlassRole
-import com.timetrace.core.ui.theme.KyantGlassSurface
-import com.timetrace.core.ui.theme.panelColor
+import com.timetrace.core.ui.components.FloatingCapsule as NoteEditorCapsule
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.WindowInsets
@@ -36,22 +34,6 @@ import androidx.compose.ui.unit.dp
 import com.timetrace.core.data.model.NoteColor
 import com.timetrace.core.ui.theme.NoteColorMarks
 
-@Composable
-internal fun NoteEditorCapsule(
-    modifier: Modifier = Modifier,
-    liveBackdrop: BackdropState?,
-    content: @Composable () -> Unit
-) {
-    Box(modifier, contentAlignment = Alignment.Center) {
-        if (liveBackdrop != null) {
-            KyantGlassSurface(liveBackdrop, CircleShape, KyantGlassRole.CHROME, Modifier.matchParentSize(),
-                showFixedEdgeLight = true)
-        } else {
-            Box(Modifier.matchParentSize().background(panelColor(elevated = true), CircleShape))
-        }
-        content()
-    }
-}
 
 /** Shared footer for public and private editors: location on the left, filtered character count on the right. */
 @Composable
@@ -74,7 +56,7 @@ internal fun NoteEditorFooter(
             NoteEditorCapsule(liveBackdrop = liveBackdrop) {
                 Row(
                     modifier = Modifier.clip(CircleShape)
-                        .clickable(enabled = enabled, onClick = onChooseFolder)
+                        .clickable(enabled = enabled, onClickLabel = "选择文件夹", onClick = onChooseFolder)
                         .padding(horizontal = 10.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -82,7 +64,7 @@ internal fun NoteEditorFooter(
                         tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        text = folderName?.let { "文件夹：$it" } ?: if (enabled) "未分类 · 选择文件夹" else "未分类",
+                        text = folderName ?: "未分类",
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant

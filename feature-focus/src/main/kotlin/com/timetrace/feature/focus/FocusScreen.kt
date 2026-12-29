@@ -1,5 +1,6 @@
 package com.timetrace.feature.focus
 
+import com.timetrace.core.ui.components.FloatingTopBar
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
@@ -9,7 +10,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -49,7 +49,6 @@ import com.timetrace.core.ui.components.AppSnackbarHost
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -65,7 +64,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -120,6 +118,7 @@ fun FocusScreen(
     var selectedMinutes by remember { mutableIntStateOf(25) }
     var taskPickerOpen by remember { mutableStateOf(false) }
     var confirmAbandon by remember { mutableStateOf(false) }
+    val feedback = com.timetrace.core.ui.components.rememberAppHaptics()
     var lastRounds by remember { mutableIntStateOf(timer.completedRounds) }
     var customDialogOpen by remember { mutableStateOf(false) }
     var durationSeeded by remember { mutableStateOf(false) }
@@ -145,6 +144,7 @@ fun FocusScreen(
     LaunchedEffect(timer.completedRounds) {
         if (timer.completedRounds > lastRounds) {
             lastRounds = timer.completedRounds
+            feedback.confirm()
             if (timer.todoId != null) {
                 val result = snackbarHostState.showSnackbar(
                     message = "已完成一轮专注",
@@ -153,6 +153,7 @@ fun FocusScreen(
                 )
                 if (result == SnackbarResult.ActionPerformed) {
                     viewModel.completeLinkedTodo()
+                    feedback.tick()
                 }
             } else {
                 snackbarHostState.showSnackbar("已完成一轮专注，休息一下")
@@ -193,13 +194,13 @@ fun FocusScreen(
         // FrostedTopChrome.
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         snackbarHost = { AppSnackbarHost(snackbarHostState) }
-    ) { _ ->
-        Box(modifier = Modifier.fillMaxSize()) {
+    ) { insets ->
+        Box(modifier = Modifier.fillMaxSize().padding(insets)) {
             FrostedTopChrome(
                 state = chrome,
                 backdrop = backdrop,
                 bar = {
-                    TopAppBar(
+                    FloatingTopBar(
                         title = { Text("专注") },
                         actions = { IconButton(onClick = onOpenHistory) { Icon(Icons.Outlined.History, contentDescription = "专注记录") } },
                         colors = TopAppBarDefaults.topAppBarColors(

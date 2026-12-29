@@ -143,6 +143,8 @@ object PinyinIndex {
 
     private val cache = java.util.concurrent.ConcurrentHashMap<String, Cached>()
 
+    fun forget(id: String) { cache.remove(id) }
+
     fun of(id: String, updatedAt: Long, title: String, content: String): Entry {
         val hit = cache[id]
         if (hit != null && hit.updatedAt == updatedAt) return hit.entry
